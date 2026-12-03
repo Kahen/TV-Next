@@ -246,11 +246,14 @@ final class LibraryUITests: XCTestCase {
         next.tap()
         jump("播放器")
         let currentMedia = app.staticTexts["current-media"]
+        // Playback displays the series and selected episode, not the API result's name.
+        let expectedTitle = "Owned skip movie · 下集也有来源标记"
         let loadedNext = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "Owned next episode"),
+            predicate: NSPredicate(format: "label CONTAINS %@", expectedTitle),
             object: currentMedia
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [loadedNext], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [loadedNext], timeout: 10), .completed,
+                       "Expected the selected episode in the player title: \(expectedTitle)")
         reveal(toggle)
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(consentStatus.exists)
