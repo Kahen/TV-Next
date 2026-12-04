@@ -25,9 +25,9 @@ import LiveReplayControls from "./LiveReplayControls";
 import ProviderSkipControls, {type HlsSkipSource} from "./ProviderSkipControls";
 import "./epg-style.css";
 
-type HlsAudioState = {
+type HlsTrackState = {
   owner: Hls;
-  tracks: Hls["audioTracks"];
+  tracks: Hls["audioTracks"] | Hls["subtitleTracks"];
   selected: number;
 };
 
@@ -67,8 +67,10 @@ export default function App() {
   const [subtitleName, setSubtitleName] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const hlsAudioOwner = useRef<Hls | null>(null);
-  const [hlsAudio, setHlsAudio] = useState<HlsAudioState | null>(null);
+  const externalSubtitleRef = useRef<HTMLTrackElement | null>(null);
+  const hlsOwner = useRef<Hls | null>(null);
+  const [hlsAudio, setHlsAudio] = useState<HlsTrackState | null>(null);
+  const [hlsSubtitles, setHlsSubtitles] = useState<HlsTrackState | null>(null);
   const hlsSkipSource = useRef<HlsSkipSource | null>(null);
   const resourceRequests = useRef<ResourceRequests>({});
   const relay=useMediaRelay(localVideo?null:selected,homeSession);
@@ -98,8 +100,14 @@ export default function App() {
   }, [subtitleOriginal, subtitleOffset]);
 
   useEffect(() => {
-    const video = videoRef.current;
-    if (video && subtitleUrl && video.textTracks.length) video.textTracks[0].mode = "showing";
+    if (!subtitleUrl) return;
+    const owner = hlsOwner.current;
+    if (owner) {
+      owner.subtitleDisplay = false;
+      owner.subtitleTrack = -1;
+    }
+    const external = externalSubtitleRef.current?.track;
+    if (external) external.mode = "showing";
   }, [subtitleUrl]);
 
   useEffect(() => {
@@ -158,6 +166,7 @@ export default function App() {
     video.load();
     setPlayerError("");
     setHlsAudio(null);
+    setHlsSubtitles(null);
     if (!selected && !localVideo) return;
     const isLocal = !!localVideo;
     if(!isLocal&&relay.required&&!relay.url){setPlayerError(relay.error||"正在适配播放请求头…");return;}
@@ -218,15 +227,22 @@ export default function App() {
     } else if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, xhrSetup: (xhr) => { for (const [key, value] of Object.entries(playbackHeaders)) xhr.setRequestHeader(key, value); } });
       const owner = hls;
-      hlsAudioOwner.current = owner;
+      hlsOwner.current = owner;
       const updateAudio = () => {
-        if (hlsAudioOwner.current === owner) {
+        if (hlsOwner.current === owner) {
           setHlsAudio({owner, tracks: [...owner.audioTracks], selected: owner.audioTrack});
         }
       };
       owner.on(Hls.Events.AUDIO_TRACKS_UPDATED, updateAudio);
       owner.on(Hls.Events.AUDIO_TRACK_SWITCHING, updateAudio);
       owner.on(Hls.Events.AUDIO_TRACK_SWITCHED, updateAudio);
+      const updateSubtitles = () => {
+        if (hlsOwner.current === owner) {
+          setHlsSubtitles({owner, tracks: [...owner.subtitleTracks], selected: owner.subtitleTrack});
+        }
+      };
+      owner.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, updateSubtitles);
+      owner.on(Hls.Events.SUBTITLE_TRACK_SWITCH, updateSubtitles);
       hls.on(Hls.Events.MEDIA_ATTACHED, (_, {media}) => {
         if (media.currentSrc.startsWith("blob:")) {
           hlsSkipSource.current = {url: new URL(url, document.baseURI).href, objectURL: media.currentSrc,
@@ -257,7 +273,7 @@ export default function App() {
       video.removeEventListener("pause", onPause);
       video.removeEventListener("ended", onEnded);
       if (hls) {
-        hlsAudioOwner.current = null;
+        hlsOwner.current = null;
         hls.destroy();
       }
       hlsSkipSource.current = null;
@@ -268,7 +284,7 @@ export default function App() {
   }, [selected, localVideo, playbackGeneration,relay.required,relay.url,relay.hls,relay.error]);
 
   function selectHlsAudio(value: string) {
-    if (value === "" || !hlsAudio || hlsAudio.owner !== hlsAudioOwner.current) return;
+    if (value === "" || !hlsAudio || hlsAudio.owner !== hlsOwner.current) return;
     const {owner, tracks} = hlsAudio;
     const index = Number(value);
     const track = tracks[index];
@@ -276,6 +292,18 @@ export default function App() {
     if (!Number.isInteger(index) || !track || owner.audioTracks[index] !== track) return;
     owner.audioTrack = index;
     setHlsAudio({owner, tracks: [...owner.audioTracks], selected: owner.audioTrack});
+  }
+
+  function selectHlsSubtitle(value: string) {
+    if (subtitleUrl || !hlsSubtitles || hlsSubtitles.owner !== hlsOwner.current) return;
+    const {owner, tracks} = hlsSubtitles;
+    const index = Number(value);
+    if (value === "" || !Number.isInteger(index) ||
+        (index !== -1 && (!tracks[index] || owner.subtitleTracks[index] !== tracks[index]))) return;
+    resourceRequests.current.subtitle?.abort();
+    owner.subtitleDisplay = index !== -1;
+    owner.subtitleTrack = index;
+    setHlsSubtitles({owner, tracks: [...owner.subtitleTracks], selected: owner.subtitleTrack});
   }
 
   function playLocalFiles(files: FileList | null) {
@@ -488,7 +516,7 @@ export default function App() {
           <div className="player-header"><span className="small-dot" /> {localVideo?.name || selected?.name || "尚未选择媒体"} <span className="player-type">{localVideo ? "LOCAL / NOT SAVED" : "HTTP(S) · HLS / MP4"}</span></div>
           <div className="video-stage">
           <video ref={videoRef} controls playsInline preload="metadata" aria-label="视频播放器">
-            {subtitleUrl && <track key={subtitleUrl} kind="subtitles" label="外置字幕" srcLang="zh" src={subtitleUrl} default />}
+            {subtitleUrl && <track key={subtitleUrl} ref={externalSubtitleRef} kind="subtitles" label="外置字幕" srcLang="zh" src={subtitleUrl} default />}
           </video>
           <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings}/>
           </div>
@@ -501,6 +529,16 @@ export default function App() {
                 onChange={event => selectHlsAudio(event.target.value)}>
                 <option value="" disabled>等待音轨</option>
                 {hlsAudio.tracks.map((track, index) => <option key={index} value={index}>
+                  {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
+                </option>)}
+              </select>
+            </label>}
+            {!!hlsSubtitles?.tracks.length && <label>HLS 字幕
+              <select disabled={!!subtitleUrl}
+                value={!subtitleUrl && hlsSubtitles.tracks[hlsSubtitles.selected] ? String(hlsSubtitles.selected) : "-1"}
+                onChange={event => selectHlsSubtitle(event.target.value)}>
+                <option value="-1">{subtitleUrl ? "正在使用外置字幕" : "关闭内嵌字幕"}</option>
+                {hlsSubtitles.tracks.map((track, index) => <option key={index} value={index}>
                   {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
                 </option>)}
               </select>
