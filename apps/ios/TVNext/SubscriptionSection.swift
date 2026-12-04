@@ -45,6 +45,7 @@ struct SubscriptionSection: View {
     @State private var ownedPlaybackGeneration: Int?
     @State private var episodeQuery = ""
     @State private var reverseEpisodeList = false
+    @State private var reverseEpisodePlayback = false
     @State private var error: String?
     @State private var busy = false
     @State private var pending: Task<Void,Never>?
@@ -145,7 +146,7 @@ struct SubscriptionSection: View {
                   finished === activePlayerItem(),
                   let detail, detail.lines.indices.contains(line) else { return }
             let playable = detail.lines[line].episodes.map(\.playable)
-            if let next = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1) {
+            if let next = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1, reversed: reverseEpisodePlayback) {
                 // Invalidate before the asynchronous request to avoid duplicate EOF events.
                 ownedPlaybackGeneration = nil
                 play(next)
@@ -334,6 +335,7 @@ struct SubscriptionSection: View {
             switchDetailSite(targetKey)
             detail = result; line = 0; lastPlayedEpisode = nil; ownedPlaybackGeneration = nil; episodeQuery = ""
             reverseEpisodeList = false
+            reverseEpisodePlayback = false
             retryAction = nil
             actionResult = nil
         }
@@ -526,15 +528,15 @@ struct SubscriptionSection: View {
             }
             HStack {
                 Button("上一集") {
-                    if let index = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: -1) { play(index) }
+                    if let index = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: -1, reversed: reverseEpisodePlayback) { play(index) }
                 }
-                .disabled(busy || NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: -1) == nil)
+                .disabled(busy || NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: -1, reversed: reverseEpisodePlayback) == nil)
                 .accessibilityIdentifier("previous-subscription-episode")
                 if let lastPlayedEpisode { Text("已播放第 \(lastPlayedEpisode + 1) 集").font(.caption) }
                 Button("下一集") {
-                    if let index = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1) { play(index) }
+                    if let index = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1, reversed: reverseEpisodePlayback) { play(index) }
                 }
-                .disabled(busy || NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1) == nil)
+                .disabled(busy || NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1, reversed: reverseEpisodePlayback) == nil)
                 .accessibilityIdentifier("next-subscription-episode")
             }
             let episodes = detail.lines[line].episodes
@@ -544,6 +546,9 @@ struct SubscriptionSection: View {
             if episodes.count > 1 {
                 Toggle("倒序显示剧集", isOn: $reverseEpisodeList)
                     .accessibilityIdentifier("fongmi-episode-list-reverse")
+                Toggle("按倒序播放剧集", isOn: $reverseEpisodePlayback)
+                    .disabled(busy)
+                    .accessibilityIdentifier("fongmi-episode-playback-reverse")
             }
             let matching = NativeEpisodeFilter.indices(
                 names: episodes.map(\.name), query: episodeQuery, reversed: reverseEpisodeList)
