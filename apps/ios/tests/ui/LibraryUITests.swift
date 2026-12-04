@@ -997,12 +997,25 @@ final class LibraryUITests: XCTestCase {
             predicate: NSPredicate(format: "label == %@", "设备进度：00:00:57 / 00:02:00"), object: status)], timeout: 15), .completed)
         let absoluteButton = app.buttons["dlna-seek-absolute"]
         XCTAssertFalse(absoluteButton.isEnabled)
-        enter(app.textFields["dlna-seek-time"], "00:01:30")
-        reveal(absoluteButton)
-        XCTAssertTrue(absoluteButton.isEnabled)
-        absoluteButton.tap()
+        let seekField = app.textFields["dlna-seek-time"]
+        enter(seekField, "00:01:30")
+        XCTAssertEqual(seekField.value as? String, "00:01:30")
+        let keyboard = app.keyboards.firstMatch
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "已请求跳转至：00:01:30"), object: status)], timeout: 15), .completed)
+            predicate: NSPredicate(format: "exists == false"), object: keyboard)], timeout: 10), .completed,
+            "Keyboard still obscures the DLNA seek control")
+        reveal(absoluteButton)
+        let readyToSeek = NSPredicate { _, _ in
+            absoluteButton.exists && absoluteButton.isEnabled && absoluteButton.isHittable
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: readyToSeek, object: absoluteButton)], timeout: 10), .completed,
+            "DLNA absolute seek control is not ready")
+        absoluteButton.tap()
+        let sought = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "已请求跳转至：00:01:30"), object: status)], timeout: 15)
+        let seekError = app.staticTexts["dlna-error"]
+        XCTAssertEqual(sought, .completed, seekError.exists ? seekError.label : "Missing DLNA seek confirmation")
         reveal(position)
         position.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
