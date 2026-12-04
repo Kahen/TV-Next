@@ -246,11 +246,14 @@ final class LibraryUITests: XCTestCase {
         next.tap()
         jump("播放器")
         let currentMedia = app.staticTexts["current-media"]
+        // Playback displays the series and selected episode, not the API result's name.
+        let expectedTitle = "Owned skip movie · 下集也有来源标记"
         let loadedNext = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "Owned next episode"),
+            predicate: NSPredicate(format: "label CONTAINS %@", expectedTitle),
             object: currentMedia
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [loadedNext], timeout: 10), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [loadedNext], timeout: 10), .completed,
+                       "Expected the selected episode in the player title: \(expectedTitle)")
         reveal(toggle)
         XCTAssertEqual(toggle.value as? String, "0")
         XCTAssertFalse(consentStatus.exists)
@@ -941,24 +944,16 @@ final class LibraryUITests: XCTestCase {
         jump("DLNA 投屏")
         reveal(useCurrent)
         XCTAssertTrue(useCurrent.isEnabled, "Direct owned HTTP media should allow DLNA autofill")
-        // Playback layout can still shift the enclosing scroll view after
-        // navigation. Require a stable, hittable button before the single tap.
-        var lastFrame: CGRect?
-        var unchangedSince = Date()
-        let settled = NSPredicate { _, _ in
+        // ScrollView frames can move while AVPlayer updates. Wait for the
+        // actual interaction precondition instead of identical frame samples.
+        let ready = NSPredicate { _, _ in
             guard useCurrent.exists, useCurrent.isEnabled else { return false }
             let frame = useCurrent.frame
-            guard !frame.isEmpty, !frame.isInfinite else { return false }
-            if lastFrame != frame {
-                lastFrame = frame
-                unchangedSince = Date()
-                return false
-            }
-            return Date().timeIntervalSince(unchangedSince) >= 1 && useCurrent.isHittable
+            return !frame.isEmpty && !frame.isInfinite && useCurrent.isHittable
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: settled, object: useCurrent)], timeout: 5), .completed,
-            "DLNA autofill button did not settle after playback navigation")
+            predicate: ready, object: useCurrent)], timeout: 10), .completed,
+            "DLNA autofill button was not hittable after playback navigation")
         useCurrent.tap()
         // Reveal the field independently after the button tap and wait for
         // SwiftUI to publish the exact new accessibility value.
@@ -1002,12 +997,25 @@ final class LibraryUITests: XCTestCase {
             predicate: NSPredicate(format: "label == %@", "设备进度：00:00:57 / 00:02:00"), object: status)], timeout: 15), .completed)
         let absoluteButton = app.buttons["dlna-seek-absolute"]
         XCTAssertFalse(absoluteButton.isEnabled)
-        enter(app.textFields["dlna-seek-time"], "00:01:30")
-        reveal(absoluteButton)
-        XCTAssertTrue(absoluteButton.isEnabled)
-        absoluteButton.tap()
+        let seekField = app.textFields["dlna-seek-time"]
+        enter(seekField, "00:01:30")
+        XCTAssertEqual(seekField.value as? String, "00:01:30")
+        let keyboard = app.keyboards.firstMatch
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label == %@", "已请求跳转至：00:01:30"), object: status)], timeout: 15), .completed)
+            predicate: NSPredicate(format: "exists == false"), object: keyboard)], timeout: 10), .completed,
+            "Keyboard still obscures the DLNA seek control")
+        reveal(absoluteButton)
+        let readyToSeek = NSPredicate { _, _ in
+            absoluteButton.exists && absoluteButton.isEnabled && absoluteButton.isHittable
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: readyToSeek, object: absoluteButton)], timeout: 10), .completed,
+            "DLNA absolute seek control is not ready")
+        absoluteButton.tap()
+        let sought = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "已请求跳转至：00:01:30"), object: status)], timeout: 15)
+        let seekError = app.staticTexts["dlna-error"]
+        XCTAssertEqual(sought, .completed, seekError.exists ? seekError.label : "Missing DLNA seek confirmation")
         reveal(position)
         position.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
