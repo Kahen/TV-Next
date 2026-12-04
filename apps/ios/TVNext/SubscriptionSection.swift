@@ -4,9 +4,10 @@ import AVFoundation
 struct SubscriptionSection: View {
     let serverURL: String
     var session: NativeHomeSession? = nil
-    let onPlay: (NativeMediaPlayback, String) -> Void
-    /// Read the actual active player item after onPlay has installed it.
-    var activePlayerItem: () -> AVPlayerItem? = { nil }
+    let onPlay: (NativeMediaPlayback, String) -> Int?
+    /// Track ownership before a relayed player item is ready.
+    let activePlaybackGeneration: () -> Int
+    let activePlayerItem: () -> AVPlayerItem?
     var onImport: (([TVChannel]) -> Void)? = nil
     @State private var address = ""
     @State private var content = ""
@@ -41,7 +42,7 @@ struct SubscriptionSection: View {
     @State private var line = 0
     @State private var lastPlayedEpisode: Int?
     @State private var autoAdvance = false
-    @State private var ownedPlayerItem: AVPlayerItem?
+    @State private var ownedPlaybackGeneration: Int?
     @State private var episodeQuery = ""
     @State private var reverseEpisodeList = false
     @State private var error: String?
@@ -140,18 +141,19 @@ struct SubscriptionSection: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
             guard autoAdvance, !busy, let finished = event.object as? AVPlayerItem,
-                  finished === ownedPlayerItem, finished === activePlayerItem(),
+                  NativeEpisodeNavigation.ownsPlayback(ownedPlaybackGeneration, current: activePlaybackGeneration()),
+                  finished === activePlayerItem(),
                   let detail, detail.lines.indices.contains(line) else { return }
             let playable = detail.lines[line].episodes.map(\.playable)
             if let next = NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1) {
                 // Invalidate before the asynchronous request to avoid duplicate EOF events.
-                ownedPlayerItem = nil
+                ownedPlaybackGeneration = nil
                 play(next)
             }
         }
-        .onDisappear { pending?.cancel(); ownedPlayerItem = nil; actionResult = nil; actionBrowser = nil; retryAction = nil; clearCrossSiteSearch() }
-        .onChange(of:serverURL) { _,_ in pending?.cancel();generation=UUID();busy=false;ownedPlayerItem=nil;lastPlayedEpisode=nil;document=nil;page=nil;detail=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;filterCatalog=[:];filters=[:];appliedFilters=[:];category=nil;siteKey="";searchTargetKey=NativeSearchTarget.all;appliedSearchQuery=nil;clearCrossSiteSearch() }
-        .onChange(of:session?.token) { _,_ in pending?.cancel();generation=UUID();busy=false;ownedPlayerItem=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;clearCrossSiteSearch() }
+        .onDisappear { pending?.cancel(); ownedPlaybackGeneration = nil; actionResult = nil; actionBrowser = nil; retryAction = nil; clearCrossSiteSearch() }
+        .onChange(of:serverURL) { _,_ in pending?.cancel();generation=UUID();busy=false;ownedPlaybackGeneration=nil;lastPlayedEpisode=nil;document=nil;page=nil;detail=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;filterCatalog=[:];filters=[:];appliedFilters=[:];category=nil;siteKey="";searchTargetKey=NativeSearchTarget.all;appliedSearchQuery=nil;clearCrossSiteSearch() }
+        .onChange(of:session?.token) { _,_ in pending?.cancel();generation=UUID();busy=false;ownedPlaybackGeneration=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;clearCrossSiteSearch() }
     }
     private func run(_ operation: @escaping (TVNextAPI, UUID) async throws -> Void) {
         pending?.cancel()
@@ -190,7 +192,7 @@ struct SubscriptionSection: View {
         run { api, id in
             let result: NativeSubscription = try await api.request("subscriptions/load", body: NativeSubscriptionRequest(content: inlineContent, url: targetURL))
             guard generation == id, !Task.isCancelled else { return }
-            document = result; searchTargetKey = NativeSearchTarget.all; page = nil; detail = nil; actionResult = nil; retryAction = nil; lastPlayedEpisode = nil; ownedPlayerItem = nil; siteKey = "";filterCatalog=[:];filters=[:];appliedFilters=[:];category=nil;appliedSearchQuery=nil;clearCrossSiteSearch()
+            document = result; searchTargetKey = NativeSearchTarget.all; page = nil; detail = nil; actionResult = nil; retryAction = nil; lastPlayedEpisode = nil; ownedPlaybackGeneration = nil; siteKey = "";filterCatalog=[:];filters=[:];appliedFilters=[:];category=nil;appliedSearchQuery=nil;clearCrossSiteSearch()
             // URL is only saved after a successful, current-generation remote load.
             // Never save pasted configurations or a URL on a failed/canceled request.
             if shouldSaveURL && rememberURL && !NativeSubscriptionURLStore().save(targetURL) {
@@ -218,7 +220,7 @@ struct SubscriptionSection: View {
         run { api, id in
             let result: NativeMediaPage = try await api.request("subscriptions/" + operation, body: r)
             guard generation == id, !Task.isCancelled else { return }
-            page = result; pageJump = String(result.page); detail = nil; actionResult = nil; retryAction = nil; ownedPlayerItem = nil; siteKey = key; mode = operation; category = operation=="home" ? nil:r.categoryId;clearCrossSiteSearch()
+            page = result; pageJump = String(result.page); detail = nil; actionResult = nil; retryAction = nil; ownedPlaybackGeneration = nil; siteKey = key; mode = operation; category = operation=="home" ? nil:r.categoryId;clearCrossSiteSearch()
             appliedSearchQuery = operation == "search" ? r.query : nil
             filterCatalog=same ? filterCatalog.merging(result.filters ?? [:],uniquingKeysWith:{ _,new in new }):result.filters ?? [:]
             appliedFilters=operation=="category" ? choices:[:]
@@ -330,7 +332,7 @@ struct SubscriptionSection: View {
             let result: NativeMediaDetail = try await api.request("subscriptions/detail",body:r)
             guard generation == id, !Task.isCancelled else { return }
             switchDetailSite(targetKey)
-            detail = result; line = 0; lastPlayedEpisode = nil; ownedPlayerItem = nil; episodeQuery = ""
+            detail = result; line = 0; lastPlayedEpisode = nil; ownedPlaybackGeneration = nil; episodeQuery = ""
             reverseEpisodeList = false
             retryAction = nil
             actionResult = nil
@@ -348,7 +350,7 @@ struct SubscriptionSection: View {
             guard generation == id, !Task.isCancelled else { return }
             switchDetailSite(site)
             detail = nil
-            ownedPlayerItem = nil
+            ownedPlaybackGeneration = nil
             actionResult = result
             retryAction = result.link != nil ? context : nil
         }
@@ -362,6 +364,23 @@ struct SubscriptionSection: View {
         }
         performAction(site: context.siteKey, action: context.action)
     }
+    private func selectLine(_ index: Int, in detail: NativeMediaDetail) {
+        guard !busy, index != line, detail.lines.indices.contains(index) else { return }
+        var matchingEpisode: Int?
+        if NativeEpisodeNavigation.ownsPlayback(ownedPlaybackGeneration, current: activePlaybackGeneration()),
+           let current = lastPlayedEpisode,
+           detail.lines.indices.contains(line), detail.lines[line].episodes.indices.contains(current) {
+            let title = detail.lines[line].episodes[current].name
+            let candidates = detail.lines[index].episodes.map { (name: $0.name, playable: $0.playable) }
+            matchingEpisode = NativeEpisodeNavigation.matchingEpisode(named: title, in: candidates)
+        }
+        line = index
+        lastPlayedEpisode = nil
+        ownedPlaybackGeneration = nil
+        episodeQuery = ""
+        if let matchingEpisode { play(matchingEpisode) }
+    }
+
     private func play(_ index: Int) {
         guard let detail, detail.lines.indices.contains(line),
               detail.lines[line].episodes.indices.contains(index),
@@ -375,8 +394,7 @@ struct SubscriptionSection: View {
             let result: NativeMediaPlayback = try await api.request("subscriptions/play",body:r)
             guard generation == id, !Task.isCancelled, line == selectedLine else { return }
             lastPlayedEpisode = index
-            onPlay(result, playbackTitle)
-            ownedPlayerItem = activePlayerItem()
+            ownedPlaybackGeneration = onPlay(result, playbackTitle)
         }
     }
     @ViewBuilder private func actionView(_ result: NativeSubscriptionAction) -> some View {
@@ -488,7 +506,7 @@ struct SubscriptionSection: View {
         Text(detail.item.name).font(.headline)
         if let text = detail.description { Text(text).font(.caption) }
         ScrollView(.horizontal) { HStack { ForEach(detail.lines.indices,id:\.self) { i in
-            Button(detail.lines[i].name) { line = i; lastPlayedEpisode = nil; ownedPlayerItem = nil; episodeQuery = "" }.buttonStyle(.bordered).disabled(busy)
+            Button(detail.lines[i].name) { selectLine(i, in: detail) }.buttonStyle(.bordered).disabled(busy)
         } } }
         if detail.lines.indices.contains(line) {
             let playable = detail.lines[line].episodes.map(\.playable)

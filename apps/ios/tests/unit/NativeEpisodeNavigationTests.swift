@@ -14,6 +14,24 @@ final class NativeEpisodeNavigationTests: XCTestCase {
         XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 2, playable: playable, direction: 1))
     }
 
+    func testPendingRelayKeepsOwnershipUntilAnotherRequestReplacesIt() {
+        XCTAssertTrue(NativeEpisodeNavigation.ownsPlayback(12, current: 12))
+        XCTAssertFalse(NativeEpisodeNavigation.ownsPlayback(12, current: 13))
+        XCTAssertFalse(NativeEpisodeNavigation.ownsPlayback(nil, current: 12))
+    }
+
+    func testLineSwitchMatchesNameInsteadOfPositionAndIgnoresUnavailableRows() {
+        XCTAssertEqual(NativeEpisodeNavigation.matchingEpisode(
+            named: " 第2集 ", in: [("第2集", false), ("第1集", true), ("第2集", true)]), 2)
+    }
+
+    func testLineSwitchDeclinesAmbiguousMissingOrBlankNames() {
+        XCTAssertNil(NativeEpisodeNavigation.matchingEpisode(
+            named: "第2集", in: [("第2集", true), (" 第2集 ", true)]))
+        XCTAssertNil(NativeEpisodeNavigation.matchingEpisode(named: "第2集", in: [("第1集", true)]))
+        XCTAssertNil(NativeEpisodeNavigation.matchingEpisode(named: " ", in: [(" ", true)]))
+    }
+
     func testRejectsMissingStaleOrInvalidNavigation() {
         XCTAssertNil(NativeEpisodeNavigation.adjacent(to: nil, playable: [true], direction: 1))
         XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 3, playable: [true], direction: -1))
