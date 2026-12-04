@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
+import {matchingTrack, readTrackPreferences, saveTrackPreference, trackIdentity} from "./hlsTrackPreferences";
 import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
@@ -52,6 +53,7 @@ export default function App() {
   const [library, setLibrary] = useState<LibraryState>(loadLibrary);
   const [preview, setPreview] = useState<ConfigPreview | null>(null);
   const [catalog, setCatalog] = useState<CatalogPreview | null>(null);
+  const [titleTrackKey, setTitleTrackKey] = useState<string>();
   const [playbackGeneration, setPlaybackGeneration] = useState(0);
   const [selected, setSelected] = useState<Channel | null>(null);
   const [manualUrl, setManualUrl] = useState("");
@@ -144,7 +146,7 @@ export default function App() {
     setSubtitleName("");
   }
 
-  function playChannel(channel: Channel) {
+  function playChannel(channel: Channel, titleKey?: string) {
     if (!validMediaUrl(channel.url)) {
       setError("媒体 URL 无效或包含不允许的凭据。");
       return;
@@ -152,6 +154,7 @@ export default function App() {
     if (channel.headersRequired) { setError("此频道的私密请求头未保存在媒体库，请重新加载订阅后播放。"); return; }
     setError("");
     setLocalVideo(null);
+    setTitleTrackKey(titleKey);
     setPlaybackGeneration(value=>value+1);
     setSelected(channel);
     clearPlaybackResources();
@@ -233,7 +236,21 @@ export default function App() {
           setHlsAudio({owner, tracks: [...owner.audioTracks], selected: owner.audioTrack});
         }
       };
-      owner.on(Hls.Events.AUDIO_TRACKS_UPDATED, updateAudio);
+      const preferences = readTrackPreferences(titleTrackKey);
+      let restoreAudio = Boolean(preferences.audio);
+      let restoreSubtitles = Boolean(preferences.subtitle);
+      owner.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+        updateAudio();
+        if (!restoreAudio || !owner.audioTracks.length) return;
+        restoreAudio = false;
+        // Apply after hls.js finishes the current group's default selection.
+        queueMicrotask(() => {
+          if (hlsOwner.current !== owner) return;
+          const index = matchingTrack(owner.audioTracks, preferences.audio);
+          if (index >= 0) owner.audioTrack = index;
+          updateAudio();
+        });
+      });
       owner.on(Hls.Events.AUDIO_TRACK_SWITCHING, updateAudio);
       owner.on(Hls.Events.AUDIO_TRACK_SWITCHED, updateAudio);
       const updateSubtitles = () => {
@@ -241,7 +258,21 @@ export default function App() {
           setHlsSubtitles({owner, tracks: [...owner.subtitleTracks], selected: owner.subtitleTrack});
         }
       };
-      owner.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, updateSubtitles);
+      owner.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+        updateSubtitles();
+        if (!restoreSubtitles || !owner.subtitleTracks.length) return;
+        restoreSubtitles = false;
+        queueMicrotask(() => {
+          if (hlsOwner.current !== owner || externalSubtitleRef.current) return;
+          const choice = preferences.subtitle;
+          const index = matchingTrack(owner.subtitleTracks, choice === "off" ? undefined : choice);
+          if (choice === "off" || index >= 0) {
+            owner.subtitleDisplay = index >= 0;
+            owner.subtitleTrack = index;
+          }
+          updateSubtitles();
+        });
+      });
       owner.on(Hls.Events.SUBTITLE_TRACK_SWITCH, updateSubtitles);
       hls.on(Hls.Events.MEDIA_ATTACHED, (_, {media}) => {
         if (media.currentSrc.startsWith("blob:")) {
@@ -281,7 +312,7 @@ export default function App() {
       video.removeAttribute("src");
       video.load();
     };
-  }, [selected, localVideo, playbackGeneration,relay.required,relay.url,relay.hls,relay.error]);
+  }, [selected, localVideo, titleTrackKey, playbackGeneration,relay.required,relay.url,relay.hls,relay.error]);
 
   function selectHlsAudio(value: string) {
     if (value === "" || !hlsAudio || hlsAudio.owner !== hlsOwner.current) return;
@@ -291,6 +322,8 @@ export default function App() {
     // An HLS level change can replace the audio group before React renders it.
     if (!Number.isInteger(index) || !track || owner.audioTracks[index] !== track) return;
     owner.audioTrack = index;
+    const identity = trackIdentity(track);
+    saveTrackPreference(titleTrackKey, "audio", matchingTrack(tracks, identity) === index ? identity : undefined);
     setHlsAudio({owner, tracks: [...owner.audioTracks], selected: owner.audioTrack});
   }
 
@@ -303,6 +336,9 @@ export default function App() {
     resourceRequests.current.subtitle?.abort();
     owner.subtitleDisplay = index !== -1;
     owner.subtitleTrack = index;
+    const identity = trackIdentity(tracks[index]);
+    saveTrackPreference(titleTrackKey, "subtitle",
+      index === -1 ? "off" : matchingTrack(tracks, identity) === index ? identity : undefined);
     setHlsSubtitles({owner, tracks: [...owner.subtitleTracks], selected: owner.subtitleTrack});
   }
 
@@ -314,6 +350,7 @@ export default function App() {
       setError("");
       setPlaybackGeneration(value => value + 1);
       setSelected(null);
+      setTitleTrackKey(undefined);
       clearPlaybackResources();
       setLocalVideo({url, name: media.name, subtitles});
     } catch (err) {

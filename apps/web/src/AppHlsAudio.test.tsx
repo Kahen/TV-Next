@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {webcrypto} from "node:crypto";
 import {act, cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 
@@ -33,7 +34,12 @@ const hls = vi.hoisted(() => {
   return {FakeHls, instances};
 });
 vi.mock("hls.js", () => ({default: hls.FakeHls}));
+vi.mock("./api", async original => ({
+  ...await original<typeof import("./api")>(),
+  requestJson: vi.fn()
+}));
 import App from "./App";
+import {requestJson} from "./api";
 
 beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -45,6 +51,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   hls.instances.length = 0;
+  vi.mocked(requestJson).mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -182,4 +189,64 @@ it("shows the exact external text track and lets the user switch back after remo
     if (old) Object.defineProperty(HTMLTrackElement.prototype, "track", old);
     else Reflect.deleteProperty(HTMLTrackElement.prototype, "track");
   }
+});
+
+
+it("remembers audio by identity and subtitle Off across episodes, but not across titles", async () => {
+  vi.stubGlobal("crypto", webcrypto);
+  const first = {id: "1", name: "Owned title"};
+  const other = {id: "2", name: "Other title"};
+  vi.mocked(requestJson).mockImplementation(async (path, body) => {
+    const {vodId, episodeIndex} = body as {vodId?: string; episodeIndex?: number};
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content: '{"sites":[]}', sites: [{key: "owned", name: "Owned site", type: 4, support: "http-spider"}], depots: [], warnings: []};
+      case "/api/v1/subscriptions/home":
+        return {categories: [], items: [first, other], page: 1};
+      case "/api/v1/subscriptions/detail":
+        return {item: vodId === "1" ? first : other, lines: [{name: "Owned", episodes: [
+          {name: "Episode 1", playable: true}, {name: "Episode 2", playable: true}
+        ]}]};
+      case "/api/v1/subscriptions/play":
+        return {name: `Episode ${(episodeIndex ?? 0) + 1}`, lineName: "Owned", url: "https://example.org/owned.m3u8"};
+      default:
+        throw Error("Unexpected path " + path);
+    }
+  });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", {name: /影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"), {target: {value: '{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button", {name: "加载订阅"}));
+  fireEvent.click(await screen.findByRole("button", {name: "Owned site"}));
+  fireEvent.click(await screen.findByRole("button", {name: "Owned title"}));
+
+  async function openEpisode(episode: string, index: number, renditionList = audio) {
+    fireEvent.click(await screen.findByRole("button", {name: episode}));
+    await screen.findByText(new RegExp(" · " + episode));
+    const player = hls.instances[index];
+    await act(async () => {
+      player.audioTracks = renditionList;
+      player.subtitleTracks = subtitles;
+      player.audioTrack = 0;
+      player.subtitleTrack = 0;
+      player.emit("tracksUpdated");
+      player.emit("subtitlesUpdated");
+    });
+    return player;
+  }
+
+  await openEpisode("Episode 1", 0);
+  fireEvent.change(selector()!, {target: {value: "1"}});
+  fireEvent.change(subtitleSelector()!, {target: {value: "-1"}});
+  const reordered = [{name: "English", lang: "en"}, audio[0], audio[1]];
+  const next = await openEpisode("Episode 2", 1, reordered);
+  expect(next.audioTrack).toBe(2);
+  expect(next.subtitleTrack).toBe(-1);
+  expect(next.subtitleDisplay).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", {name: "Other title"}));
+  const otherTitle = await openEpisode("Episode 1", 2, reordered);
+  expect(otherTitle.audioTrack).toBe(0);
+  expect(otherTitle.subtitleTrack).toBe(0);
 });
