@@ -944,24 +944,16 @@ final class LibraryUITests: XCTestCase {
         jump("DLNA 投屏")
         reveal(useCurrent)
         XCTAssertTrue(useCurrent.isEnabled, "Direct owned HTTP media should allow DLNA autofill")
-        // Playback layout can still shift the enclosing scroll view after
-        // navigation. Require a stable, hittable button before the single tap.
-        var lastFrame: CGRect?
-        var unchangedSince = Date()
-        let settled = NSPredicate { _, _ in
+        // ScrollView frames can move while AVPlayer updates. Wait for the
+        // actual interaction precondition instead of identical frame samples.
+        let ready = NSPredicate { _, _ in
             guard useCurrent.exists, useCurrent.isEnabled else { return false }
             let frame = useCurrent.frame
-            guard !frame.isEmpty, !frame.isInfinite else { return false }
-            if lastFrame != frame {
-                lastFrame = frame
-                unchangedSince = Date()
-                return false
-            }
-            return Date().timeIntervalSince(unchangedSince) >= 1 && useCurrent.isHittable
+            return !frame.isEmpty && !frame.isInfinite && useCurrent.isHittable
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: settled, object: useCurrent)], timeout: 5), .completed,
-            "DLNA autofill button did not settle after playback navigation")
+            predicate: ready, object: useCurrent)], timeout: 10), .completed,
+            "DLNA autofill button was not hittable after playback navigation")
         useCurrent.tap()
         // Reveal the field independently after the button tap and wait for
         // SwiftUI to publish the exact new accessibility value.
