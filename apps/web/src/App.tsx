@@ -25,6 +25,12 @@ import LiveReplayControls from "./LiveReplayControls";
 import ProviderSkipControls, {type HlsSkipSource} from "./ProviderSkipControls";
 import "./epg-style.css";
 
+type HlsAudioState = {
+  owner: Hls;
+  tracks: Hls["audioTracks"];
+  selected: number;
+};
+
 type Tab = "playlist" | "config" | "media" | "epg" | "home";
 type Collection = "all" | "favorites" | "recent";
 type ResourceKind = "subtitle" | "danmaku";
@@ -61,6 +67,8 @@ export default function App() {
   const [subtitleName, setSubtitleName] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hlsAudioOwner = useRef<Hls | null>(null);
+  const [hlsAudio, setHlsAudio] = useState<HlsAudioState | null>(null);
   const hlsSkipSource = useRef<HlsSkipSource | null>(null);
   const resourceRequests = useRef<ResourceRequests>({});
   const relay=useMediaRelay(localVideo?null:selected,homeSession);
@@ -149,6 +157,7 @@ export default function App() {
     video.removeAttribute("src");
     video.load();
     setPlayerError("");
+    setHlsAudio(null);
     if (!selected && !localVideo) return;
     const isLocal = !!localVideo;
     if(!isLocal&&relay.required&&!relay.url){setPlayerError(relay.error||"正在适配播放请求头…");return;}
@@ -208,6 +217,16 @@ export default function App() {
       video.src = url;
     } else if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, xhrSetup: (xhr) => { for (const [key, value] of Object.entries(playbackHeaders)) xhr.setRequestHeader(key, value); } });
+      const owner = hls;
+      hlsAudioOwner.current = owner;
+      const updateAudio = () => {
+        if (hlsAudioOwner.current === owner) {
+          setHlsAudio({owner, tracks: [...owner.audioTracks], selected: owner.audioTrack});
+        }
+      };
+      owner.on(Hls.Events.AUDIO_TRACKS_UPDATED, updateAudio);
+      owner.on(Hls.Events.AUDIO_TRACK_SWITCHING, updateAudio);
+      owner.on(Hls.Events.AUDIO_TRACK_SWITCHED, updateAudio);
       hls.on(Hls.Events.MEDIA_ATTACHED, (_, {media}) => {
         if (media.currentSrc.startsWith("blob:")) {
           hlsSkipSource.current = {url: new URL(url, document.baseURI).href, objectURL: media.currentSrc,
@@ -237,13 +256,27 @@ export default function App() {
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("pause", onPause);
       video.removeEventListener("ended", onEnded);
-      if (hls) hls.destroy();
+      if (hls) {
+        hlsAudioOwner.current = null;
+        hls.destroy();
+      }
       hlsSkipSource.current = null;
       video.pause();
       video.removeAttribute("src");
       video.load();
     };
   }, [selected, localVideo, playbackGeneration,relay.required,relay.url,relay.hls,relay.error]);
+
+  function selectHlsAudio(value: string) {
+    if (value === "" || !hlsAudio || hlsAudio.owner !== hlsAudioOwner.current) return;
+    const {owner, tracks} = hlsAudio;
+    const index = Number(value);
+    const track = tracks[index];
+    // An HLS level change can replace the audio group before React renders it.
+    if (!Number.isInteger(index) || !track || owner.audioTracks[index] !== track) return;
+    owner.audioTrack = index;
+    setHlsAudio({owner, tracks: [...owner.audioTracks], selected: owner.audioTrack});
+  }
 
   function playLocalFiles(files: FileList | null) {
     if (!files?.length) return;
@@ -463,6 +496,15 @@ export default function App() {
           {(selected || localVideo) && <div className="player-actions">
             <button className="secondary" onClick={() => void enterFullscreen()}>⛶ 全屏</button>
             <button className="secondary" onClick={() => void enterPictureInPicture()}>▣ 画中画</button>
+            {hlsAudio && hlsAudio.tracks.length > 1 && <label>HLS 音轨
+              <select value={hlsAudio.tracks[hlsAudio.selected] ? String(hlsAudio.selected) : ""}
+                onChange={event => selectHlsAudio(event.target.value)}>
+                <option value="" disabled>等待音轨</option>
+                {hlsAudio.tracks.map((track, index) => <option key={index} value={index}>
+                  {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
+                </option>)}
+              </select>
+            </label>}
             <label>本地字幕编码 <select value={captionEncoding} onChange={event =>
               setCaptionEncoding(event.target.value === "gb18030" ? "gb18030" : "unicode")}>
               <option value="unicode">Unicode（UTF-8 / 带 BOM 的 UTF-16）</option>
