@@ -8,11 +8,20 @@ const hls = vi.hoisted(() => {
     static Events = {
       MEDIA_ATTACHED: "mediaAttached", LEVEL_LOADED: "levelLoaded", ERROR: "error",
       AUDIO_TRACKS_UPDATED: "tracksUpdated", AUDIO_TRACK_SWITCHING: "trackSwitching",
-      AUDIO_TRACK_SWITCHED: "trackSwitched"
+      AUDIO_TRACK_SWITCHED: "trackSwitched",
+      SUBTITLE_TRACKS_UPDATED: "subtitlesUpdated", SUBTITLE_TRACK_SWITCH: "subtitleSwitch"
     };
     static isSupported() { return true; }
     audioTracks: {name: string; lang?: string}[] = [];
     audioTrack = -1;
+    subtitleTracks: {name: string; lang?: string}[] = [];
+    subtitleDisplay = true;
+    private subtitleIndex = -1;
+    get subtitleTrack() { return this.subtitleIndex; }
+    set subtitleTrack(index: number) {
+      this.subtitleIndex = index;
+      this.emit("subtitleSwitch");
+    }
     events = new Map<string, () => void>();
     constructor() { instances.push(this); }
     on(name: string, fn: () => void) { this.events.set(name, fn); }
@@ -37,6 +46,7 @@ afterEach(() => {
   localStorage.clear();
   hls.instances.length = 0;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function play(url = "https://example.org/owned.m3u8") {
@@ -104,4 +114,72 @@ it("does not add a custom selector for native HLS playback", () => {
   play();
   expect(hls.instances).toHaveLength(0);
   expect(selector()).toBeNull();
+});
+
+
+const subtitleSelector = () => screen.queryByRole<HTMLSelectElement>("combobox", {name: "HLS 字幕"});
+const subtitles = [{name: "中文", lang: "zh"}, {name: "English", lang: "en"}];
+
+it("selects or turns off HLS subtitles without changing the audio rendition", () => {
+  render(<App />);
+  play();
+  const player = hls.instances[0];
+  expect(subtitleSelector()).toBeNull();
+  act(() => {
+    player.audioTrack = 1;
+    player.subtitleTracks = subtitles;
+    player.emit("subtitlesUpdated");
+  });
+  expect(subtitleSelector()?.value).toBe("-1");
+  fireEvent.change(subtitleSelector()!, {target: {value: "1"}});
+  expect(player.subtitleTrack).toBe(1);
+  expect(player.subtitleDisplay).toBe(true);
+  expect(subtitleSelector()?.value).toBe("1");
+  fireEvent.change(subtitleSelector()!, {target: {value: "-1"}});
+  expect(player.subtitleTrack).toBe(-1);
+  expect(player.subtitleDisplay).toBe(false);
+  expect(player.audioTrack).toBe(1);
+  play();
+  act(() => { player.subtitleTrack = 0; });
+  expect(subtitleSelector()).toBeNull();
+});
+
+it("shows the exact external text track and lets the user switch back after removing it", async () => {
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = () => "blob:https://example.org/owned-subtitle";
+    static revokeObjectURL = () => {};
+  });
+  const view = render(<App />);
+  play();
+  const player = hls.instances[0];
+  act(() => {
+    player.subtitleTracks = subtitles;
+    player.emit("subtitlesUpdated");
+    player.subtitleTrack = 0;
+  });
+  const internal = {mode: "disabled"};
+  const external = {mode: "disabled"};
+  Object.defineProperty(view.container.querySelector("video"), "textTracks", {value: [internal, external]});
+  const old = Object.getOwnPropertyDescriptor(HTMLTrackElement.prototype, "track");
+  Object.defineProperty(HTMLTrackElement.prototype, "track", {value: external, configurable: true});
+  try {
+    const file = new File([], "Owned.srt");
+    const bytes = new TextEncoder().encode("1\n00:00:00,000 --> 00:00:02,000\nOwned subtitle\n");
+    Object.defineProperty(file, "arrayBuffer", {value: async () => bytes.buffer});
+    fireEvent.change(screen.getByLabelText("加载 SRT / VTT / ASS / SSA"), {target: {files: [file]}});
+    const remove = await screen.findByRole("button", {name: "移除字幕"});
+    expect(subtitleSelector()?.disabled).toBe(true);
+    expect(player.subtitleTrack).toBe(-1);
+    expect(player.subtitleDisplay).toBe(false);
+    expect(external.mode).toBe("showing");
+    expect(internal.mode).toBe("disabled");
+    fireEvent.click(remove);
+    expect(subtitleSelector()?.disabled).toBe(false);
+    fireEvent.change(subtitleSelector()!, {target: {value: "0"}});
+    expect(player.subtitleTrack).toBe(0);
+    expect(player.subtitleDisplay).toBe(true);
+  } finally {
+    if (old) Object.defineProperty(HTMLTrackElement.prototype, "track", old);
+    else Reflect.deleteProperty(HTMLTrackElement.prototype, "track");
+  }
 });
