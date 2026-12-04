@@ -30,13 +30,14 @@ enum NativeEpisodeNavigation {
         return match
     }
 
-    static func adjacent(to current: Int?, playable: [Bool], direction: Int) -> Int? {
+    static func adjacent(to current: Int?, playable: [Bool], direction: Int, reversed: Bool = false) -> Int? {
         guard direction == -1 || direction == 1, let current,
               playable.indices.contains(current) else { return nil }
-        var candidate = current + direction
+        let step = reversed ? -direction : direction
+        var candidate = current + step
         while playable.indices.contains(candidate) {
             if playable[candidate] { return candidate }
-            candidate += direction
+            candidate += step
         }
         return nil
     }

@@ -14,6 +14,15 @@ final class NativeEpisodeNavigationTests: XCTestCase {
         XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 2, playable: playable, direction: 1))
     }
 
+    func testReversePlaybackUsesOriginalIndicesAndSkipsUnavailableEpisodes() {
+        let playable = [true, false, true, false, true]
+        XCTAssertEqual(NativeEpisodeNavigation.adjacent(to: 4, playable: playable, direction: 1, reversed: true), 2)
+        XCTAssertEqual(NativeEpisodeNavigation.adjacent(to: 0, playable: playable, direction: -1, reversed: true), 2)
+        XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 0, playable: playable, direction: 1, reversed: true))
+        XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 4, playable: playable, direction: -1, reversed: true))
+        XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 0, playable: playable, direction: Int.min, reversed: true))
+    }
+
     func testPendingRelayKeepsOwnershipUntilAnotherRequestReplacesIt() {
         XCTAssertTrue(NativeEpisodeNavigation.ownsPlayback(12, current: 12))
         XCTAssertFalse(NativeEpisodeNavigation.ownsPlayback(12, current: 13))
