@@ -11,6 +11,12 @@ enum NativeEpisodeNavigation {
         return current
     }
 
+    /// A request owns its playback generation even while a relay is still loading.
+    static func ownsPlayback(_ requested: Int?, current: Int) -> Bool {
+        guard let requested else { return false }
+        return requested == current
+    }
+
     /// Line orders vary by provider. Never guess from an offset or an ambiguous label.
     static func matchingEpisode(named title: String, in episodes: [(name: String, playable: Bool)]) -> Int? {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)

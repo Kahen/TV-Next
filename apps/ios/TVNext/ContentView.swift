@@ -105,12 +105,17 @@ struct ContentView: View {
                     NativeDLNASection(library: library, navigationRequest: navigationRequest,
                                       navigationDestination: scrollDestination).id("dlna")
                     SubscriptionSection(serverURL: serverURL, session:homeSession, onPlay: { playback, title in
+                        let previousGeneration = library.playbackGeneration
                         library.play(TVChannel(name: title.isEmpty ? "订阅剧集" : title, url: playback.url, group: playback.lineName, logo: nil, tvgId: nil, headers:playback.headers, timeshift:playback.timeshift), providerSkipSegments: playback.skipSegments?.values ?? [])
+                        guard library.playbackGeneration != previousGeneration else { return nil }
                         remoteResourceKey = playback.url
                         remoteDanmaku = playback.danmaku
                         remoteSubtitles = playback.subtitles
                         remoteResourceGeneration = library.playbackGeneration
-                    }, activePlayerItem: { library.player.currentItem }, onImport: { library.importChannels($0) }).id("subscription")
+                        return library.playbackGeneration
+                    }, activePlaybackGeneration: { library.playbackGeneration },
+                       activePlayerItem: { library.player.currentItem },
+                       onImport: { library.importChannels($0) }).id("subscription")
                     MediaCatalogSection { channel in
                         errorMessage = nil
                         captionFileName = nil
