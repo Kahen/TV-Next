@@ -43,6 +43,7 @@ struct SubscriptionSection: View {
     @State private var autoAdvance = false
     @State private var ownedPlayerItem: AVPlayerItem?
     @State private var episodeQuery = ""
+    @State private var reverseEpisodeList = false
     @State private var error: String?
     @State private var busy = false
     @State private var pending: Task<Void,Never>?
@@ -330,6 +331,7 @@ struct SubscriptionSection: View {
             guard generation == id, !Task.isCancelled else { return }
             switchDetailSite(targetKey)
             detail = result; line = 0; lastPlayedEpisode = nil; ownedPlayerItem = nil; episodeQuery = ""
+            reverseEpisodeList = false
             retryAction = nil
             actionResult = nil
         }
@@ -521,7 +523,12 @@ struct SubscriptionSection: View {
             TextField("筛选当前线路的剧集", text: $episodeQuery)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("fongmi-episode-filter")
-            let matching = NativeEpisodeFilter.indices(names: episodes.map(\.name), query: episodeQuery)
+            if episodes.count > 1 {
+                Toggle("倒序显示剧集", isOn: $reverseEpisodeList)
+                    .accessibilityIdentifier("fongmi-episode-list-reverse")
+            }
+            let matching = NativeEpisodeFilter.indices(
+                names: episodes.map(\.name), query: episodeQuery, reversed: reverseEpisodeList)
             Text("显示 \(matching.count) / \(episodes.count) 集")
                 .font(.caption).foregroundStyle(.secondary)
             if matching.isEmpty {
@@ -549,12 +556,12 @@ enum NativeCrossSiteResultFilter {
 }
 
 enum NativeEpisodeFilter {
-    /// Preserve original indices used by the FongMi play endpoint.
-    static func indices(names: [String], query: String) -> [Int] {
+    /// Sort only the visible rows; playback continues to use provider indices.
+    static func indices(names: [String], query: String, reversed: Bool = false) -> [Int] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return Array(names.indices) }
-        return names.indices.filter {
-            names[$0].range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        let matches = names.indices.filter {
+            needle.isEmpty || names[$0].range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
+        return reversed ? Array(matches.reversed()) : matches
     }
 }
