@@ -360,6 +360,22 @@ struct SubscriptionSection: View {
         }
         performAction(site: context.siteKey, action: context.action)
     }
+    private func selectLine(_ index: Int, in detail: NativeMediaDetail) {
+        guard !busy, index != line, detail.lines.indices.contains(index) else { return }
+        var matchingEpisode: Int?
+        if let item = ownedPlayerItem, item === activePlayerItem(), let current = lastPlayedEpisode,
+           detail.lines.indices.contains(line), detail.lines[line].episodes.indices.contains(current) {
+            let title = detail.lines[line].episodes[current].name
+            let candidates = detail.lines[index].episodes.map { (name: $0.name, playable: $0.playable) }
+            matchingEpisode = NativeEpisodeNavigation.matchingEpisode(named: title, in: candidates)
+        }
+        line = index
+        lastPlayedEpisode = nil
+        ownedPlayerItem = nil
+        episodeQuery = ""
+        if let matchingEpisode { play(matchingEpisode) }
+    }
+
     private func play(_ index: Int) {
         guard let detail, detail.lines.indices.contains(line),
               detail.lines[line].episodes.indices.contains(index),
@@ -486,7 +502,7 @@ struct SubscriptionSection: View {
         Text(detail.item.name).font(.headline)
         if let text = detail.description { Text(text).font(.caption) }
         ScrollView(.horizontal) { HStack { ForEach(detail.lines.indices,id:\.self) { i in
-            Button(detail.lines[i].name) { line = i; lastPlayedEpisode = nil; ownedPlayerItem = nil; episodeQuery = "" }.buttonStyle(.bordered).disabled(busy)
+            Button(detail.lines[i].name) { selectLine(i, in: detail) }.buttonStyle(.bordered).disabled(busy)
         } } }
         if detail.lines.indices.contains(line) {
             let playable = detail.lines[line].episodes.map(\.playable)
