@@ -15,6 +15,7 @@ struct NativeDLNASection: View {
     @State private var mediaAddress = ""
     @State private var metadataTitle = ""
     @State private var seekTime = ""
+    @FocusState private var seekTimeFocused: Bool
     @State private var status: String?
     @State private var error: String?
     @State private var busy = false
@@ -93,10 +94,14 @@ struct NativeDLNASection: View {
                 .onChange(of: metadataTitle) { _, _ in reset() }
             Text("可选：仅向手动指定的电视发送标题与媒体 URL；不传请求头、不持久化。留空保持空元数据兼容模式。")
                 .font(.caption).foregroundStyle(.secondary)
-            Button("使用当前播放地址") {
+            Button {
                 guard currentMediaEligible, let current = library.current else { return }
                 mediaAddress = current.url
+            } label: {
+                Text("使用当前播放地址").frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.bordered)
             .disabled(busy || !currentMediaEligible)
             .accessibilityIdentifier("dlna-use-current")
             HStack(spacing: 12) {
@@ -128,15 +133,24 @@ struct NativeDLNASection: View {
                     .disabled(busy || endpoint == nil)
                     .accessibilityIdentifier("dlna-seek-forward")
             }
-            HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
                 TextField("00:01:30", text: $seekTime)
                     .keyboardType(.numbersAndPunctuation)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .focused($seekTimeFocused)
+                    .onSubmit { runAbsoluteSeek() }
                     .accessibilityIdentifier("dlna-seek-time")
-                Button("跳转到指定时间") { runAbsoluteSeek() }
-                    .disabled(busy || endpoint == nil ||
-                              (try? NativeDLNASeek.parseAbsolute(seekTime)) == nil)
-                    .accessibilityIdentifier("dlna-seek-absolute")
+                Button {
+                    runAbsoluteSeek()
+                } label: {
+                    Text("跳转到指定时间").frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || endpoint == nil ||
+                          (try? NativeDLNASeek.parseAbsolute(seekTime)) == nil)
+                .accessibilityIdentifier("dlna-seek-absolute")
             }
             Text("跳转前会重新查询设备状态和有限媒体时长；指定时间必须是 HH:MM:SS 且不超过总时长，不支持直播。")
                 .font(.caption).foregroundStyle(.secondary)
@@ -234,6 +248,7 @@ struct NativeDLNASection: View {
         guard !busy, let endpoint else { return }
         let targetText = seekTime
         guard (try? NativeDLNASeek.parseAbsolute(targetText)) != nil else { return }
+        seekTimeFocused = false
         busy = true
         status = nil
         error = nil
