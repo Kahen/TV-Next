@@ -201,3 +201,55 @@ it("continues a finished subscription episode in the current direction and aband
   expect(screen.queryByText("Owned series · Episode A")).toBeNull();
   expect(screen.getByText("自定义播放地址")).toBeTruthy();
 });
+
+it("switches a subscription line only for a uniquely matched, still-owned episode", async () => {
+  const title = {id:"line-test",name:"Line switching"};
+  const requests: number[][] = [];
+  const playable = (name:string, canPlay = true) => ({name, playable:canPlay});
+  vi.mocked(requestJson).mockImplementation(async (path, body) => {
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content:'{"sites":[]}',sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider"}],depots:[],warnings:[]};
+      case "/api/v1/subscriptions/home":
+        return {categories:[],items:[title],page:1};
+      case "/api/v1/subscriptions/detail":
+        return {item:title,lines:[
+          {name:"Primary line",episodes:[playable("Episode A"),playable("Episode B")]},
+          {name:"Reordered line",episodes:[playable("Episode B",false),playable("Episode A"),playable("Episode B")]},
+          {name:"Ambiguous line",episodes:[playable("Episode B"),playable("Episode B")]}
+        ]};
+      case "/api/v1/subscriptions/play": {
+        const {lineIndex,episodeIndex} = body as {lineIndex:number;episodeIndex:number};
+        requests.push([lineIndex,episodeIndex]);
+        return {url:`https://example.org/${lineIndex}-${episodeIndex}.mp4`,name:"Episode B",lineName:"Line "+lineIndex};
+      }
+      default: throw Error("Unexpected path "+path);
+    }
+  });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole("button",{name:/影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button",{name:"加载订阅"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned site"}));
+  fireEvent.click(await screen.findByRole("button",{name:title.name}));
+  fireEvent.click(await screen.findByRole("button",{name:"Episode B"}));
+  const video = screen.getByLabelText("视频播放器") as HTMLVideoElement;
+  await waitFor(()=>expect(video.src).toBe("https://example.org/0-1.mp4"));
+
+  fireEvent.click(screen.getByRole("button",{name:"Reordered line"}));
+  await waitFor(()=>expect(video.src).toBe("https://example.org/1-2.mp4"));
+  expect(requests).toEqual([[0,1],[1,2]]);
+  fireEvent.click(screen.getByRole("button",{name:"Ambiguous line"}));
+  expect(requests).toHaveLength(2);
+  expect(video.src).toBe("https://example.org/1-2.mp4");
+
+  fireEvent.click(screen.getByRole("button",{name:"Primary line"}));
+  fireEvent.click(screen.getByRole("button",{name:"Episode B"}));
+  await waitFor(()=>expect(video.src).toBe("https://example.org/0-1.mp4"));
+  fireEvent.change(screen.getByLabelText("快速播放"), {target:{value:"https://example.org/manual.mp4"}});
+  fireEvent.click(screen.getByRole("button",{name:/播放 URL/}));
+  fireEvent.click(screen.getByRole("button",{name:"Reordered line"}));
+  expect(requests).toEqual([[0,1],[1,2],[0,1]]);
+  expect(video.src).toBe("https://example.org/manual.mp4");
+});

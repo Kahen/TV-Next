@@ -20,3 +20,16 @@ export function adjacentSubscriptionEpisode(episodes: readonly Episode[], curren
   }
   return null;
 }
+
+/** Provider order can vary between lines, so only switch to an unambiguous playable match. */
+export function matchingSubscriptionEpisode(episodes: readonly Episode[], name: string): number | null {
+  const title = name.trim();
+  if (!title) return null;
+  let match: number | null = null;
+  for (let index = 0; index < episodes.length; index++) {
+    if (!episodes[index].playable || episodes[index].name.trim() !== title) continue;
+    if (match !== null) return null;
+    match = index;
+  }
+  return match;
+}
