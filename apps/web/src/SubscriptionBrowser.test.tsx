@@ -209,3 +209,46 @@ it("filters and reverses episode display without changing playback indices or di
   fireEvent.change(screen.getByLabelText("筛选剧集"), {target:{value:""}});
   expect(screen.getByRole("button",{name:"Bonus"})).toBeTruthy();
 });
+
+it("reverses playback navigation separately from display and resets it on title change", async () => {
+  const first = {id:"reverse",name:"Reverse fixture"};
+  const second = {id:"fresh",name:"Fresh fixture"};
+  const lines = [{name:"Main line",episodes:[
+    {name:"Alpha",playable:true}, {name:"Unavailable",playable:false}, {name:"Omega",playable:true}
+  ]}];
+  request.mockResolvedValueOnce(doc)
+    .mockResolvedValueOnce({categories:[],items:[first,second],total:2,page:1,hasMore:false})
+    .mockResolvedValueOnce({item:first,lines})
+    .mockResolvedValueOnce({url:"https://example.org/omega.mp4",name:"Omega",lineName:"Main line"})
+    .mockResolvedValueOnce({url:"https://example.org/alpha.mp4",name:"Alpha",lineName:"Main line"})
+    .mockResolvedValueOnce({url:"https://example.org/omega.mp4",name:"Omega",lineName:"Main line"})
+    .mockResolvedValueOnce({item:second,lines});
+  const onPlay = vi.fn();
+  render(<SubscriptionBrowser onPlay={onPlay}/>);
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:first.name}));
+  const reverse = await screen.findByRole<HTMLInputElement>("checkbox",{name:"按倒序播放剧集"});
+  expect(reverse.checked).toBe(false);
+  fireEvent.click(reverse);
+  expect(screen.getByRole<HTMLInputElement>("checkbox",{name:"倒序显示剧集"}).checked).toBe(false);
+  const names = screen.getAllByRole("button").map(node=>node.textContent);
+  expect(names.indexOf("Alpha")).toBeLessThan(names.indexOf("Omega"));
+
+  const prev = screen.getByRole<HTMLButtonElement>("button",{name:"上一集"});
+  const next = screen.getByRole<HTMLButtonElement>("button",{name:"下一集"});
+  fireEvent.click(screen.getByRole("button",{name:"Omega"}));
+  await waitFor(()=>expect(next.disabled).toBe(false));
+  expect(prev.disabled).toBe(true);
+  fireEvent.click(next);
+  await waitFor(()=>expect(prev.disabled).toBe(false));
+  expect(next.disabled).toBe(true);
+  fireEvent.click(prev);
+  await waitFor(()=>expect(onPlay).toHaveBeenCalledTimes(3));
+  expect(request.mock.calls.slice(3,6).map(([,body])=>(body as {episodeIndex:number}).episodeIndex)).toEqual([2,0,2]);
+
+  fireEvent.click(screen.getByRole("button",{name:second.name}));
+  await screen.findByRole("heading",{name:second.name});
+  expect(screen.getByRole<HTMLInputElement>("checkbox",{name:"按倒序播放剧集"}).checked).toBe(false);
+});
