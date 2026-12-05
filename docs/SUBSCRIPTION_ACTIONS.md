@@ -5,6 +5,9 @@ HTTP site, this is an action JSON endpoint. Its response can contain `msg` and
 `web: {url, mode?, cookie?}`. Web and iOS both call the existing
 `POST /api/v1/subscriptions/action` only after the user selects the item.
 
+For TV-compatible providers that use a bare HTTP(S) string in `web` instead
+of the object, both clients treat it as an explicit external-browser link.
+
 Both clients show bounded text and a link that must be selected *again* to
 open the target. Links must be absolute HTTP(S), non-credentialed URLs, with
 no control characters, spaces or backslashes; URL userinfo, unknown modes,

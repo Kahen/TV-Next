@@ -32,6 +32,12 @@ export function interpretSubscriptionAction(input: unknown): SubscriptionActionR
   const message = typeof root.msg === "string" ? root.msg.trim().slice(0, 512) || null : null;
   if (root.web === undefined || root.web === null)
     return { message, web: null, unsupported: message === null };
+  // Some TV-compatible providers use a bare address, already handled by the iOS client.
+  // It uses the same URL checks and still requires an explicit browser click.
+  if (typeof root.web === "string") {
+    const url = safeActionUrl(root.web);
+    return {message, web: url ? {url, mode: "browser", hasUnsupportedBrowserFeatures: false} : null, unsupported: !url};
+  }
   if (!root.web || typeof root.web !== "object" || Array.isArray(root.web))
     return { message, web: null, unsupported: true };
   const web = root.web as Record<string, unknown>;
