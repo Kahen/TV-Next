@@ -70,6 +70,7 @@ export default function App() {
   const [subtitleName, setSubtitleName] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const playbackSelection = useRef(new AbortController());
   const episodeOwner = useRef<{
     continuation: EpisodeContinuation; controller: AbortController; ended: boolean; attemptedStart: boolean;
   } | null>(null);
@@ -152,10 +153,19 @@ export default function App() {
     setSubtitleName("");
   }
 
+  function getPlaybackOwner(continuation: EpisodeContinuation) {
+    const owner = episodeOwner.current;
+    const video = videoRef.current;
+    if (!owner || owner.continuation !== continuation || owner.controller.signal.aborted) return;
+    return {signal: owner.controller.signal, playing: !!video && !video.paused && !video.ended};
+  }
+
   function replaceEpisodeOwner(continuation?: EpisodeContinuation) {
-    episodeOwner.current?.controller.abort();
+    playbackSelection.current.abort();
+    const controller = new AbortController();
+    playbackSelection.current = controller;
     episodeOwner.current = continuation ? {
-      continuation, controller: new AbortController(), ended: false, attemptedStart: false
+      continuation, controller, ended: false, attemptedStart: false
     } : null;
   }
 
@@ -203,7 +213,7 @@ export default function App() {
       setLibrary((state) => setPosition(state, positionKey, video.currentTime, video.duration));
     };
     const resume = () => {
-      if (isLocal || selected?.replay) return;
+      if (isLocal || selected?.replay || ownerAtLoad?.continuation.skipSavedPosition) return;
       const position = libraryRef.current.positions[positionKey];
       if (position && Number.isFinite(video.duration) && video.duration - position > 15) {
         try { video.currentTime = position; } catch { /* non-seekable stream */ }
@@ -676,7 +686,7 @@ export default function App() {
             <span className="hint">可同时选择一个媒体文件和多份字幕。文件仅在本机使用。</span>
           </div>
         </div>
-        {tab === "home" ? <HomeServerPanel library={library} onRestore={setLibrary} session={homeSession} onSessionChange={setHomeSession} remoteState={remoteState}/> : tab === "media" ? <><SubscriptionBrowser session={homeSession} onPlay={playChannel} onImport={channels=>setLibrary(state=>({...state,channels:channels.slice(0,1500)}))}/><CloudBrowser onPlay={playChannel}/><MediaBrowser onPlay={playChannel} /></> : tab === "epg" ? <EpgGuide channels={channels} onPlay={playChannel} session={homeSession} cancellationKey={playbackGeneration} /> : tab === "config" ? <>
+        {tab === "home" ? <HomeServerPanel library={library} onRestore={setLibrary} session={homeSession} onSessionChange={setHomeSession} remoteState={remoteState}/> : tab === "media" ? <><SubscriptionBrowser session={homeSession} onPlay={playChannel} getPlaybackOwner={getPlaybackOwner} getPlaybackSignal={()=>playbackSelection.current.signal} onImport={channels=>setLibrary(state=>({...state,channels:channels.slice(0,1500)}))}/><CloudBrowser onPlay={playChannel}/><MediaBrowser onPlay={playChannel} /></> : tab === "epg" ? <EpgGuide channels={channels} onPlay={playChannel} session={homeSession} cancellationKey={playbackGeneration} /> : tab === "config" ? <>
           <div className="section-heading"><h2>检查 FongMi JSON 配置</h2><span>STATIC INSPECTION ONLY</span></div>
           <section className="panel">
             <p className="hint">只展示站点、直播分组及 Spider 声明，不会运行 Java/JS/Python 插件或获取远程内容。</p>
