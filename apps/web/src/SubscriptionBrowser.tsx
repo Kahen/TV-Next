@@ -25,11 +25,12 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
   const [line, setLine] = useState(0);
   const [episodeQuery, setEpisodeQuery] = useState("");
   const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
+  const [reverseEpisodePlayback, setReverseEpisodePlayback] = useState(false);
   const [lastEpisode, setLastEpisode] = useState<number | null>(null);
   const episodes = detail?.lines[line]?.episodes ?? [];
   const visibleEpisodes = visibleSubscriptionEpisodes(episodes, episodeQuery, reverseEpisodeList);
-  const previousEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, -1);
-  const nextEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, 1);
+  const previousEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, reverseEpisodePlayback ? 1 : -1);
+  const nextEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, reverseEpisodePlayback ? -1 : 1);
   const [actionResult, setActionResult] = useState<SubscriptionActionResult | null>(null);
   const [found, setFound] = useState<import("./crossSiteSearch").CrossSiteHit[]>([]);
   const [busy, setBusy] = useState(false);
@@ -78,7 +79,7 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
       const result = await sourceRequest<MediaDetail>("/api/v1/subscriptions/detail", {...body(key), vodId: item.id}, controller.signal);
       if (id === requestId.current) {
         setDetail(result); setLine(0); setSite(key);
-        setEpisodeQuery(""); setReverseEpisodeList(false); setLastEpisode(null);
+        setEpisodeQuery(""); setReverseEpisodeList(false); setReverseEpisodePlayback(false); setLastEpisode(null);
       }
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
@@ -171,6 +172,7 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
         <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
         {episodes.length > 1 && <>
           <label><input type="checkbox" checked={reverseEpisodeList} onChange={e=>setReverseEpisodeList(e.target.checked)} /> 倒序显示剧集</label>
+          <label><input type="checkbox" checked={reverseEpisodePlayback} onChange={e=>setReverseEpisodePlayback(e.target.checked)} /> 按倒序播放剧集</label>
           <button disabled={busy || previousEpisode===null} onClick={()=>{if(previousEpisode!==null) void play(previousEpisode);}}>上一集</button>
           <button disabled={busy || nextEpisode===null} onClick={()=>{if(nextEpisode!==null) void play(nextEpisode);}}>下一集</button>
         </>}
