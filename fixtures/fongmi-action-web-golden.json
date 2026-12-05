@@ -1,6 +1,8 @@
 {
   "cases": [
     {"name":"browser","body":{"msg":"请在浏览器登录","web":{"url":"https://example.org/login?source=tv","mode":"browser"}},"url":"https://example.org/login?source=tv","message":"请在浏览器登录","warning":false},
+    {"name":"compact browser URL","body":{"msg":"请登录","web":"https://login.example.org/verify?state=owned"},"url":"https://login.example.org/verify?state=owned","message":"请登录","warning":false},
+    {"name":"unsafe compact browser URL","body":{"msg":"不可打开","web":"https://u:secret@example.org/"},"url":null,"message":"不可打开","warning":true},
     {"name":"view and cookies","body":{"web":{"url":"https://example.org/game","mode":"view","cookie":[{"keys":["sid"]}]}},"url":"https://example.org/game","message":null,"warning":true},
     {"name":"javascript","body":{"web":{"url":"javascript:alert(1)"}},"url":null,"message":null,"warning":true},
     {"name":"embedded credentials","body":{"web":{"url":"https://u:secret@example.org/"}},"url":null,"message":null,"warning":true},

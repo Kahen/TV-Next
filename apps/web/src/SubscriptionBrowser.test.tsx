@@ -143,6 +143,22 @@ it("renders FongMi type-4 action web result as an opt-in isolated link, not raw 
   expect(screen.queryByRole("link",{name:"在外部浏览器打开站点网页"})).toBeNull();
 });
 
+it("opens a compact subscription sign-in action only via its isolated link", async () => {
+  request.mockResolvedValueOnce(doc)
+    .mockResolvedValueOnce({categories:[],items:[{id:"login",name:"Compact login",action:"https://example.org/action"}],page:1})
+    .mockResolvedValueOnce({msg:"请登录",web:"https://login.example.org/verify?state=owned"});
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Compact login"}));
+  const link = await screen.findByRole("link",{name:"在外部浏览器打开站点网页"});
+  expect(link.getAttribute("href")).toBe("https://login.example.org/verify?state=owned");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(window.location.hostname).not.toBe("login.example.org");
+  expect(screen.getByText("请登录")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
+});
 it("does not render unsafe action links or restore canceled action results",async()=>{
   let finish!: (result:unknown)=>void;
   request.mockResolvedValueOnce(doc)

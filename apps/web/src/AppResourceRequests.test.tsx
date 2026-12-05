@@ -187,10 +187,12 @@ it("continues a finished subscription episode in the current direction and aband
   fireEvent.ended(video);
   expect(requests).toEqual([2,0]); // No wrapping beyond the first episode.
 
+  finished = false;
   delayed = false;
   fireEvent.click(screen.getByRole("button", {name:"Episode C"}));
-  await screen.findByText("Owned series · Episode C");
+  await waitFor(()=>expect(video.src).toBe("https://example.org/episode-2.mp4"));
   delayed = true;
+  finished = true;
   fireEvent.ended(video);
   expect(requests).toEqual([2,0,2,0]);
   expect(continuationSignal?.aborted).toBe(false);
