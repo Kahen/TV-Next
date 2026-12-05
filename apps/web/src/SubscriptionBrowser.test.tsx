@@ -33,7 +33,7 @@ it("loads original subscription and resolves cloud episode with playback metadat
   expect((screen.getByRole("button",{name:/Android/}) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(cloud);fireEvent.click(await screen.findByText("Movie"));
   fireEvent.click(await screen.findByText("E1"));
-  await waitFor(()=>expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({url:"https://example.org/video.mp4",danmaku:[{name:"弹幕",url:"https://example.org/dm.xml"}],skipSegments:[{type:"opening",startMs:0,endMs:15250}]})));
+  await waitFor(()=>expect(onPlay.mock.calls[0]?.[0]).toEqual(expect.objectContaining({url:"https://example.org/video.mp4",danmaku:[{name:"弹幕",url:"https://example.org/dm.xml"}],skipSegments:[{type:"opening",startMs:0,endMs:15250}]})));
   expect(request.mock.calls[1][1]).toEqual(expect.objectContaining({content:doc.content,url:doc.url,siteKey:"cloud"}));
 });
 it("cloud navigation keeps tokens in requests and disconnect clears credentials",async()=>{
