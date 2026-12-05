@@ -221,13 +221,13 @@ it("remembers audio by identity and subtitle Off across episodes, but not across
   fireEvent.click(await screen.findByRole("button", {name: "Owned site"}));
   fireEvent.click(await screen.findByRole("button", {name: "Owned title"}));
 
-  async function openEpisode(episode: string, index: number, renditionList = audio) {
+  async function openEpisode(episode: string, index: number, renditionList = audio, subtitlesList = subtitles) {
     fireEvent.click(await screen.findByRole("button", {name: episode}));
     await screen.findByText(new RegExp(" · " + episode));
     const player = hls.instances[index];
     await act(async () => {
       player.audioTracks = renditionList;
-      player.subtitleTracks = subtitles;
+      player.subtitleTracks = subtitlesList;
       player.audioTrack = 0;
       player.subtitleTrack = 0;
       player.emit("tracksUpdated");
@@ -249,4 +249,32 @@ it("remembers audio by identity and subtitle Off across episodes, but not across
   const otherTitle = await openEpisode("Episode 1", 2, reordered);
   expect(otherTitle.audioTrack).toBe(0);
   expect(otherTitle.subtitleTrack).toBe(0);
+
+  // Save choices in this second title, then revisit with active groups that do not have them.
+  fireEvent.change(selector()!, {target: {value: "2"}});
+  fireEvent.change(subtitleSelector()!, {target: {value: "1"}});
+  const later = await openEpisode("Episode 2", 3, [reordered[0], audio[0]], [subtitles[0]]);
+  expect(later.audioTrack).toBe(0);
+  expect(later.subtitleTrack).toBe(0);
+  await act(async () => {
+    later.audioTracks = reordered;
+    later.subtitleTracks = [{name: "Español", lang: "es"}, subtitles[0], subtitles[1]];
+    later.emit("tracksUpdated");
+    later.emit("subtitlesUpdated");
+  });
+  expect(later.audioTrack).toBe(2);
+  expect(later.subtitleTrack).toBe(2);
+
+  // A manual choice made before a later group appears takes precedence over auto-restore.
+  const manual = await openEpisode("Episode 1", 4, [reordered[0], audio[0]], [subtitles[0]]);
+  fireEvent.change(selector()!, {target: {value: "1"}});
+  fireEvent.change(subtitleSelector()!, {target: {value: "-1"}});
+  await act(async () => {
+    manual.audioTracks = reordered;
+    manual.subtitleTracks = subtitles;
+    manual.emit("tracksUpdated");
+    manual.emit("subtitlesUpdated");
+  });
+  expect(manual.audioTrack).toBe(1);
+  expect(manual.subtitleTrack).toBe(-1);
 });

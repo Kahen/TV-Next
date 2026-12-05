@@ -71,6 +71,7 @@ export default function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const externalSubtitleRef = useRef<HTMLTrackElement | null>(null);
   const hlsOwner = useRef<Hls | null>(null);
+  const hlsTrackOverride = useRef({audio: false, subtitle: false});
   const [hlsAudio, setHlsAudio] = useState<HlsTrackState | null>(null);
   const [hlsSubtitles, setHlsSubtitles] = useState<HlsTrackState | null>(null);
   const hlsSkipSource = useRef<HlsSkipSource | null>(null);
@@ -105,6 +106,7 @@ export default function App() {
     if (!subtitleUrl) return;
     const owner = hlsOwner.current;
     if (owner) {
+      hlsTrackOverride.current.subtitle = true;
       owner.subtitleDisplay = false;
       owner.subtitleTrack = -1;
     }
@@ -237,17 +239,21 @@ export default function App() {
         }
       };
       const preferences = readTrackPreferences(titleTrackKey);
+      const override = {audio: false, subtitle: false};
+      hlsTrackOverride.current = override;
       let restoreAudio = Boolean(preferences.audio);
       let restoreSubtitles = Boolean(preferences.subtitle);
       owner.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
         updateAudio();
-        if (!restoreAudio || !owner.audioTracks.length) return;
-        restoreAudio = false;
+        if (!restoreAudio || override.audio || !owner.audioTracks.length) return;
         // Apply after hls.js finishes the current group's default selection.
+        // A later level can expose a different group, so stay pending until a unique match.
         queueMicrotask(() => {
-          if (hlsOwner.current !== owner) return;
+          if (!restoreAudio || override.audio || hlsOwner.current !== owner) return;
           const index = matchingTrack(owner.audioTracks, preferences.audio);
-          if (index >= 0) owner.audioTrack = index;
+          if (index < 0) return;
+          restoreAudio = false;
+          owner.audioTrack = index;
           updateAudio();
         });
       });
@@ -260,16 +266,15 @@ export default function App() {
       };
       owner.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
         updateSubtitles();
-        if (!restoreSubtitles || !owner.subtitleTracks.length) return;
-        restoreSubtitles = false;
+        if (!restoreSubtitles || override.subtitle || !owner.subtitleTracks.length) return;
         queueMicrotask(() => {
-          if (hlsOwner.current !== owner || externalSubtitleRef.current) return;
+          if (!restoreSubtitles || override.subtitle || hlsOwner.current !== owner || externalSubtitleRef.current) return;
           const choice = preferences.subtitle;
           const index = matchingTrack(owner.subtitleTracks, choice === "off" ? undefined : choice);
-          if (choice === "off" || index >= 0) {
-            owner.subtitleDisplay = index >= 0;
-            owner.subtitleTrack = index;
-          }
+          if (choice !== "off" && index < 0) return;
+          restoreSubtitles = false;
+          owner.subtitleDisplay = index >= 0;
+          owner.subtitleTrack = index;
           updateSubtitles();
         });
       });
@@ -321,6 +326,7 @@ export default function App() {
     const track = tracks[index];
     // An HLS level change can replace the audio group before React renders it.
     if (!Number.isInteger(index) || !track || owner.audioTracks[index] !== track) return;
+    hlsTrackOverride.current.audio = true;
     owner.audioTrack = index;
     const identity = trackIdentity(track);
     saveTrackPreference(titleTrackKey, "audio", matchingTrack(tracks, identity) === index ? identity : undefined);
@@ -334,6 +340,7 @@ export default function App() {
     if (value === "" || !Number.isInteger(index) ||
         (index !== -1 && (!tracks[index] || owner.subtitleTracks[index] !== tracks[index]))) return;
     resourceRequests.current.subtitle?.abort();
+    hlsTrackOverride.current.subtitle = true;
     owner.subtitleDisplay = index !== -1;
     owner.subtitleTrack = index;
     const identity = trackIdentity(tracks[index]);
