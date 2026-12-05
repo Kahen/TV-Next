@@ -600,11 +600,6 @@ private struct SubscriptionActionQRView: View {
     @State private var visible = false
     @State private var image: CGImage?
 
-    private var destination: String {
-        let host = url.host ?? ""
-        return url.port.map { "\(host):\($0)" } ?? host
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(visible ? "隐藏站点操作二维码" : "显示站点操作二维码") {
@@ -619,7 +614,7 @@ private struct SubscriptionActionQRView: View {
             .accessibilityIdentifier("toggle-subscription-action-qr")
             if visible {
                 if let image {
-                    Text("扫码前请确认站点：\(destination)")
+                    Text("扫码前请确认站点：\(NativeSubscriptionActionQR.destination(for: url))")
                         .font(.caption)
                     Image(image, scale: 1, label: Text("站点操作二维码"))
                         .interpolation(.none)

@@ -72,6 +72,12 @@ struct NativeSubscriptionAction: Decodable {
 
 /// Renders the validated link locally without resolving or contacting the provider.
 enum NativeSubscriptionActionQR {
+    static func destination(for url: URL) -> String {
+        let host = url.host ?? ""
+        let formatted = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return url.port.map { "\(formatted):\($0)" } ?? formatted
+    }
+
     static func image(for action: NativeSubscriptionAction) -> CGImage? {
         guard let url = action.qrURL,
               let generator = CIFilter(name: "CIQRCodeGenerator") else { return nil }

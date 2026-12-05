@@ -83,6 +83,9 @@ import Foundation
                   options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else {
             preconditionFailure("Expected a locally generated action QR code")
         }
+        precondition(NativeSubscriptionActionQR.destination(for: compact.link!) == "login.example.org")
+        let ipv6 = URL(string: "https://[2001:db8::1]:8443/verify")!
+        precondition(NativeSubscriptionActionQR.destination(for: ipv6) == "[2001:db8::1]:8443")
         let decoded = detector.features(in: CIImage(cgImage: qrImage))
             .compactMap { ($0 as? CIQRCodeFeature)?.messageString }
         precondition(decoded == [compact.link?.absoluteString].compactMap { $0 })
