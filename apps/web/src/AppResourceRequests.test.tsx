@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import App from "./App";
 import { requestJson } from "./api";
@@ -133,7 +133,7 @@ it("continues a finished subscription episode in the current direction and aband
   let delayed = false;
   let pending: (()=>void) | undefined;
   let continuationSignal: AbortSignal | undefined;
-  const mediaPlay = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const mediaPlay = vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new DOMException("Autoplay blocked", "NotAllowedError"));
   vi.mocked(requestJson).mockImplementation(async (path, body, signal) => {
     switch (path) {
       case "/api/v1/subscriptions/load":
@@ -176,6 +176,11 @@ it("continues a finished subscription episode in the current direction and aband
   fireEvent.ended(video);
   await screen.findByText("Owned series · Episode A");
   expect(requests).toEqual([2,0]);
+  // Playback is requested as soon as the source is attached, even without canplay.
+  await waitFor(()=>expect(mediaPlay).toHaveBeenCalledTimes(1));
+  expect(video.src).toBe("https://example.org/episode-0.mp4");
+  await act(async () => {});
+  expect(screen.getByText("Owned series · Episode A")).toBeTruthy(); // Autoplay rejection preserves selection.
   fireEvent.canPlay(video);
   fireEvent.canPlay(video);
   expect(mediaPlay).toHaveBeenCalledTimes(1);

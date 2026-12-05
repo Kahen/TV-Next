@@ -232,11 +232,12 @@ export default function App() {
         }
       }
     };
-    const onCanPlay = () => {
+    const startContinuation = () => {
       if (ownerAtLoad?.continuation.startAutomatically && !ownerAtLoad.attemptedStart &&
           episodeOwner.current === ownerAtLoad) {
         ownerAtLoad.attemptedStart = true;
-        // If browser autoplay is blocked, the resolved next episode remains selected.
+        // Request playback after attaching the source; metadata preload may never reach canplay.
+        // If autoplay is blocked, the resolved next episode remains selected.
         void video.play().catch(() => {});
       }
     };
@@ -248,13 +249,13 @@ export default function App() {
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("pause", onPause);
     video.addEventListener("ended", onEnded);
-    video.addEventListener("canplay", onCanPlay);
 
     const playbackHeaders=relay.url?{}:selected?.headers||{};
     if (Object.keys(playbackHeaders).length && !(isHls && Hls.isSupported())) {
       setPlayerError("此来源要求额外请求头；请先登录家庭服务器，启用当前浏览器的媒体中转适配。");
     } else if (isHls && !Object.keys(playbackHeaders).length && video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = url;
+      startContinuation();
     } else if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, xhrSetup: (xhr) => { for (const [key, value] of Object.entries(playbackHeaders)) xhr.setRequestHeader(key, value); } });
       const owner = hls;
@@ -306,6 +307,8 @@ export default function App() {
       });
       owner.on(Hls.Events.SUBTITLE_TRACK_SWITCH, updateSubtitles);
       hls.on(Hls.Events.MEDIA_ATTACHED, (_, {media}) => {
+        if (hlsOwner.current !== owner || media !== video) return;
+        startContinuation();
         if (media.currentSrc.startsWith("blob:")) {
           hlsSkipSource.current = {url: new URL(url, document.baseURI).href, objectURL: media.currentSrc,
             live: hls?.latestLevelDetails?.live ?? null};
@@ -323,6 +326,7 @@ export default function App() {
       setPlayerError("当前浏览器不支持该 HLS 视频。");
     } else {
       video.src = url;
+      startContinuation();
     }
 
     return () => {
@@ -334,7 +338,6 @@ export default function App() {
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("pause", onPause);
       video.removeEventListener("ended", onEnded);
-      video.removeEventListener("canplay", onCanPlay);
       if (hls) {
         hlsOwner.current = null;
         hls.destroy();
