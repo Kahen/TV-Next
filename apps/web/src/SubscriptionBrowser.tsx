@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { hlsTitleKey } from "./hlsTrackPreferences";
 import { requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, SubscriptionDocument } from "./api";
+import { adjacentSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { initialSiteFilters } from "./subscriptionFilters";
 import { searchAcrossSites } from "./crossSiteSearch";
 import { interpretSubscriptionAction } from "./subscriptionAction";
@@ -22,6 +23,13 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
   const [mode, setMode] = useState("home");
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [line, setLine] = useState(0);
+  const [episodeQuery, setEpisodeQuery] = useState("");
+  const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
+  const [lastEpisode, setLastEpisode] = useState<number | null>(null);
+  const episodes = detail?.lines[line]?.episodes ?? [];
+  const visibleEpisodes = visibleSubscriptionEpisodes(episodes, episodeQuery, reverseEpisodeList);
+  const previousEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, -1);
+  const nextEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, 1);
   const [actionResult, setActionResult] = useState<SubscriptionActionResult | null>(null);
   const [found, setFound] = useState<import("./crossSiteSearch").CrossSiteHit[]>([]);
   const [busy, setBusy] = useState(false);
@@ -68,18 +76,24 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
         return;
       }
       const result = await sourceRequest<MediaDetail>("/api/v1/subscriptions/detail", {...body(key), vodId: item.id}, controller.signal);
-      if (id === requestId.current) { setDetail(result); setLine(0); setSite(key); }
+      if (id === requestId.current) {
+        setDetail(result); setLine(0); setSite(key);
+        setEpisodeQuery(""); setReverseEpisodeList(false); setLastEpisode(null);
+      }
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
   async function play(index: number) {
-    if (!detail) return;
+    if (!detail || !episodes[index]?.playable) return;
     const {controller, id} = start();
     try {
       const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex: line, episodeIndex: index}, controller.signal);
       if (id !== requestId.current || controller.signal.aborted) return;
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
-      if (id === requestId.current && !controller.signal.aborted) onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey);
+      if (id === requestId.current && !controller.signal.aborted) {
+        onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey);
+        setLastEpisode(index);
+      }
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "播放解析失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
@@ -151,8 +165,19 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
     </>}
     {found.length>0 && <div className="media-grid">{found.map(x=><button key={x.siteKey+":"+x.item.id} disabled={busy} onClick={()=>void inspect(x.item,x.siteKey)}><strong>{x.item.name}</strong><small>{doc?.sites.find(s=>s.key===x.siteKey)?.name}</small></button>)}</div>}
     {detail && <div className="media-detail"><h3>{detail.item.name}</h3><p>{detail.description}</p>
-      <div className="media-controls">{detail.lines.map((l,i)=><button key={i} onClick={()=>setLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>
-      <div className="media-episodes">{detail.lines[line]?.episodes.map((e,i)=><button key={i} disabled={busy||!e.playable} onClick={()=>void play(i)}>{e.name}</button>)}</div>
+      <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
+        onClick={()=>{ if (i !== line) { setLine(i); setLastEpisode(null); } }} aria-pressed={line===i}>{l.name}</button>)}</div>
+      {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">
+        <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
+        {episodes.length > 1 && <>
+          <label><input type="checkbox" checked={reverseEpisodeList} onChange={e=>setReverseEpisodeList(e.target.checked)} /> 倒序显示剧集</label>
+          <button disabled={busy || previousEpisode===null} onClick={()=>{if(previousEpisode!==null) void play(previousEpisode);}}>上一集</button>
+          <button disabled={busy || nextEpisode===null} onClick={()=>{if(nextEpisode!==null) void play(nextEpisode);}}>下一集</button>
+        </>}
+      </div>}
+      <div className="media-episodes">{visibleEpisodes.map(e=><button key={e.index} disabled={busy||!e.playable}
+        aria-pressed={lastEpisode===e.index} onClick={()=>void play(e.index)}>{e.name}</button>)}</div>
+      {episodes.length > 0 && visibleEpisodes.length === 0 && <p role="status">没有符合筛选条件的剧集。</p>}
     </div>}
   </section>;
 }

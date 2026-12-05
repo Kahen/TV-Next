@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {webcrypto} from "node:crypto";
-import {act, cleanup, fireEvent, render, screen} from "@testing-library/react";
+import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 
 const hls = vi.hoisted(() => {
@@ -176,10 +176,13 @@ it("shows the exact external text track and lets the user switch back after remo
     fireEvent.change(screen.getByLabelText("加载 SRT / VTT / ASS / SSA"), {target: {files: [file]}});
     const remove = await screen.findByRole("button", {name: "移除字幕"});
     expect(subtitleSelector()?.disabled).toBe(true);
-    expect(player.subtitleTrack).toBe(-1);
-    expect(player.subtitleDisplay).toBe(false);
-    expect(external.mode).toBe("showing");
-    expect(internal.mode).toBe("disabled");
+    // Mounting the track/button and applying the player's caption effects are separate commits.
+    await waitFor(() => {
+      expect(player.subtitleTrack).toBe(-1);
+      expect(player.subtitleDisplay).toBe(false);
+      expect(external.mode).toBe("showing");
+      expect(internal.mode).toBe("disabled");
+    });
     fireEvent.click(remove);
     expect(subtitleSelector()?.disabled).toBe(false);
     fireEvent.change(subtitleSelector()!, {target: {value: "0"}});
@@ -224,6 +227,7 @@ it("remembers audio by identity and subtitle Off across episodes, but not across
   async function openEpisode(episode: string, index: number, renditionList = audio, subtitlesList = subtitles) {
     fireEvent.click(await screen.findByRole("button", {name: episode}));
     await screen.findByText(new RegExp(" · " + episode));
+    await waitFor(() => expect(hls.instances[index]).toBeDefined());
     const player = hls.instances[index];
     await act(async () => {
       player.audioTracks = renditionList;
