@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreImage
 import Foundation
 
 /// Bounded, user-initiated subset of FongMi type-4 action JSON.
@@ -57,6 +59,31 @@ struct NativeSubscriptionAction: Decodable {
         return String(trimmed.prefix(512))
     }
     var link: URL? { web?.externalURL }
+    var qrURL: URL? {
+        guard let link, link.scheme?.lowercased() == "https",
+              link.absoluteString.utf8.count <= 768,
+              link.port.map({ (1...65535).contains($0) }) ?? true else { return nil }
+        return link
+    }
     var unsupported: Bool { (web == nil && message == nil) || (web != nil && link == nil) }
     var limitedBrowserFeatures: Bool { link != nil && (web?.limitedBrowserFeatures ?? false) }
+}
+
+
+/// Renders the validated link locally without resolving or contacting the provider.
+enum NativeSubscriptionActionQR {
+    static func image(for action: NativeSubscriptionAction) -> CGImage? {
+        guard let url = action.qrURL,
+              let generator = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        generator.setValue(Data(url.absoluteString.utf8), forKey: "inputMessage")
+        generator.setValue("M", forKey: "inputCorrectionLevel")
+        guard let matrix = generator.outputImage, !matrix.extent.isEmpty else { return nil }
+
+        // Four light modules on every edge keep the code readable in dark mode.
+        let border = matrix.extent.insetBy(dx: -4, dy: -4)
+        let white = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: border)
+        let padded = matrix.composited(over: white)
+            .transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        return CIContext().createCGImage(padded, from: padded.extent)
+    }
 }

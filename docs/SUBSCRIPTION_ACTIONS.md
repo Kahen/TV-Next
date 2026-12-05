@@ -16,6 +16,11 @@ Web links use `target=_blank` with `rel=noopener noreferrer`; iOS uses
 the system external-browser link. No cookie data or home-server token is
 forwarded to the destination by TV-Next, and the response is not persisted.
 
+On iPhone/iPad, an eligible HTTPS action link can also be shown as a local QR
+code after tapping the QR button. It displays the destination host and port,
+uses only the validated URL, and does not fetch a remote QR image or change
+session state. It is not the upstream Spider dialog API or a login handshake.
+
 The upstream embedded `mode=view` and `web.cookie` close-when-authenticated
 behavior is not replicated. Such results show a warning and allow only
 explicit external-browser opening; they do **not** imply successful login.

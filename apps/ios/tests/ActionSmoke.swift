@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 
 @main struct ActionSmoke {
@@ -77,6 +78,23 @@ import Foundation
             from: Data(#"{"web":{"url":"https://login.example.org/verify","mode":"view"}}"#.utf8)
         )
         precondition(object.link != nil && object.limitedBrowserFeatures)
+        guard let qrImage = NativeSubscriptionActionQR.image(for: compact),
+              let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else {
+            preconditionFailure("Expected a locally generated action QR code")
+        }
+        let decoded = detector.features(in: CIImage(cgImage: qrImage))
+            .compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+        precondition(decoded == [compact.link?.absoluteString].compactMap { $0 })
+        for address in [
+            "http://login.example.org/verify",
+            "https://user:password@example.org/",
+            "https://login.example.org/" + String(repeating: "x", count: 800)
+        ] {
+            let payload = try JSONEncoder().encode(["web": address])
+            let action = try JSONDecoder().decode(NativeSubscriptionAction.self, from: payload)
+            precondition(action.qrURL == nil && NativeSubscriptionActionQR.image(for: action) == nil)
+        }
         print("Native/Web FongMi action web contract passed")
     }
 }
