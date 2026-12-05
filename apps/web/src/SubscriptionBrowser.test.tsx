@@ -161,3 +161,47 @@ it("does not render unsafe action links or restore canceled action results",asyn
   await new Promise(r=>setTimeout(r,0));
   expect(screen.queryByRole("link",{name:"在外部浏览器打开站点网页"})).toBeNull();
 });
+
+it("filters and reverses episode display without changing playback indices or direction", async () => {
+  const item = {id:"episode-test",name:"Episodes fixture"};
+  const episode = (name: string, playable = true) => ({name, playable});
+  request.mockResolvedValueOnce(doc)
+    .mockResolvedValueOnce({categories:[],items:[item],total:1,page:1,hasMore:false})
+    .mockResolvedValueOnce({item,lines:[
+      {name:"Main line",episodes:[episode("First"),episode("Unavailable",false),episode("Third"),episode("Fourth")]},
+      {name:"Other line",episodes:[episode("Other first"),episode("Other second")]}
+    ]})
+    .mockResolvedValueOnce({url:"https://example.org/fourth.mp4",name:"Fourth",lineName:"Main line"})
+    .mockResolvedValueOnce({url:"https://example.org/third.mp4",name:"Third",lineName:"Main line"})
+    .mockResolvedValueOnce({url:"https://example.org/first.mp4",name:"First",lineName:"Main line"});
+  const onPlay = vi.fn();
+  render(<SubscriptionBrowser onPlay={onPlay}/>);
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:item.name}));
+  const unavailable = await screen.findByRole<HTMLButtonElement>("button",{name:"Unavailable"});
+  expect(unavailable.disabled).toBe(true);
+  const previous = screen.getByRole<HTMLButtonElement>("button",{name:"上一集"});
+  const next = screen.getByRole<HTMLButtonElement>("button",{name:"下一集"});
+  expect(previous.disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText("倒序显示剧集"));
+  const names = screen.getAllByRole("button").map(e=>e.textContent);
+  expect(names.indexOf("Fourth")).toBeLessThan(names.indexOf("First"));
+  fireEvent.change(screen.getByLabelText("筛选剧集"), {target:{value:" FOUR "}});
+  expect(screen.queryByRole("button",{name:"Third"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Fourth"}));
+  await waitFor(()=>expect(previous.disabled).toBe(false));
+  expect(next.disabled).toBe(true);
+  fireEvent.click(previous);
+  await waitFor(()=>expect(next.disabled).toBe(false));
+  fireEvent.click(previous);
+  await waitFor(()=>expect(previous.disabled).toBe(true));
+  expect(request.mock.calls.slice(3).map(([,body])=>(body as {episodeIndex:number}).episodeIndex)).toEqual([3,2,0]);
+  expect(onPlay).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole("button",{name:"Other line"}));
+  expect(next.disabled).toBe(true);
+  expect(screen.getByRole("status").textContent).toContain("没有符合");
+  fireEvent.change(screen.getByLabelText("筛选剧集"), {target:{value:""}});
+  expect(screen.getByRole("button",{name:"Other first"})).toBeTruthy();
+});
