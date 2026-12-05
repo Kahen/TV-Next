@@ -33,7 +33,7 @@ it("loads original subscription and resolves cloud episode with playback metadat
   expect((screen.getByRole("button",{name:/Android/}) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(cloud);fireEvent.click(await screen.findByText("Movie"));
   fireEvent.click(await screen.findByText("E1"));
-  await waitFor(()=>expect(onPlay).toHaveBeenCalledWith(expect.objectContaining({url:"https://example.org/video.mp4",danmaku:[{name:"弹幕",url:"https://example.org/dm.xml"}],skipSegments:[{type:"opening",startMs:0,endMs:15250}]})));
+  await waitFor(()=>expect(onPlay.mock.calls[0]?.[0]).toEqual(expect.objectContaining({url:"https://example.org/video.mp4",danmaku:[{name:"弹幕",url:"https://example.org/dm.xml"}],skipSegments:[{type:"opening",startMs:0,endMs:15250}]})));
   expect(request.mock.calls[1][1]).toEqual(expect.objectContaining({content:doc.content,url:doc.url,siteKey:"cloud"}));
 });
 it("cloud navigation keeps tokens in requests and disconnect clears credentials",async()=>{
@@ -199,7 +199,7 @@ it("filters and reverses episode display without changing playback indices or di
   fireEvent.click(previous);
   await waitFor(()=>expect(previous.disabled).toBe(true));
   expect(request.mock.calls.slice(3).map(([,body])=>(body as {episodeIndex:number}).episodeIndex)).toEqual([3,2,0]);
-  expect(onPlay).toHaveBeenCalledTimes(3);
+  await waitFor(()=>expect(onPlay).toHaveBeenCalledTimes(3));
   fireEvent.click(screen.getByRole("button",{name:"Other line"}));
   expect(next.disabled).toBe(true);
   expect(screen.getByRole("status").textContent).toContain("没有符合");
