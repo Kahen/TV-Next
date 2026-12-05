@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { hlsTitleKey } from "./hlsTrackPreferences";
 import { requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, SubscriptionDocument } from "./api";
+import type { EpisodeContinuation } from "./subscriptionEpisodes";
 import { adjacentSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { initialSiteFilters } from "./subscriptionFilters";
 import { searchAcrossSites } from "./crossSiteSearch";
@@ -9,7 +10,7 @@ import { interpretSubscriptionAction } from "./subscriptionAction";
 import type { SubscriptionActionResult } from "./subscriptionAction";
 import type { SiteFilterMap } from "./subscriptionFilters";
 import type { HomeSession } from "./homeApi";
-export default function SubscriptionBrowser({onPlay, onImport,session}: {session?:HomeSession|null;onPlay: (channel: Channel, titleKey?: string) => void; onImport?: (channels: Channel[]) => void}) {
+export default function SubscriptionBrowser({onPlay, onImport,session}: {session?:HomeSession|null;onPlay: (channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) => void; onImport?: (channels: Channel[]) => void}) {
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
   const [doc, setDoc] = useState<SubscriptionDocument | null>(null);
@@ -26,6 +27,8 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
   const [episodeQuery, setEpisodeQuery] = useState("");
   const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
   const [reverseEpisodePlayback, setReverseEpisodePlayback] = useState(false);
+  const reversePlaybackRef = useRef(false);
+  reversePlaybackRef.current = reverseEpisodePlayback;
   const [lastEpisode, setLastEpisode] = useState<number | null>(null);
   const episodes = detail?.lines[line]?.episodes ?? [];
   const visibleEpisodes = visibleSubscriptionEpisodes(episodes, episodeQuery, reverseEpisodeList);
@@ -84,18 +87,26 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  async function play(index: number) {
-    if (!detail || !episodes[index]?.playable) return;
+  async function play(index: number, playbackSignal?: AbortSignal) {
+    if (!detail || !episodes[index]?.playable || playbackSignal?.aborted) return;
     const {controller, id} = start();
+    const signal = playbackSignal ? AbortSignal.any([controller.signal, playbackSignal]) : controller.signal;
     try {
-      const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex: line, episodeIndex: index}, controller.signal);
-      if (id !== requestId.current || controller.signal.aborted) return;
+      const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex: line, episodeIndex: index}, signal);
+      if (id !== requestId.current || signal.aborted) return;
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
-      if (id === requestId.current && !controller.signal.aborted) {
-        onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey);
+      if (id === requestId.current && !signal.aborted) {
+        onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey, {
+          startAutomatically: !!playbackSignal,
+          onEnded: ownerSignal => {
+            if (id !== requestId.current || controller.signal.aborted || ownerSignal.aborted) return;
+            const next = adjacentSubscriptionEpisode(episodes, index, reversePlaybackRef.current ? -1 : 1);
+            if (next !== null) void play(next, ownerSignal);
+          }
+        });
         setLastEpisode(index);
       }
-    } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "播放解析失败"); }
+    } catch (e) { if (id === requestId.current && !signal.aborted) setError(e instanceof Error ? e.message : "播放解析失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
   async function loadLive(index: number) {
@@ -167,7 +178,7 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
     {found.length>0 && <div className="media-grid">{found.map(x=><button key={x.siteKey+":"+x.item.id} disabled={busy} onClick={()=>void inspect(x.item,x.siteKey)}><strong>{x.item.name}</strong><small>{doc?.sites.find(s=>s.key===x.siteKey)?.name}</small></button>)}</div>}
     {detail && <div className="media-detail"><h3>{detail.item.name}</h3><p>{detail.description}</p>
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
-        onClick={()=>{ if (i !== line) { setLine(i); setLastEpisode(null); } }} aria-pressed={line===i}>{l.name}</button>)}</div>
+        onClick={()=>{ if (i !== line) { active.current?.abort(); requestId.current++; setLine(i); setLastEpisode(null); } }} aria-pressed={line===i}>{l.name}</button>)}</div>
       {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">
         <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
         {episodes.length > 1 && <>
