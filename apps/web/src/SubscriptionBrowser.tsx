@@ -10,6 +10,8 @@ import { interpretSubscriptionAction } from "./subscriptionAction";
 import type { SubscriptionActionResult } from "./subscriptionAction";
 import type { SiteFilterMap } from "./subscriptionFilters";
 import type { HomeSession } from "./homeApi";
+type ActionRequest = {siteKey: string; action: string; content?: string; url?: string};
+
 export default function SubscriptionBrowser({onPlay, onImport, session, getPlaybackOwner, getPlaybackSignal}: {
   session?: HomeSession | null;
   onPlay: (channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) => void;
@@ -41,15 +43,16 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const visibleEpisodes = visibleSubscriptionEpisodes(episodes, episodeQuery, reverseEpisodeList);
   const previousEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, reverseEpisodePlayback ? 1 : -1);
   const nextEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, reverseEpisodePlayback ? -1 : 1);
-  const [actionResult, setActionResult] = useState<SubscriptionActionResult | null>(null);
+  const [currentAction, setCurrentAction] = useState<{result: SubscriptionActionResult; request: ActionRequest} | null>(null);
+  const actionResult = currentAction?.result;
   const [found, setFound] = useState<import("./crossSiteSearch").CrossSiteHit[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
   const requestId = useRef(0);
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(()=>{active.current?.abort();requestId.current++;setBusy(false);setActionResult(null);},[session?.token]);
-  function start() { active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setActionResult(null); return { controller, id }; }
+  useEffect(()=>{active.current?.abort();requestId.current++;setBusy(false);setCurrentAction(null);},[session?.token]);
+  function start() { active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setCurrentAction(null); return { controller, id }; }
   const sourceRequest=<T,>(path:string,data:unknown,signal?:AbortSignal)=>requestJson<T>(path,data,signal,session?.token);
   const body = (key = siteKey) => ({content: doc?.content, url: doc?.url, siteKey: key});
   async function load(content = text, address = url) {
@@ -57,7 +60,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     try {
       const result = await sourceRequest<SubscriptionDocument>("/api/v1/subscriptions/load", { content, url: address }, controller.signal);
       if (id !== requestId.current) return;
-      setActionResult(null); setDoc(result); setPage(null); setDetail(null); setFound([]); setSite("");setFilterCatalog({});setFilters({});setAppliedFilters({});setCategory("");
+      setCurrentAction(null); setDoc(result); setPage(null); setDetail(null); setFound([]); setSite("");setFilterCatalog({});setFilters({});setAppliedFilters({});setCategory("");
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "订阅加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
@@ -65,7 +68,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     const same=key===siteKey;
     const choices=op!=="category"?{}:selectedFilters??(same&&type===category&&mode==="category"?appliedFilters:initialSiteFilters((same?filterCatalog:{})[type]||[]));
     const {controller, id} = start();
-    setActionResult(null); setDetail(null); setFound([]);
+    setCurrentAction(null); setDetail(null); setFound([]);
     try {
       const result = await sourceRequest<MediaPage>("/api/v1/subscriptions/" + op, {...body(key), page: nextPage, categoryId: type, query,filters:choices,bypassCache}, controller.signal);
       if (id !== requestId.current) return;
@@ -77,15 +80,22 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "站点请求失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  async function inspect(item: MediaItem, key = siteKey) {
-    if (item.folder) { await browse(key,"category",1,item.id); return; }
+  async function performAction(request: ActionRequest) {
     const {controller, id} = start();
     try {
-      if (item.action) {
-        const result = await sourceRequest<unknown>("/api/v1/subscriptions/action",{...body(key),action:item.action},controller.signal);
-        if (id === requestId.current && !controller.signal.aborted) setActionResult(interpretSubscriptionAction(result));
-        return;
-      }
+      const response = await sourceRequest<unknown>("/api/v1/subscriptions/action", request, controller.signal);
+      if (id === requestId.current && !controller.signal.aborted)
+        setCurrentAction({result: interpretSubscriptionAction(response), request});
+    } catch (e) {
+      if (id === requestId.current && !controller.signal.aborted)
+        setError(e instanceof Error ? e.message : "站点操作失败");
+    } finally { if (id === requestId.current) setBusy(false); }
+  }
+  async function inspect(item: MediaItem, key = siteKey) {
+    if (item.folder) { await browse(key,"category",1,item.id); return; }
+    if (item.action) { await performAction({...body(key), action: item.action}); return; }
+    const {controller, id} = start();
+    try {
       const result = await sourceRequest<MediaDetail>("/api/v1/subscriptions/detail", {...body(key), vodId: item.id}, controller.signal);
       if (id === requestId.current) {
         setDetail(result); setLine(0); setSite(key);
@@ -133,6 +143,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     active.current?.abort();
     requestId.current++;
     latestContinuation.current = null;
+    setCurrentAction(null);
     setLine(lineIndex);
     setLastEpisode(null);
     if (owner && match !== null) {
@@ -175,10 +186,14 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     <textarea aria-label="订阅配置" rows={4} value={text} onChange={e=>setText(e.target.value)} placeholder="粘贴原版配置，或留空后加载订阅地址"/>
     <div className="panel-actions"><button className="primary" disabled={busy} onClick={()=>void load()}>加载订阅</button>
       <label className="file-picker">导入配置文件<input type="file" accept=".json,.txt" onChange={e=>{const file=e.target.files?.[0]; if(file) {if(file.size>1048576)setError("配置最多 1 MiB");else void file.text().then(value=>{setText(value);void load(value);});} e.target.value="";}}/></label>
-      {busy && <button className="secondary" onClick={()=>{active.current?.abort();requestId.current++;setBusy(false);setActionResult(null);}}>取消请求</button>}</div>
+      {busy && <button className="secondary" onClick={()=>{active.current?.abort();requestId.current++;setBusy(false);setCurrentAction(null);}}>取消请求</button>}</div>
     {actionResult && <div className="action-result" role="status">
       {actionResult.message && <p>{actionResult.message}</p>}
-      {actionResult.web && <p><a href={actionResult.web.url} target="_blank" rel="noopener noreferrer">在外部浏览器打开站点网页</a></p>}
+      {actionResult.web && currentAction && <>
+        <p><a href={actionResult.web.url} target="_blank" rel="noopener noreferrer">在外部浏览器打开站点网页</a></p>
+        <button disabled={busy} onClick={() => void performAction(currentAction.request)}>完成网页操作后重新请求</button>
+        <p className="hint">只重试当前站点操作，不会读取浏览器 Cookie 或提交登录信息。</p>
+      </>}
       {actionResult.web?.hasUnsupportedBrowserFeatures && <p className="hint">原版内嵌视图或 Cookie 自动关闭尚未支持；仅手动打开外部浏览器，不同步凭据。</p>}
       {actionResult.unsupported && <p className="hint">站点返回了未支持的操作指令或不安全的网址，未执行。</p>}
     </div>}
