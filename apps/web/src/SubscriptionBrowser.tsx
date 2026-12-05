@@ -164,11 +164,13 @@ export default function SubscriptionBrowser({onPlay, onImport,session}: {session
     {detail && <div className="media-detail"><h3>{detail.item.name}</h3><p>{detail.description}</p>
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>{ if (i !== line) { setLine(i); setLastEpisode(null); } }} aria-pressed={line===i}>{l.name}</button>)}</div>
-      {episodes.length > 1 && <div className="media-controls">
+      {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">
         <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
-        <label><input type="checkbox" checked={reverseEpisodeList} onChange={e=>setReverseEpisodeList(e.target.checked)} /> 倒序显示剧集</label>
-        <button disabled={busy || previousEpisode===null} onClick={()=>{if(previousEpisode!==null) void play(previousEpisode);}}>上一集</button>
-        <button disabled={busy || nextEpisode===null} onClick={()=>{if(nextEpisode!==null) void play(nextEpisode);}}>下一集</button>
+        {episodes.length > 1 && <>
+          <label><input type="checkbox" checked={reverseEpisodeList} onChange={e=>setReverseEpisodeList(e.target.checked)} /> 倒序显示剧集</label>
+          <button disabled={busy || previousEpisode===null} onClick={()=>{if(previousEpisode!==null) void play(previousEpisode);}}>上一集</button>
+          <button disabled={busy || nextEpisode===null} onClick={()=>{if(nextEpisode!==null) void play(nextEpisode);}}>下一集</button>
+        </>}
       </div>}
       <div className="media-episodes">{visibleEpisodes.map(e=><button key={e.index} disabled={busy||!e.playable}
         aria-pressed={lastEpisode===e.index} onClick={()=>void play(e.index)}>{e.name}</button>)}</div>

@@ -169,7 +169,8 @@ it("filters and reverses episode display without changing playback indices or di
     .mockResolvedValueOnce({categories:[],items:[item],total:1,page:1,hasMore:false})
     .mockResolvedValueOnce({item,lines:[
       {name:"Main line",episodes:[episode("First"),episode("Unavailable",false),episode("Third"),episode("Fourth")]},
-      {name:"Other line",episodes:[episode("Other first"),episode("Other second")]}
+      {name:"Other line",episodes:[episode("Other first"),episode("Other second")]},
+      {name:"Single line",episodes:[episode("Bonus")]}
     ]})
     .mockResolvedValueOnce({url:"https://example.org/fourth.mp4",name:"Fourth",lineName:"Main line"})
     .mockResolvedValueOnce({url:"https://example.org/third.mp4",name:"Third",lineName:"Main line"})
@@ -202,6 +203,9 @@ it("filters and reverses episode display without changing playback indices or di
   fireEvent.click(screen.getByRole("button",{name:"Other line"}));
   expect(next.disabled).toBe(true);
   expect(screen.getByRole("status").textContent).toContain("没有符合");
+  fireEvent.click(screen.getByRole("button",{name:"Single line"}));
+  expect(screen.queryByRole("button",{name:"Bonus"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"下一集"})).toBeNull();
   fireEvent.change(screen.getByLabelText("筛选剧集"), {target:{value:""}});
-  expect(screen.getByRole("button",{name:"Other first"})).toBeTruthy();
+  expect(screen.getByRole("button",{name:"Bonus"})).toBeTruthy();
 });
