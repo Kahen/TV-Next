@@ -126,3 +126,73 @@ it("loads a picked sidecar on demand and discards it when local playback changes
   expect(screen.queryByRole("button", {name: "移除字幕"})).toBeNull();
   expect(requestJson).not.toHaveBeenCalled();
 });
+
+it("continues a finished subscription episode in the current direction and abandons a stale continuation", async () => {
+  const title = {id:"owned", name:"Owned series"};
+  const requests: number[] = [];
+  let delayed = false;
+  let pending: (()=>void) | undefined;
+  let continuationSignal: AbortSignal | undefined;
+  const mediaPlay = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  vi.mocked(requestJson).mockImplementation(async (path, body, signal) => {
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content:'{"sites":[]}',sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider"}],depots:[],warnings:[],liveCount:0};
+      case "/api/v1/subscriptions/home":
+        return {categories:[],items:[title],page:1};
+      case "/api/v1/subscriptions/detail":
+        return {item:title,lines:[{name:"Owned line",episodes:[
+          {name:"Episode A",playable:true},{name:"Unavailable",playable:false},{name:"Episode C",playable:true}
+        ]}]};
+      case "/api/v1/subscriptions/play": {
+        const index = (body as {episodeIndex:number}).episodeIndex;
+        requests.push(index);
+        const result = {url:"https://example.org/episode-"+index+".mp4",name:index===0?"Episode A":"Episode C",lineName:"Owned line"};
+        if (!delayed) return result;
+        continuationSignal = signal;
+        return new Promise(resolve => { pending = () => resolve(result); });
+      }
+      default: throw Error("Unexpected path "+path);
+    }
+  });
+
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", {name:/影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"), {target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button", {name:"加载订阅"}));
+  fireEvent.click(await screen.findByRole("button", {name:"Owned site"}));
+  fireEvent.click(await screen.findByRole("button", {name:"Owned series"}));
+  fireEvent.click(await screen.findByRole("button", {name:"Episode C"}));
+  await screen.findByText("Owned series · Episode C");
+  fireEvent.click(screen.getByLabelText("按倒序播放剧集"));
+  const video = screen.getByLabelText("视频播放器") as HTMLVideoElement;
+  Object.defineProperty(video,"duration",{value:30,configurable:true});
+  let finished = false;
+  Object.defineProperty(video,"ended",{get:()=>finished,configurable:true});
+  fireEvent.ended(video); // A stale notification without an ended active item must not advance.
+  expect(requests).toEqual([2]);
+  finished = true;
+  fireEvent.ended(video);
+  fireEvent.ended(video);
+  await screen.findByText("Owned series · Episode A");
+  expect(requests).toEqual([2,0]);
+  fireEvent.canPlay(video);
+  fireEvent.canPlay(video);
+  expect(mediaPlay).toHaveBeenCalledTimes(1);
+  fireEvent.ended(video);
+  expect(requests).toEqual([2,0]); // No wrapping beyond the first episode.
+
+  delayed = false;
+  fireEvent.click(screen.getByRole("button", {name:"Episode C"}));
+  await screen.findByText("Owned series · Episode C");
+  delayed = true;
+  fireEvent.ended(video);
+  expect(requests).toEqual([2,0,2,0]);
+  expect(continuationSignal?.aborted).toBe(false);
+  fireEvent.change(screen.getByLabelText("快速播放"), {target:{value:"https://example.org/manual.mp4"}});
+  fireEvent.click(screen.getByRole("button", {name:/播放 URL/}));
+  expect(continuationSignal?.aborted).toBe(true);
+  await act(async () => pending?.());
+  expect(screen.queryByText("Owned series · Episode A")).toBeNull();
+  expect(screen.getByText("自定义播放地址")).toBeTruthy();
+});

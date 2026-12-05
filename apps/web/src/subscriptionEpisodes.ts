@@ -1,3 +1,8 @@
+export type EpisodeContinuation = {
+  startAutomatically: boolean;
+  onEnded: (signal: AbortSignal) => void;
+};
+
 type Episode = {name: string; playable: boolean};
 
 /** Visual order and filtering never change an episode's provider index. */

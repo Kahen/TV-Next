@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
+import type { EpisodeContinuation } from "./subscriptionEpisodes";
 import {matchingTrack, readTrackPreferences, saveTrackPreference, trackIdentity} from "./hlsTrackPreferences";
 import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
@@ -69,6 +70,9 @@ export default function App() {
   const [subtitleName, setSubtitleName] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const episodeOwner = useRef<{
+    continuation: EpisodeContinuation; controller: AbortController; ended: boolean; attemptedStart: boolean;
+  } | null>(null);
   const externalSubtitleRef = useRef<HTMLTrackElement | null>(null);
   const hlsOwner = useRef<Hls | null>(null);
   const hlsTrackOverride = useRef({audio: false, subtitle: false});
@@ -148,7 +152,14 @@ export default function App() {
     setSubtitleName("");
   }
 
-  function playChannel(channel: Channel, titleKey?: string) {
+  function replaceEpisodeOwner(continuation?: EpisodeContinuation) {
+    episodeOwner.current?.controller.abort();
+    episodeOwner.current = continuation ? {
+      continuation, controller: new AbortController(), ended: false, attemptedStart: false
+    } : null;
+  }
+
+  function playChannel(channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) {
     if (!validMediaUrl(channel.url)) {
       setError("媒体 URL 无效或包含不允许的凭据。");
       return;
@@ -156,6 +167,7 @@ export default function App() {
     if (channel.headersRequired) { setError("此频道的私密请求头未保存在媒体库，请重新加载订阅后播放。"); return; }
     setError("");
     setLocalVideo(null);
+    replaceEpisodeOwner(continuation);
     setTitleTrackKey(titleKey);
     setPlaybackGeneration(value=>value+1);
     setSelected(channel);
@@ -181,6 +193,7 @@ export default function App() {
     const isHls = !isLocal && (relay.hls || new URL(selected!.url).pathname.toLowerCase().endsWith(".m3u8"));
     let hls: Hls | null = null;
     let lastSavedAt = 0;
+    const ownerAtLoad = episodeOwner.current;
 
     const remember = (force: boolean) => {
       if (selected?.replay || isLocal || !Number.isFinite(video.duration) || !Number.isFinite(video.currentTime)) return;
@@ -213,6 +226,18 @@ export default function App() {
     const onEnded = () => {
       if (!isLocal && !selected?.replay && Number.isFinite(video.duration)) {
         setLibrary((state) => setPosition(state, positionKey, video.duration, video.duration));
+        if (video.ended && ownerAtLoad && !ownerAtLoad.ended && episodeOwner.current === ownerAtLoad) {
+          ownerAtLoad.ended = true;
+          ownerAtLoad.continuation.onEnded(ownerAtLoad.controller.signal);
+        }
+      }
+    };
+    const onCanPlay = () => {
+      if (ownerAtLoad?.continuation.startAutomatically && !ownerAtLoad.attemptedStart &&
+          episodeOwner.current === ownerAtLoad) {
+        ownerAtLoad.attemptedStart = true;
+        // If browser autoplay is blocked, the resolved next episode remains selected.
+        void video.play().catch(() => {});
       }
     };
 
@@ -223,6 +248,7 @@ export default function App() {
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("pause", onPause);
     video.addEventListener("ended", onEnded);
+    video.addEventListener("canplay", onCanPlay);
 
     const playbackHeaders=relay.url?{}:selected?.headers||{};
     if (Object.keys(playbackHeaders).length && !(isHls && Hls.isSupported())) {
@@ -308,6 +334,7 @@ export default function App() {
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("pause", onPause);
       video.removeEventListener("ended", onEnded);
+      video.removeEventListener("canplay", onCanPlay);
       if (hls) {
         hlsOwner.current = null;
         hls.destroy();
@@ -357,6 +384,7 @@ export default function App() {
       setError("");
       setPlaybackGeneration(value => value + 1);
       setSelected(null);
+      replaceEpisodeOwner();
       setTitleTrackKey(undefined);
       clearPlaybackResources();
       setLocalVideo({url, name: media.name, subtitles});
