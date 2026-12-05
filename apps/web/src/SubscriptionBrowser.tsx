@@ -10,10 +10,11 @@ import { interpretSubscriptionAction } from "./subscriptionAction";
 import type { SubscriptionActionResult } from "./subscriptionAction";
 import type { SiteFilterMap } from "./subscriptionFilters";
 import type { HomeSession } from "./homeApi";
-export default function SubscriptionBrowser({onPlay, onImport, session, getPlaybackOwner}: {
+export default function SubscriptionBrowser({onPlay, onImport, session, getPlaybackOwner, getPlaybackSignal}: {
   session?: HomeSession | null;
   onPlay: (channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) => void;
   onImport?: (channels: Channel[]) => void;
+  getPlaybackSignal?: () => AbortSignal;
   getPlaybackOwner?: (continuation: EpisodeContinuation) => {signal: AbortSignal; playing: boolean} | undefined;
 }) {
   const [url, setUrl] = useState("");
@@ -94,9 +95,9 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     finally { if (id === requestId.current) setBusy(false); }
   }
   async function play(index: number, options: {
-    lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean;
+    lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean;
   } = {}) {
-    const {lineIndex = line, playbackSignal, startAutomatically = false} = options;
+    const {lineIndex = line, playbackSignal = getPlaybackSignal?.(), startAutomatically = false, skipSavedPosition} = options;
     const lineEpisodes = detail?.lines[lineIndex]?.episodes ?? [];
     if (!detail || !lineEpisodes[index]?.playable || playbackSignal?.aborted) return;
     const {controller, id} = start();
@@ -108,6 +109,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       if (id === requestId.current && !signal.aborted) {
         const continuation: EpisodeContinuation = {
           startAutomatically,
+          skipSavedPosition,
           onEnded: ownerSignal => {
             if (id !== requestId.current || controller.signal.aborted || ownerSignal.aborted) return;
             const next = adjacentSubscriptionEpisode(lineEpisodes, index, reversePlaybackRef.current ? -1 : 1);
@@ -134,7 +136,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     setLine(lineIndex);
     setLastEpisode(null);
     if (owner && match !== null) {
-      void play(match, {lineIndex, playbackSignal: owner.signal, startAutomatically: owner.playing});
+      void play(match, {lineIndex, playbackSignal: owner.signal, startAutomatically: owner.playing, skipSavedPosition: true});
     }
   }
   async function loadLive(index: number) {

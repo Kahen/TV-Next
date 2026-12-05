@@ -1,5 +1,6 @@
 export type EpisodeContinuation = {
   startAutomatically: boolean;
+  skipSavedPosition?: boolean;
   onEnded: (signal: AbortSignal) => void;
 };
 

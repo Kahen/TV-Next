@@ -205,8 +205,12 @@ it("continues a finished subscription episode in the current direction and aband
 it("switches a subscription line only for a uniquely matched, still-owned episode", async () => {
   const title = {id:"line-test",name:"Line switching"};
   const requests: number[][] = [];
+  let delay = false;
+  let complete: (()=>void) | undefined;
+  let playerSignal: AbortSignal | undefined;
+
   const playable = (name:string, canPlay = true) => ({name, playable:canPlay});
-  vi.mocked(requestJson).mockImplementation(async (path, body) => {
+  vi.mocked(requestJson).mockImplementation(async (path, body, signal) => {
     switch (path) {
       case "/api/v1/subscriptions/load":
         return {content:'{"sites":[]}',sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider"}],depots:[],warnings:[]};
@@ -221,7 +225,10 @@ it("switches a subscription line only for a uniquely matched, still-owned episod
       case "/api/v1/subscriptions/play": {
         const {lineIndex,episodeIndex} = body as {lineIndex:number;episodeIndex:number};
         requests.push([lineIndex,episodeIndex]);
-        return {url:`https://example.org/${lineIndex}-${episodeIndex}.mp4`,name:"Episode B",lineName:"Line "+lineIndex};
+        const result = {url:"https://example.org/same.mp4",name:"Episode B",lineName:"Line "+lineIndex};
+        if (!delay) return result;
+        playerSignal = signal;
+        return new Promise(resolve => { complete = () => resolve(result); });
       }
       default: throw Error("Unexpected path "+path);
     }
@@ -235,20 +242,31 @@ it("switches a subscription line only for a uniquely matched, still-owned episod
   fireEvent.click(await screen.findByRole("button",{name:title.name}));
   fireEvent.click(await screen.findByRole("button",{name:"Episode B"}));
   const video = screen.getByLabelText("视频播放器") as HTMLVideoElement;
-  await waitFor(()=>expect(video.src).toBe("https://example.org/0-1.mp4"));
+  await waitFor(()=>expect(video.src).toBe("https://example.org/same.mp4"));
 
+  Object.defineProperty(video,"duration",{value:90,configurable:true});
+  video.currentTime = 28;
+  fireEvent.timeUpdate(video);
   fireEvent.click(screen.getByRole("button",{name:"Reordered line"}));
-  await waitFor(()=>expect(video.src).toBe("https://example.org/1-2.mp4"));
+  await screen.findByRole("button",{name:"Episode B",pressed:true});
+  expect(JSON.parse(localStorage.getItem("tv-next-library-v1")!).positions["https://example.org/same.mp4"]).toBe(28);
+  video.currentTime = 0; // Model the newly attached element starting at zero.
+  fireEvent.loadedMetadata(video);
+  expect(video.src).toBe("https://example.org/same.mp4");
+  expect(video.currentTime).toBe(0); // No inherited clock when the lines return the same URL.
   expect(requests).toEqual([[0,1],[1,2]]);
   fireEvent.click(screen.getByRole("button",{name:"Ambiguous line"}));
   expect(requests).toHaveLength(2);
-  expect(video.src).toBe("https://example.org/1-2.mp4");
+  expect(video.src).toBe("https://example.org/same.mp4");
 
   fireEvent.click(screen.getByRole("button",{name:"Primary line"}));
+  delay = true;
   fireEvent.click(screen.getByRole("button",{name:"Episode B"}));
-  await waitFor(()=>expect(video.src).toBe("https://example.org/0-1.mp4"));
+  expect(playerSignal?.aborted).toBe(false);
   fireEvent.change(screen.getByLabelText("快速播放"), {target:{value:"https://example.org/manual.mp4"}});
   fireEvent.click(screen.getByRole("button",{name:/播放 URL/}));
+  expect(playerSignal?.aborted).toBe(true);
+  await act(async ()=>complete?.());
   fireEvent.click(screen.getByRole("button",{name:"Reordered line"}));
   expect(requests).toEqual([[0,1],[1,2],[0,1]]);
   expect(video.src).toBe("https://example.org/manual.mp4");
