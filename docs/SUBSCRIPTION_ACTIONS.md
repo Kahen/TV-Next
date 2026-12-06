@@ -29,6 +29,11 @@ media refresh instructions and proprietary workflows) remain unsupported.
 The action HTTP endpoint still relies on the server's bounded,
 SSRF-resistant provider transport; do not expose an unaudited server publicly.
 
+After using a supported Web link, the Web client offers a manual retry of the
+same subscription, provider and action, including from cross-site search.
+A new operation, cancellation or session change discards the current action
+result. Retrying does not automatically open a page or read browser credentials.
+
 Regression fixture: `fixtures/fongmi-action-web-golden.json`, exercised by
 Web Vitest and native Swift smoke in the iOS CI job. This does not establish
 third-party login, real-source behavior or physical-device acceptance.

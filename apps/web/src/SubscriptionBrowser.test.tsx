@@ -141,6 +141,7 @@ it("renders FongMi type-4 action web result as an opt-in isolated link, not raw 
   expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"cloud",action:"https://example.org/action"}));
   fireEvent.click(screen.getByRole("button",{name:"Cloud"}));
   expect(screen.queryByRole("link",{name:"在外部浏览器打开站点网页"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"完成网页操作后重新请求"})).toBeNull();
 });
 
 it("opens a compact subscription sign-in action only via its isolated link", async () => {
@@ -159,6 +160,32 @@ it("opens a compact subscription sign-in action only via its isolated link", asy
   expect(screen.getByText("请登录")).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(3);
 });
+it("manually retries the same cross-site action without forwarding external login information", async () => {
+  const other = {...doc.sites[0], key:"other", name:"Other"};
+  const sources = {...doc, sites:[doc.sites[0], other]};
+  const login = {id:"login", name:"Other login", action:"https://example.org/action"};
+  request.mockImplementation(async (path, body) => {
+    if (path.endsWith("/load")) return sources;
+    if (path.endsWith("/search"))
+      return {categories:[], items:(body as {siteKey:string}).siteKey === "other" ? [login] : [], total:1, page:1, hasMore:false};
+    return request.mock.calls.filter(([route]) => route.endsWith("/action")).length === 1
+      ? {msg:"请操作", web:"https://login.example.org/verify?state=local"} : {msg:"站点已回应"};
+  });
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  await screen.findByRole("button", {name:"Other"});
+  fireEvent.change(screen.getByLabelText("搜索订阅站点"), {target:{value:"login"}});
+  fireEvent.click(screen.getByText("跨站搜索"));
+  fireEvent.click(await screen.findByRole("button", {name:/Other login/}));
+  const retry = await screen.findByRole("button", {name:"完成网页操作后重新请求"});
+  expect(request.mock.calls.filter(([route]) => route.endsWith("/action"))).toHaveLength(1);
+  fireEvent.click(retry);
+  await screen.findByText("站点已回应");
+  expect(screen.queryByRole("button", {name:"完成网页操作后重新请求"})).toBeNull();
+  const payloads = request.mock.calls.filter(([route]) => route.endsWith("/action")).map(([,body]) => body);
+  expect(payloads).toEqual(Array(2).fill({content:doc.content,url:doc.url,siteKey:"other",action:login.action}));
+});
+
 it("does not render unsafe action links or restore canceled action results",async()=>{
   let finish!: (result:unknown)=>void;
   request.mockResolvedValueOnce(doc)
