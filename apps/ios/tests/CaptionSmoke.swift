@@ -213,6 +213,33 @@ struct CaptionSmoke {
         let entities = "WEBVTT\n00:00:00.000 --> 00:00:01.000\n&#x1F642; &#X41; &#66; &#0; &quot;word&quot; &amp;#65; &amp;lt;"
         let decoded = try CaptionParser.parse(Data(entities.utf8))
         precondition(decoded.first?.text == "🙂 A B &#0; \"word\" &#65; &lt;")
+        let ttml = """
+        <?xml version="1.0" encoding="UTF-16"?>
+        <t:tt xmlns:t="http://www.w3.org/ns/ttml"><t:body><t:div>
+          <t:p begin="00:00:02.00" end="4s">Overlap</t:p>
+          <t:p begin="1250ms" dur="1.5s" end="6s">Owned <t:span>&lt;b&gt; &amp; sky</t:span><t:br/>Second</t:p>
+          <t:p begin="1s" end="4s"><t:span begin="1s">Timed span</t:span></t:p>
+          <t:p begin="00:00:00:12" end="4s">Frame time</t:p>
+          <t:div begin="1s"><t:p begin="1s" end="2s">Inherited</t:p></t:div>
+        </t:div></t:body></t:tt>
+        """
+        let ttmlCues = try CaptionParser.parse(ttml.data(using: .utf16)!)
+        precondition(ttmlCues.count == 2)
+        precondition(ttmlCues[0].start == 1.25 && ttmlCues[0].end == 2.75)
+        precondition(ttmlCues[0].text == "Owned <b> & sky\nSecond")
+        precondition(CaptionParser.activeText(ttmlCues, at: 3.25, offset: 1) == "Owned <b> & sky\nSecond\nOverlap")
+        let malformedTTML = [
+            "<settings/>",
+            ttml.replacingOccurrences(of: "</t:body>", with: ""),
+            "<!DOCTYPE tt>" + ttml,
+            ttml.replacingOccurrences(of: "xmlns:t=", with: #"xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:timeBase="smpte" xmlns:t="#)
+        ]
+        for bad in malformedTTML {
+            do {
+                _ = try CaptionParser.parse(bad.data(using: .utf16)!)
+                fatalError("Unsupported XML subtitle accepted")
+            } catch CaptionError.invalidTimeline {}
+        }
         print("TV-Next caption parser smoke tests passed")
     }
 }

@@ -124,7 +124,7 @@ struct NativeWebDAVSection: View {
                             Text("GB18030（手动）").tag(CaptionTextEncoding.gb18030)
                         }
                         .accessibilityIdentifier("webdav-caption-encoding")
-                        Text("先选择媒体，再点选字幕。支持 SRT/VTT/ASS/SSA 文本，最大 1 MiB；也可从「选择随片字幕」按片名选用。")
+                        Text("先选择媒体，再点选字幕。支持 SRT/VTT/ASS/SSA/TTML 文本，最大 1 MiB；也可从「选择随片字幕」按片名选用。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if captions.busy {

@@ -662,7 +662,7 @@ struct ContentView: View {
                     Button {
                         isShowingCaptionPicker = true
                     } label: {
-                        Label("导入 SRT / VTT / ASS / SSA 字幕", systemImage: "captions.bubble")
+                        Label("导入 SRT / VTT / ASS / SSA / TTML 字幕", systemImage: "captions.bubble")
                     }
                     .buttonStyle(.bordered)
                     .disabled(isLoadingCaption)
