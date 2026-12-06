@@ -118,6 +118,14 @@ struct ParserSmoke {
             precondition(found.logo == wanted.logo, "Golden M3U logo differs")
             precondition(found.tvgId == wanted.tvgId, "Golden M3U tvg-id differs")
         }
+        let pltv = try String(contentsOfFile: "../../fixtures/fongmi-pltv-fallback.m3u", encoding: .utf8)
+        let pltvChannels = try M3UParser.parse(pltv)
+        precondition(pltvChannels.count == 6)
+        precondition(pltvChannels[0].catchup?.replace == "/PLTV/,/TVOD/")
+        precondition(pltvChannels[0].catchup?.source == "?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}")
+        precondition(pltvChannels[1].catchup == pltvChannels[0].catchup)
+        precondition(pltvChannels[2].catchup?.source == "?custom={utc:0}")
+        precondition(pltvChannels.dropFirst(3).allSatisfy { $0.catchup == nil })
         print("TV-Next native M3U import/export and golden parity tests passed")
     }
 }

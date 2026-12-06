@@ -126,6 +126,7 @@ The original per-title audio preference code shortened track names to 80 charact
 See [LIVE_REPLAY.md](LIVE_REPLAY.md). Reference: original **FongMi/TV `123cc086159b0f13bf54bdf64bacbc259ca47c88`**, `Timeshift`, `TimeshiftPlayback`, `Catchup`, `Channel`, `LiveParser`.
 
 - Timeshift uses Unix milliseconds, the explicit provider window and a zero live sentinel; its URL returns Result JSON, not video. Programme catchup is a separate bounded start/end path.
+- PLTV preset compatibility: FongMi's `Channel.hasCatchup` / `Catchup.PLTV` now map to Kotlin live/playlist import and offline iOS M3U parsing when explicit metadata is absent. Only a literal HTTP(S) path segment opts in; the API rewrites that path and keeps the original origin/query. The shared `fongmi-pltv-fallback.m3u` fixture covers positive, explicit and ignored cases. Other long-tail replay/provider variants remain open.
 - Both clients have explicit time selection, return-to-live, cancellation and error feedback; XMLTV adds up to 40 historical programmes/channel. Failed resolution retains current playback.
 - Authorization precedes provider I/O. DNS-pinned text/media transports, credential scope and relay quotas/revocation are reused. Private provider URLs/headers are not returned in the replay response.
 - Replay templates/capabilities and replay progress are excluded from persisted/synced libraries. Clients must reload subscriptions after restart to restore replay metadata.

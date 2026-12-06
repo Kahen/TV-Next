@@ -84,6 +84,43 @@ class LiveReplayTest {
         val parsed=service.load(LiveImportRequest(root.toString())).channels.single()
         assertEquals(shift,parsed.timeshift);assertEquals(catchup,parsed.catchup);assertEquals("news",parsed.tvgId)
     }
+    @Test fun pltvFallbackRewritesOnlyPathAndUsesTheProgrammeTimezone() {
+        val playlist = Files.readString(Path.of("../../fixtures/fongmi-pltv-fallback.m3u"))
+        val channels = PlaylistParser().parse(playlist).channels
+        assertEquals(6, channels.size)
+        val (signed, plain, explicit) = channels
+        assertEquals("/PLTV/,/TVOD/", signed.catchup?.replace)
+        assertEquals(signed.catchup, plain.catchup)
+        assertEquals("?custom={utc:0}", explicit.catchup?.source)
+        assertTrue(channels.drop(3).all { it.catchup == null })
+        val begin = java.time.Instant.parse("2026-10-25T07:00:00Z").toEpochMilli()
+        val end = begin + 1_800_000
+        val transport = Transport()
+        val replay = LiveReplay(mapper, transport)
+        fun replayUrl(ch: Channel) = replay.resolve(LiveReplayRequest(ch, begin, end, "Asia/Hong_Kong"), end).url
+        assertEquals("https://example.org/iptv/TVOD/news.m3u8?token=x%2By&marker=/PLTV/&playseek=20261025150000-20261025153000", replayUrl(signed))
+        assertEquals("https://example.org/TVOD/news.m3u8?playseek=20261025150000-20261025153000", replayUrl(plain.copy(catchup = null)))
+        assertEquals("https://example.org/PLTV/sports.m3u8?custom=${begin / 1000}", replayUrl(explicit))
+        assertNull(transport.called)
+        assertFailsWith<ResponseStatusException> { replayUrl(channels[3]) }
+        assertFailsWith<ResponseStatusException> { replayUrl(channels[3].copy(catchup = plain.catchup)) }
+        assertNull(LiveReplay.pltvCatchup("https://example.org/PLTV/news.m3u8#fragment"))
+    }
+
+    @Test fun pltvFallbackNeverOverridesInheritedCatchupAndSupportsTxtLiveImport() {
+        val url = "https://example.org/PLTV/news.m3u8"
+        val transport = Transport("News,$url")
+        val service = LiveSubscriptions(mapper, Subscriptions(mapper, transport), transport, PlaylistParser())
+        val txt = service.load(LiveImportRequest("News,$url"))
+        assertEquals("/PLTV/", txt.channels.single().catchup?.regex)
+
+        val root = """{"lives":[{"name":"News","url":"https://example.org/list","catchup":{"source":"?inherited={utc:0}"}}]}"""
+        transport.body = "#EXTM3U\n#EXTINF:-1,News\n$url"
+        assertEquals("?inherited={utc:0}", service.load(LiveImportRequest(root)).channels.single().catchup?.source)
+        transport.body = "#EXTM3U catchup-source=\"?playlist={utc:0}\"\n#EXTINF:-1,News\n$url"
+        assertEquals("?playlist={utc:0}", service.load(LiveImportRequest(root)).channels.single().catchup?.source)
+    }
+
     @Test fun epgHistoryIsBoundedAndRemainsDistinctFromUpcoming() {
         val xml="""<tv><channel id="n"><display-name>News</display-name></channel><programme channel="n" start="20261025070000 +0000" stop="20261025073000 +0000"><title>Replay</title></programme></tv>"""
         val service=XmltvGuideService();val request=EpgGuideRequest(xml,listOf(EpgChannelRequest("n","News")),"2026-10-25T08:00:00Z")
