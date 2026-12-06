@@ -3,10 +3,19 @@ import { supportedSubscriptionSite } from "./api";
 
 /** Bounded source search; approved Android providers execute only on the separate server-selected host. */
 export interface CrossSiteHit { siteKey: string; item: MediaItem }
+interface SearchBatch {
+  source: SubscriptionSite;
+  hits: CrossSiteHit[];
+  failed: boolean;
+  truncated: boolean;
+}
+
 export interface CrossSiteSearchResult {
   items: CrossSiteHit[];
   failed: string[];
   warnings: string[];
+  batches: SearchBatch[];
+  omittedSites: number;
 }
 
 const MAX_SITES = 16;
@@ -61,14 +70,30 @@ export async function searchAcrossSites(
     }
   }));
   if (signal.aborted) throw canceled();
-  const all = grouped.flat();
+  return summarize(selected.map((source, index) => ({
+    source, hits: grouped[index], failed: failures.has(index), truncated: truncated.has(index)
+  })), eligible.length - selected.length);
+}
+
+function summarize(batches: SearchBatch[], omittedSites: number): CrossSiteSearchResult {
+  const all = batches.flatMap(batch => batch.hits);
+  const truncated = batches.filter(batch => batch.truncated).length;
   const warnings: string[] = [];
-  if (eligible.length > MAX_SITES) warnings.push(`仅搜索前 ${MAX_SITES} 个可用站点，其余 ${eligible.length - MAX_SITES} 个未请求。`);
-  if (truncated.size) warnings.push(`${truncated.size} 个站点仍有更多结果；每站最多检索 ${MAX_PAGES_PER_SITE} 页。`);
+  if (omittedSites) warnings.push(`仅搜索前 ${MAX_SITES} 个可用站点，其余 ${omittedSites} 个未请求。`);
+  if (truncated) warnings.push(`${truncated} 个站点仍有更多结果；每站最多检索 ${MAX_PAGES_PER_SITE} 页。`);
   if (all.length > MAX_RESULTS) warnings.push(`仅显示前 ${MAX_RESULTS} 条结果。`);
-  return {
-    items: all.slice(0, MAX_RESULTS),
-    failed: selected.filter((_, index) => failures.has(index)).map(site => site.name),
-    warnings
-  };
+  return {items: all.slice(0, MAX_RESULTS), failed: batches.filter(batch => batch.failed).map(batch => batch.source.name),
+    warnings, batches, omittedSites};
+}
+
+export async function retryFailedSearchSites(
+  original: CrossSiteSearchResult,
+  fetchPage: Parameters<typeof searchAcrossSites>[1],
+  signal: AbortSignal
+): Promise<CrossSiteSearchResult> {
+  // Retry by the exact original provider keys, not by display name.
+  const retry = await searchAcrossSites(original.batches.filter(batch => batch.failed).map(batch => batch.source), fetchPage, signal);
+  const recovered = new Map(retry.batches.filter(batch => !batch.failed).map(batch => [batch.source.key, batch]));
+  // Recoveries replace the old partial batch in-place; failures keep previously visible results.
+  return summarize(original.batches.map(batch => recovered.get(batch.source.key) ?? batch), original.omittedSites);
 }

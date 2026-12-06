@@ -5,7 +5,8 @@ import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, Subscri
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
 import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { initialSiteFilters } from "./subscriptionFilters";
-import { searchAcrossSites } from "./crossSiteSearch";
+import { retryFailedSearchSites, searchAcrossSites } from "./crossSiteSearch";
+import type { CrossSiteSearchResult } from "./crossSiteSearch";
 import { interpretSubscriptionAction } from "./subscriptionAction";
 import type { SubscriptionActionResult } from "./subscriptionAction";
 import type { SiteFilterMap } from "./subscriptionFilters";
@@ -45,22 +46,28 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const nextEpisode = adjacentSubscriptionEpisode(episodes, lastEpisode, reverseEpisodePlayback ? -1 : 1);
   const [currentAction, setCurrentAction] = useState<{result: SubscriptionActionResult; request: ActionRequest} | null>(null);
   const actionResult = currentAction?.result;
-  const [found, setFound] = useState<import("./crossSiteSearch").CrossSiteHit[]>([]);
+  const [crossSiteSearch, setCrossSiteSearch] = useState<{keyword: string; result: CrossSiteSearchResult} | null>(null);
+  const found = crossSiteSearch?.result.items ?? [];
+  const searchMessage = crossSiteSearch && [
+    ...(crossSiteSearch.result.failed.length ? ["以下站点未完整返回结果：" + crossSiteSearch.result.failed.join("、")] : []),
+    ...crossSiteSearch.result.warnings
+  ].join(" · ");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
   const requestId = useRef(0);
   useEffect(() => () => active.current?.abort(), []);
-  useEffect(()=>{active.current?.abort();requestId.current++;setBusy(false);setCurrentAction(null);},[session?.token]);
+  useEffect(()=>{active.current?.abort();requestId.current++;setBusy(false);setCurrentAction(null);setCrossSiteSearch(null);},[session?.token]);
   function start() { active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setCurrentAction(null); return { controller, id }; }
   const sourceRequest=<T,>(path:string,data:unknown,signal?:AbortSignal)=>requestJson<T>(path,data,signal,session?.token);
   const body = (key = siteKey) => ({content: doc?.content, url: doc?.url, siteKey: key});
   async function load(content = text, address = url) {
     const {controller, id} = start();
+    setCrossSiteSearch(null);
     try {
       const result = await sourceRequest<SubscriptionDocument>("/api/v1/subscriptions/load", { content, url: address }, controller.signal);
       if (id !== requestId.current) return;
-      setCurrentAction(null); setDoc(result); setPage(null); setDetail(null); setFound([]); setSite("");setFilterCatalog({});setFilters({});setAppliedFilters({});setCategory("");
+      setCurrentAction(null); setDoc(result); setPage(null); setDetail(null); setCrossSiteSearch(null); setSite("");setFilterCatalog({});setFilters({});setAppliedFilters({});setCategory("");
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "订阅加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
@@ -68,7 +75,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     const same=key===siteKey;
     const choices=op!=="category"?{}:selectedFilters??(same&&type===category&&mode==="category"?appliedFilters:initialSiteFilters((same?filterCatalog:{})[type]||[]));
     const {controller, id} = start();
-    setCurrentAction(null); setDetail(null); setFound([]);
+    setCurrentAction(null); setDetail(null); setCrossSiteSearch(null);
     try {
       const result = await sourceRequest<MediaPage>("/api/v1/subscriptions/" + op, {...body(key), page: nextPage, categoryId: type, query,filters:choices,bypassCache}, controller.signal);
       if (id !== requestId.current) return;
@@ -157,28 +164,24 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     }catch(e){if(id===requestId.current&&!controller.signal.aborted)setError(e instanceof Error?e.message:"直播加载失败");}
     finally{if(id===requestId.current)setBusy(false);}
   }
-  async function searchAll() {
-    if (!doc || !query.trim()) return;
+  async function searchAll(retry = false) {
+    const previous = retry ? crossSiteSearch : null;
+    const keyword = previous?.keyword ?? query.trim();
+    if (!doc || !keyword || (retry && !previous?.result.failed.length)) return;
     const { controller, id } = start();
-    setFound([]); setDetail(null); setPage(null);
+    if (!retry) { setCrossSiteSearch(null); setDetail(null); setPage(null); }
+    const fetchPage = (site: SubscriptionDocument["sites"][number], page: number, signal: AbortSignal) =>
+      sourceRequest<MediaPage>("/api/v1/subscriptions/search",
+        { ...body(site.key), query: keyword, page, pageSize: 40 }, signal);
     try {
-      const result = await searchAcrossSites(doc.sites.filter(site => site.type !== 3 || session?.token),
-        (site, page, signal) => sourceRequest<MediaPage>("/api/v1/subscriptions/search",
-          { ...body(site.key), query: query.trim(), page, pageSize: 40 }, signal),
-        controller.signal);
-      if (id !== requestId.current) return;
-      setFound(result.items);
-      const messages = [
-        ...(result.failed.length ? ["以下站点未返回结果：" + result.failed.join("、")] : []),
-        ...result.warnings
-      ];
-      if (messages.length) setError(messages.join(" · "));
+      const result = previous
+        ? await retryFailedSearchSites(previous.result, fetchPage, controller.signal)
+        : await searchAcrossSites(doc.sites.filter(site => site.type !== 3 || session?.token), fetchPage, controller.signal);
+      if (id === requestId.current && !controller.signal.aborted) setCrossSiteSearch({keyword, result});
     } catch (e) {
       if (id === requestId.current && !controller.signal.aborted)
         setError(e instanceof Error ? e.message : "跨站搜索失败");
-    } finally {
-      if (id === requestId.current) setBusy(false);
-    }
+    } finally { if (id === requestId.current) setBusy(false); }
   }
   return <section className="results media-browser">
     <div className="section-heading"><h2>TVBox / FongMi 订阅</h2><span>原版协议</span></div>
@@ -197,7 +200,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       {actionResult.web?.hasUnsupportedBrowserFeatures && <p className="hint">原版内嵌视图或 Cookie 自动关闭尚未支持；仅手动打开外部浏览器，不同步凭据。</p>}
       {actionResult.unsupported && <p className="hint">站点返回了未支持的操作指令或不安全的网址，未执行。</p>}
     </div>}
-    {error && <p role="alert" className="alert">{error}</p>}
+    {(error || searchMessage) && <p role="alert" className="alert">{error || searchMessage}</p>}
     {doc && <>
       {Array.from({length:Math.min(doc.liveCount,50)},(_,i)=><button key={i} disabled={busy} onClick={()=>void loadLive(i)}>导入直播源 {i+1}</button>)}
       {doc.warnings.map((w,i)=><p className="hint" key={i}>{w}</p>)}
@@ -220,7 +223,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       {mode==="search"&&session&&<button disabled={busy} onClick={()=>void browse(siteKey,"search",page.page,category,undefined,true)}>刷新搜索结果</button>}
       <div className="media-pagination"><button disabled={busy||page.page<=1} onClick={()=>void browse(siteKey,mode,page.page-1)}>上一页</button><span>第 {page.page} 页</span><button disabled={busy||!page.hasMore} onClick={()=>void browse(siteKey,mode,page.page+1)}>下一页</button></div>
     </>}
-    {found.length>0 && <div className="media-grid">{found.map(x=><button key={x.siteKey+":"+x.item.id} disabled={busy} onClick={()=>void inspect(x.item,x.siteKey)}><strong>{x.item.name}</strong><small>{doc?.sites.find(s=>s.key===x.siteKey)?.name}</small></button>)}</div>}
+    {!!crossSiteSearch?.result.failed.length && <button disabled={busy} onClick={() => void searchAll(true)}>重试失败站点</button>}
+    {found.length>0 && <div className="media-grid">{found.map(x=><button key={x.siteKey+":"+x.item.id} disabled={busy} onClick={()=>void inspect(x.item,x.siteKey)}><strong>{x.item.name}</strong><small>{crossSiteSearch?.result.batches.find(batch=>batch.source.key===x.siteKey)?.source.name}</small></button>)}</div>}
     {detail && <div className="media-detail"><h3>{detail.item.name}</h3><p>{detail.description}</p>
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>changeLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>

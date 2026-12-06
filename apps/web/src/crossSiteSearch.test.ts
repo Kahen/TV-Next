@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MediaItem, MediaPage, SubscriptionSite } from "./api";
-import { searchAcrossSites } from "./crossSiteSearch";
+import { retryFailedSearchSites, searchAcrossSites } from "./crossSiteSearch";
 
 function site(key: string): SubscriptionSite {
   return { key, name: key, type: 4, searchable: true, hidden: false, support: "http" };
@@ -55,6 +55,25 @@ describe("bounded cross-provider search", () => {
     expect(result.items.map(x => x.item.id)).toEqual(["ok"]);
     expect(result.failed).toEqual(["a"]);
     expect(JSON.stringify(result)).not.toContain("secret token");
+  });
+
+  it("merges only recovered providers in order, preserving still-failing partial results", async () => {
+    const signal = new AbortController().signal;
+    const sites = [site("a"), site("b"), site("c")].map(source => ({...source, name:"Same label"}));
+    const original = await searchAcrossSites(sites, async (source, number) => {
+      if (number === 2 && source.key !== "b") throw new Error("transient upstream");
+      return page([item("old-" + source.key)], source.key !== "b");
+    }, signal);
+    const called: string[] = [];
+    const retry = await retryFailedSearchSites(original, async (source, number) => {
+      called.push(source.key + ":" + number);
+      if (source.key === "c") throw new Error("still unavailable");
+      return page([item("recovered")]);
+    }, signal);
+    expect(called.sort()).toEqual(["a:1", "c:1"]);
+    expect(retry.items.map(hit => [hit.siteKey, hit.item.id]))
+      .toEqual([["a", "recovered"], ["b", "old-b"], ["c", "old-c"]]);
+    expect(retry.failed).toEqual(["Same label"]);
   });
 
   it("rejects cancellation without returning stale partial results", async () => {
