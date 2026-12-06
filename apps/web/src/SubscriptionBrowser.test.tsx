@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import CloudBrowser from "./CloudBrowser";
 import { requestJson } from "./api";
@@ -119,6 +119,53 @@ it("cross-site search preserves distinct source IDs, searches a second page and 
   expect(screen.getByRole("alert").textContent).toContain("Other");
   expect(screen.getByRole("alert").textContent).not.toContain("private upstream token");
   expect(request.mock.calls.some(([path,body])=>path.endsWith("/search")&&(body as {page:number}).page===2)).toBe(true);
+});
+
+it("retries only the failed provider with the submitted keyword, not an edited draft", async () => {
+  const sources = {...doc, sites:[doc.sites[0], {...doc.sites[0], key:"backup", name:"Backup"}]};
+  let backupCalls = 0;
+  request.mockImplementation(async (path, body) => {
+    if (path.endsWith("/load")) return sources;
+    const {siteKey} = body as {siteKey:string};
+    if (siteKey === "backup" && ++backupCalls === 1) throw new Error("upstream unavailable");
+    return {items:[{id:"series",name:siteKey === "backup" ? "Recovered title" : "Original title"}],hasMore:false};
+  });
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  await screen.findByRole("button", {name:"Backup"});
+  const input = screen.getByLabelText("搜索订阅站点");
+  fireEvent.change(input, {target:{value:"original keyword"}});
+  fireEvent.click(screen.getByText("跨站搜索"));
+  await screen.findByText("Original title");
+  fireEvent.change(input, {target:{value:"edited draft"}});
+  fireEvent.click(screen.getByRole("button", {name:"重试失败站点"}));
+  await screen.findByText("Recovered title");
+  expect(screen.getByText("Original title")).toBeTruthy();
+  expect(screen.queryByRole("button", {name:"重试失败站点"})).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  const searches = request.mock.calls.filter(([route]) => route.endsWith("/search"));
+  expect(searches).toHaveLength(3);
+  expect(searches.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"backup", query:"original keyword", page:1}));
+});
+
+it("discards a late retry when the signed-in session changes", async () => {
+  let complete!: (value: unknown) => void;
+  request.mockResolvedValueOnce(doc)
+    .mockRejectedValueOnce(new Error("upstream unavailable"))
+    .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  const session = {token:"a".repeat(43),user:{id:"u",username:"own"},device:{id:"d",name:"Web",createdAt:1,expiresAt:9999999999999,current:true}};
+  const view = render(<SubscriptionBrowser session={session} onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  await screen.findByRole("button", {name:"Cloud"});
+  fireEvent.change(screen.getByLabelText("搜索订阅站点"), {target:{value:"owned"}});
+  fireEvent.click(screen.getByText("跨站搜索"));
+  fireEvent.click(await screen.findByRole("button", {name:"重试失败站点"}));
+  const signal = request.mock.calls.at(-1)?.[2];
+  view.rerender(<SubscriptionBrowser session={null} onPlay={vi.fn()}/>);
+  expect(signal?.aborted).toBe(true);
+  await act(async () => complete({items:[{id:"late",name:"Old session result"}],hasMore:false}));
+  expect(screen.queryByText("Old session result")).toBeNull();
+  expect(screen.queryByRole("button", {name:"重试失败站点"})).toBeNull();
 });
 
 it("renders FongMi type-4 action web result as an opt-in isolated link, not raw JSON",async()=>{

@@ -1,8 +1,8 @@
 # P2 cross-provider search (bounded Web + native iOS implementation)
 
-This increment implements the subscription **跨站搜索** action on Web and native iPhone/iPad without introducing remote plugin execution. Search applies only to non-hidden, searchable type 0/1/2/4 HTTP providers from the user's loaded subscription. Type 3 Spider sites are deliberately excluded.
+This increment implements the subscription **跨站搜索** action on Web and native iPhone/iPad without introducing remote plugin execution. Search uses non-hidden, searchable providers from the loaded subscription. Type 0/1/2/4 HTTP providers are supported. For type 3, clients require a session and the server's explicit Android bridge approval; the browser does not load or execute Spider plugins.
 
-- At most **16 unique sites**, **4 concurrent requests**, **2 pages per site**, **40 items per page**, and **600 displayed results**. Each request uses the existing 20-second client timeout and server-side network restrictions.
+- At most **16 unique sites**, **4 concurrent requests** (Web uses at most **2** if the batch includes an approved type-3 provider), **2 pages per site**, **40 items per page**, and **600 displayed results**. Each request uses the existing 20-second client timeout and server-side network restrictions.
 - Web aborts pending requests on cancel, subscription reload, session-token change, or unmount. Native iOS cancels the structured search task on cancel, server/session changes and view disappearance; stale results are discarded via a request-generation check.
 - Results appear in the subscription's site order, then page order, regardless of network completion order. Duplicate video IDs are suppressed **within** a site but preserved across different sites (IDs are provider-scoped).
 - A failed provider does not discard successful results; its display name is reported without upstream exception contents or tokens. Explicit warnings report site/page/result truncation.
@@ -13,3 +13,12 @@ Automated tests cover concurrent scheduling, duplicate handling, pagination, can
 ### Native oversized-page disclosure (#156)
 
 The iOS coordinator now distinguishes **a provider returning more than 40 entries within one response** from **a second page indicating more pages**. Each condition produces its own bounded warning; a 41-entry terminal response (`hasMore=false`) still displays only the first 40 and must disclose that omission. A 40-entry terminal response has no warning. Failed page-2 requests preserve the first-page clipping warning without exposing exception content. No limits, endpoints, provider permissions or remote-execution behavior change. Synthetic Swift, Python loopback and iPhone/iPad XCUI tests are required on the final PR HEAD. This is not real-provider or physical-device acceptance.
+
+## Web failed-provider retry
+
+[FongMi dispatches independent site requests for the submitted keyword](https://github.com/FongMi/TV/blob/8ab53f37d25cdd6307f28b5fc86a3f459d6e763e/app/src/main/java/com/fongmi/android/tv/model/SiteViewModel.java#L96-L102).
+The TV-Next Web client now matches the iOS failed-site retry behavior: it uses the
+previously submitted keyword and exact failed provider IDs, while retaining other
+providers’ results and restoring recovered batches in the original provider order.
+A fresh search, different catalog/subscription, or account session change clears
+the previous search. The existing per-site, page and result limits are unchanged.
