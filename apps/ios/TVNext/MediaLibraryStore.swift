@@ -132,7 +132,7 @@ final class MediaLibraryStore: ObservableObject {
     private var rateObservation: NSKeyValueObservation?
     private var mediaTimeObserver: Any?
     private var audioObservers: [NSObjectProtocol] = []
-    @Published private(set) var captionText = ""
+    @Published private(set) var captionLines: [CaptionDisplayLine] = []
     @Published private(set) var captionOffset: TimeInterval = 0
 
     private var recentTimes: [String:Double] = [:]
@@ -1060,17 +1060,17 @@ final class MediaLibraryStore: ObservableObject {
     func clearCaptions() {
         captionCues = []
         captionOffset = 0
-        captionText = ""
+        captionLines = []
     }
 
     private func refreshCaptions() {
         let now = player.currentTime().seconds
         guard now.isFinite else {
-            captionText = ""
+            captionLines = []
             return
         }
-        let text = CaptionParser.activeText(captionCues, at: now, offset: captionOffset)
-        if text != captionText { captionText = text }
+        let lines = CaptionParser.activeLines(captionCues, at: now, offset: captionOffset)
+        if lines != captionLines { captionLines = lines }
     }
 
     func savePosition() {

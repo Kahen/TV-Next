@@ -102,6 +102,37 @@ struct CaptionSmoke {
         precondition(assCues[0].start == 1.2 && assCues[0].end == 3.45)
         precondition(assCues[0].text == "Hello, <world>\nsecond line")
         precondition(CaptionParser.activeText(assCues, at: 2) == "Hello, <world>\nsecond line")
+        let styledAss = #"""
+        [Script Info]
+        Title: synthetic styled captions
+        [Events]
+        Format: Start, End, Style, Text
+        Dialogue: 0:00:01.00,0:00:04.00,Caption,{\pos(10,20)}<b>Literal, not markup</b>
+        Dialogue: 0:00:02.00,0:00:03.00,Unknown,Unstyled overlap
+        [V4+ Styles]
+        Format: Italic, Name, Fontname, Bold, Underline
+        Style: -1,Caption,customfont,1,-1
+        Style: -1,Malformed,missing fields
+        """#
+        let styledCues = try CaptionParser.parse(Data(styledAss.utf8))
+        let styled = CaptionStyle(bold: true, italic: true, underline: true)
+        let active = CaptionParser.activeLines(styledCues, at: 3.5, offset: 1)
+        precondition(active == [
+            CaptionDisplayLine(text: "<b>Literal, not markup</b>", style: styled),
+            CaptionDisplayLine(text: "Unstyled overlap", style: CaptionStyle())
+        ])
+        precondition(CaptionParser.activeLines(styledCues, at: 4).isEmpty)
+        precondition(srtCues[0].style == CaptionStyle() && vttCues[0].style == CaptionStyle())
+        let legacy = #"""
+        [V4 Styles]
+        Format: Name, Bold, Italic
+        Style: Legacy,0,-1
+        [Events]
+        Format: Start,End,Style,Text
+        Dialogue: 0:00:01.00,0:00:02.00,Legacy,Plain text
+        """#
+        let legacyCues = try CaptionParser.parse(Data(legacy.utf8))
+        precondition(legacyCues[0].style == CaptionStyle(italic: true))
         do {
             _ = try CaptionParser.parse(Data("[Events]\nFormat: Start, End, Text\nDialogue: 0:00:02.00,0:00:01.00,invalid".utf8))
             fatalError("Invalid ASS timing accepted")
