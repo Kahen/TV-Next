@@ -14,6 +14,18 @@ struct CaptionFilesSmoke {
         precondition(cues.count == 1 && cues[0].text == "SMB subtitle")
         precondition(cues[0].start == 1 && cues[0].end == 3)
 
+        let dfxp = root.appendingPathComponent("owned.zh.DFXP")
+        let ttml = #"<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" dur="2s">Files TTML</p></div></body></tt>"#
+        try Data(ttml.utf8).write(to: dfxp)
+        let ttmlCues = try await LocalCaptionReader.load(dfxp)
+        precondition(ttmlCues.count == 1 && ttmlCues[0].text == "Files TTML" && ttmlCues[0].end == 3)
+        let xml = root.appendingPathComponent("settings.xml")
+        try Data("<settings/>".utf8).write(to: xml)
+        do {
+            _ = try await LocalCaptionReader.load(xml)
+            fatalError("Unrelated XML accepted as a subtitle")
+        } catch CaptionError.invalidTimeline {}
+
         let utf16 = root.appendingPathComponent("owned-utf16.ssa")
         let ass = "[Events]\nFormat: Start, End, Text\nDialogue: 0:00:01.00,0:00:03.00,中文文件\n"
         var utf16Bytes = Data([0xFE, 0xFF])

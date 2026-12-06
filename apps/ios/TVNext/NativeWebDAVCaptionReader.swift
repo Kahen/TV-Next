@@ -9,7 +9,7 @@ enum NativeWebDAVCaptionReader {
     static let maxBytes = 1_048_576
 
     static func supported(_ item: NativeWebDAVItem) -> Bool {
-        !item.isDirectory && ["srt", "vtt", "ass", "ssa"].contains(item.url.pathExtension.lowercased())
+        !item.isDirectory && CaptionParser.supportedExtensions.contains(item.url.pathExtension.lowercased())
     }
 
     static func request(for item: NativeWebDAVItem, connection: NativeWebDAVConnection) throws -> URLRequest {

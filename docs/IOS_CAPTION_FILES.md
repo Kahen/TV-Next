@@ -2,7 +2,7 @@
 
 ## User-visible path
 
-In **本机文件与字幕**, select **导入 SRT / VTT / ASS / SSA 字幕**. The system Files picker can open a provider document, including a user-authorized SMB share connected through the iOS Files app. TV-Next reads the selected subtitle in the background and applies parsed cues to the current AVPlayer overlay. The selected provider path, SMB credentials and caption contents are not stored in the media library, synced or uploaded. This is not a native SMB client or a guarantee of provider compatibility.
+In **本机文件与字幕**, select **导入 SRT / VTT / ASS / SSA / TTML 字幕**. The system Files picker can open a provider document, including a user-authorized SMB share connected through the iOS Files app. TV-Next reads the selected subtitle in the background and applies parsed cues to the current AVPlayer overlay. The selected provider path, SMB credentials and caption contents are not stored in the media library, synced or uploaded. This is not a native SMB client or a guarantee of provider compatibility.
 
 The import button is disabled while the read is in progress. **取消字幕导入** cancels the worker and invalidates its completion; changing playback, selecting a newer subscription subtitle, clearing the library, removing captions, backgrounding the app or leaving the view also invalidates the read. A failed or cancelled import retains the existing cues rather than replacing them with partial data. Only actual user cancellation is silent; Files picker/provider errors are shown to the user. Only a successful, still-current result replaces captions and resets the offset.
 
@@ -17,7 +17,8 @@ decoding for local subtitle files.
 
 ## Safety and resource limits
 
-- Only user-selected **file:** URLs with SRT/VTT/ASS/SSA extensions are eligible. Directories and other formats are rejected; no scripts, plugins or remote URLs execute.
+- Only user-selected **file:** URLs with SRT/VTT/ASS/SSA/TTML/DFXP/XML extensions are eligible. Directories and other formats are rejected; no scripts, plugins or remote URLs execute.
+- TTML/DFXP supports explicit media-time paragraphs with text spans, line breaks and the existing subtitle offset. Non-TTML XML, DTDs and custom entities are rejected, and the parser does not fetch external resources. Styling, regions, inherited timing, timed spans and frame/tick clocks are not supported.
 - A detached worker obtains security-scoped access and, on Apple platforms, performs a coordinated read using NSFileCoordinator. No blocking Files hydration is performed on the main SwiftUI actor.
 - The reader checks the provider's declared length when available, then reads in 64 KiB chunks with a strict **1,048,576-byte** actual-data cap (including an extra-byte check at the limit). UTF-8 (with or without BOM) and explicitly BOM-marked UTF-16LE/UTF-16BE are supported. BOM-only, odd-byte, malformed-surrogate, empty, unsupported legacy encoding and invalid-timeline inputs are rejected by CaptionParser; BOM-less UTF-16 is not guessed.
 - Cancellation is checked between reads and before parsing; NSFileCoordinator itself may not stop immediately while a provider is hydrating, but stale completion cannot change playback state. The worker does not create persistent temporary files.

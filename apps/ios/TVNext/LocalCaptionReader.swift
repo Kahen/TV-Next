@@ -1,15 +1,14 @@
 import Foundation
 
-/// Reads a user-selected SRT/VTT/ASS/SSA document from Files, including an
+/// Reads a user-selected SRT/VTT/ASS/SSA/TTML document from Files, including an
 /// SMB-backed File Provider. The provider is accessed only while the explicit
 /// import is active; its URL, credentials and contents are never persisted.
 enum LocalCaptionReader {
     static let maxBytes = 1_048_576
     private static let chunkBytes = 65_536
-    private static let supportedExtensions: Set<String> = ["srt", "vtt", "ass", "ssa"]
 
     static func supports(_ url: URL) -> Bool {
-        url.isFileURL && supportedExtensions.contains(url.pathExtension.lowercased())
+        url.isFileURL && CaptionParser.supportedExtensions.contains(url.pathExtension.lowercased())
     }
 
     /// The system picker can report a user dismissal as a Cocoa error.

@@ -1,5 +1,8 @@
 import Foundation
 import CoreFoundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 
 /// Explicit selected-file charset choice. Never infer legacy encodings from arbitrary bytes.
 enum CaptionTextEncoding: String, Sendable {
@@ -59,15 +62,17 @@ enum CaptionError: LocalizedError {
         case .empty: return "字幕文件为空。"
         case .tooLarge: return "字幕文件超过 1 MiB。"
         case .invalidEncoding: return "字幕编码无效：默认支持 UTF-8 / 带 BOM 的 UTF-16；旧字幕请在导入前手动选择 GB18030。"
-        case .invalidTimeline: return "未识别有效的字幕时间轴；仅支持基础 SRT / WebVTT / ASS / SSA 文本字幕。"
+        case .invalidTimeline: return "未识别有效的字幕时间轴；仅支持基础 SRT / WebVTT / ASS / SSA / TTML 文本字幕。"
         case .unavailableFile: return "无法读取文件 App 或 SMB 共享中的字幕；请检查共享连接与文件权限。"
         }
     }
 }
 
-/// Bounded SRT / WebVTT / ASS / SSA parser. Never executes markup or loads URLs.
+/// Bounded SRT / WebVTT / ASS / SSA / TTML parser. Never executes markup or loads URLs.
 /// Only bounded ASS bold/italic/underline are retained; positioning is out of scope.
 enum CaptionParser {
+    static let supportedExtensions: Set<String> = ["srt", "vtt", "ass", "ssa", "ttml", "dfxp", "xml"]
+
     private static let timing = try! NSRegularExpression(
         pattern: #"^(\d{2,3}:\d{2}:\d{2}[.,]\d{3}|\d{2}:\d{2}[.,]\d{3})\s+-->\s+(\d{2,3}:\d{2}:\d{2}[.,]\d{3}|\d{2}:\d{2}[.,]\d{3})(?:\s+.*)?$"#
     )
@@ -159,6 +164,10 @@ enum CaptionParser {
         input = input.replacingOccurrences(of: "\u{FEFF}", with: "")
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
+
+        if input.drop(while: { $0.isWhitespace }).first == "<" {
+            return try NativeTTMLParser.parse(input)
+        }
 
         // An SRT/WebVTT cue may literally contain "[Events]". Only dispatch to
         // ASS when the document begins with an ASS section header.
@@ -399,5 +408,151 @@ enum CaptionParser {
         guard let h = hour, let m = minute, let s = second,
               h >= 0, m >= 0, m < 60, s >= 0, s < 60 else { return nil }
         return Double(h * 3600 + m * 60) + s
+    }
+}
+
+/// Accepts explicit paragraph timing and literal text, never external XML
+/// resources, styling, clocks that depend on asset metadata, or timed spans.
+private final class NativeTTMLParser: NSObject, XMLParserDelegate {
+    private enum Frame { case root, container, paragraph, span, ignored }
+    private struct Cue {
+        let start: TimeInterval
+        let end: TimeInterval
+        var text = ""
+        var remaining = 2_000
+        var textNodes = 0
+        var valid = true
+    }
+    private static let namespaces = ["http://www.w3.org/ns/ttml", "http://www.w3.org/2006/10/ttaf1"]
+    private static let forbidden = try! NSRegularExpression(pattern: #"<!\s*(?:DOCTYPE|ENTITY)\b"#, options: .caseInsensitive)
+    private static let declaration = try! NSRegularExpression(pattern: #"^<\?xml\s[^?]{1,508}\?>"#)
+    private static let clock = try! NSRegularExpression(pattern: #"^\d{2,4}:[0-5]\d:[0-5]\d(?:\.\d{1,6})?$"#)
+    private static let offset = try! NSRegularExpression(pattern: #"^\d{1,8}(?:\.\d{1,6})?(?:ms|h|m|s)$"#)
+    private var frames: [Frame] = []
+    private var namespace = ""
+    private var cue: Cue?
+    private var result: [CaptionCue] = []
+    private var paragraphs = 0
+
+    static func parse(_ source: String) throws -> [CaptionCue] {
+        let input = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = NSRange(input.startIndex..<input.endIndex, in: input)
+        guard forbidden.firstMatch(in: input, range: range) == nil else { throw CaptionError.invalidTimeline }
+        // The enclosing decoder already handled file encoding. Strip the XML
+        // declaration before passing the normalized UTF-8 to XMLParser.
+        let xml = declaration.stringByReplacingMatches(in: input, range: range, withTemplate: "")
+        let parser = XMLParser(data: Data(xml.utf8))
+        let handler = NativeTTMLParser()
+        parser.delegate = handler
+        parser.shouldProcessNamespaces = true
+        parser.shouldResolveExternalEntities = false
+        guard parser.parse(), parser.parserError == nil, !handler.result.isEmpty else {
+            throw CaptionError.invalidTimeline
+        }
+        return handler.result.sorted { $0.start < $1.start }
+    }
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName _: String?, attributes: [String: String]) {
+        guard frames.count < 64 else { parser.abortParsing(); return }
+        let timed = attributes["begin"] != nil || attributes["end"] != nil || attributes["dur"] != nil ||
+            (attributes["timeContainer"] ?? "par") != "par"
+        let frame: Frame
+        if frames.isEmpty {
+            guard name == "tt", let namespaceURI, Self.namespaces.contains(namespaceURI), !timed,
+                  !attributes.contains(where: { ($0.key == "timeBase" || $0.key.hasSuffix(":timeBase")) && $0.value != "media" })
+            else { parser.abortParsing(); return }
+            namespace = namespaceURI
+            frame = .root
+        } else if namespaceURI != namespace {
+            frame = .ignored
+        } else if frames.last == .root && name == "body" && !timed {
+            frame = .container
+        } else if frames.last == .container && name == "div" && !timed && frames.count < 18 {
+            frame = .container
+        } else if frames.last == .container && name == "p" {
+            paragraphs += 1
+            if paragraphs <= 12_000 && result.count < 5_000,
+               (attributes["timeContainer"] ?? "par") == "par",
+               let times = Self.interval(attributes) {
+                cue = Cue(start: times.0, end: times.1)
+                frame = .paragraph
+            } else {
+                frame = .ignored
+            }
+        } else if frames.last == .paragraph || frames.last == .span {
+            if timed { cue?.valid = false }
+            if name == "br" && !timed { append("\n") }
+            frame = name == "span" && !timed ? .span : .ignored
+        } else {
+            frame = .ignored
+        }
+        frames.append(frame)
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if frames.last == .paragraph || frames.last == .span, (cue?.remaining ?? 0) > 0 {
+            append(String(string.prefix(2_000))
+                .replacingOccurrences(of: #"[\t\n\r ]+"#, with: " ", options: .regularExpression))
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA data: Data) {
+        if let text = String(data: data, encoding: .utf8) { self.parser(parser, foundCharacters: text) }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement _: String, namespaceURI _: String?, qualifiedName _: String?) {
+        guard frames.popLast() == .paragraph, let selected = cue else { return }
+        cue = nil
+        guard selected.valid else { return }
+        let text = selected.text.split(separator: "\n").map {
+            $0.replacingOccurrences(of: #" +"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }.joined(separator: "\n")
+        if !text.isEmpty { result.append(CaptionCue(start: selected.start, end: selected.end, text: text)) }
+    }
+
+    private func append(_ value: String) {
+        guard cue?.valid == true else { return }
+        cue?.textNodes += 1
+        if (cue?.textNodes ?? 0) > 1_024 { cue?.valid = false; return }
+        guard let remaining = cue?.remaining, remaining > 0 else { return }
+        let text = String(value.prefix(remaining))
+        cue?.text += text
+        cue?.remaining -= text.count
+    }
+
+    private static func interval(_ attributes: [String: String]) -> (TimeInterval, TimeInterval)? {
+        guard let begin = attributes["begin"], let start = seconds(begin) else { return nil }
+        func limit(_ key: String) -> TimeInterval? {
+            guard let value = attributes[key] else { return .infinity }
+            return seconds(value)
+        }
+        guard let absolute = limit("end"), let duration = limit("dur") else { return nil }
+        let end = min(absolute, start + duration)
+        return end > start && end < 36_000_000 ? (start, end) : nil
+    }
+
+    private static func seconds(_ value: String) -> TimeInterval? {
+        guard value.utf8.count <= 24 else { return nil }
+        let range = NSRange(value.startIndex..<value.endIndex, in: value)
+        let time: Double
+        if clock.firstMatch(in: value, range: range)?.range == range {
+            let parts = value.split(separator: ":").compactMap { Double($0) }
+            guard parts.count == 3 else { return nil }
+            time = parts[0] * 3600 + parts[1] * 60 + parts[2]
+        } else if offset.firstMatch(in: value, range: range)?.range == range {
+            let units = value.hasSuffix("ms") ? 2 : 1
+            guard let number = Double(value.dropLast(units)) else { return nil }
+            switch value.suffix(units) {
+            case "h": time = number * 3600
+            case "m": time = number * 60
+            case "s": time = number
+            default: time = number / 1000
+            }
+        } else {
+            return nil
+        }
+        return time < 36_000_000 ? (time * 1000).rounded() / 1000 : nil
     }
 }

@@ -45,7 +45,7 @@ struct LocalPlaybackFiles {
         var errorDescription: String? {
             switch self {
             case .multipleMedia: return "一次只能打开一个媒体文件，可同时选择多份字幕。"
-            case .unsupportedSidecar: return "随片文件仅支持 SRT、VTT、ASS 和 SSA 字幕。"
+            case .unsupportedSidecar: return "随片文件仅支持 SRT、VTT、ASS、SSA 和 TTML 字幕。"
             }
         }
     }

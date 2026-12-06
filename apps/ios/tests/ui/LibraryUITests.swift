@@ -42,6 +42,9 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: menu)], timeout: 5), .completed)
         menu.tap()
         let destination = app.buttons[name]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5), "Navigation destination did not appear")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: destination)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "Navigation destination is not tappable")
         destination.tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: destination)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, "Navigation menu did not dismiss")
@@ -415,14 +418,17 @@ final class LibraryUITests: XCTestCase {
         let mode = app.staticTexts["caption-encoding-mode"]
         reveal(mode)
         XCTAssertEqual(mode.label, "字幕编码：Unicode（默认）")
-        let picker = app.descendants(matching: .any)["caption-import-encoding"]
-        reveal(picker)
-        picker.tap()
-        let legacy = app.buttons["GB18030（手动）"]
-        XCTAssertTrue(legacy.waitForExistence(timeout: 5))
-        legacy.tap()
+        let encoding = app.buttons["caption-import-encoding"]
+        reveal(encoding)
+        XCTAssertEqual(encoding.label, "改用 GB18030（手动）")
+        encoding.tap()
         reveal(mode)
         XCTAssertEqual(mode.label, "字幕编码：GB18030（手动）")
+        reveal(encoding)
+        XCTAssertEqual(encoding.label, "恢复 Unicode（默认）")
+        encoding.tap()
+        reveal(mode)
+        XCTAssertEqual(mode.label, "字幕编码：Unicode（默认）")
         XCTAssertTrue(app.buttons["caption-files-import"].exists)
         XCTAssertFalse(app.staticTexts["caption-import-progress"].exists)
     }

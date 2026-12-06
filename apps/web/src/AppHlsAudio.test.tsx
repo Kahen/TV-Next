@@ -250,7 +250,11 @@ it("remembers audio by identity and subtitle Off across episodes, but not across
   expect(next.subtitleDisplay).toBe(false);
 
   fireEvent.click(screen.getByRole("button", {name: "Other title"}));
+  // The previous detail can still render its Episode 1 while the new
+  // subscription detail loads. Wait for the intended title before clicking.
+  await screen.findByRole("heading", {name: "Other title"});
   const otherTitle = await openEpisode("Episode 1", 2, reordered);
+  expect(screen.getByText("Other title · Episode 1")).toBeDefined();
   expect(otherTitle.audioTrack).toBe(0);
   expect(otherTitle.subtitleTrack).toBe(0);
 
