@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { decodeCaptionFile, localPlaybackFiles, shiftWebVtt, toWebVtt } from "./subtitles";
 
@@ -69,6 +70,31 @@ describe("text subtitle conversion", () => {
   it("passes through valid VTT", () => {
     expect(toWebVtt("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHi", "en.vtt")).toMatch(/^WEBVTT/);
   });
+  it("converts media-time TTML and DFXP while preserving literal text and line breaks", () => {
+    const input = '<t:tt xmlns:t="http://www.w3.org/ns/ttml"><t:body><t:div>' +
+      '<t:p begin="5s" end="00:00:06.700">Second</t:p>' +
+      '<t:p begin="1250ms" dur="1.5s" end="4s"> Hello <t:span>&lt;world&gt; &amp; sky</t:span>' +
+      '<t:br/><t:br/>Second line</t:p></t:div></t:body></t:tt>';
+    const expected = "WEBVTT\n\n00:00:01.250 --> 00:00:02.750\nHello &lt;world&gt; &amp; sky\nSecond line\n\n" +
+      "00:00:05.000 --> 00:00:06.700\nSecond\n";
+    for (const extension of ["ttml", "dfxp", "xml"]) {
+      expect(toWebVtt(input, "owned." + extension)).toBe(expected);
+    }
+    expect(shiftWebVtt(expected, 1)).toContain("00:00:02.250 --> 00:00:03.750");
+  });
+  it("ignores non-text structures and unsupported inherited, frame and span timings", () => {
+    const input = '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:foreign="urn:owned">' +
+      '<head><p begin="1s" end="2s">metadata</p></head><body>' +
+      '<div begin="1s"><p begin="1s" end="2s">inherited</p></div>' +
+      '<p begin="00:00:00:12" end="2s">frames</p>' +
+      '<p begin="1s" end="2s"><span begin="1s">timed span</span></p>' +
+      '<p begin="1s" end="2s">Owned<foreign:x>foreign content</foreign:x></p></body></tt>';
+    expect(toWebVtt(input, "owned.ttml")).toBe("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOwned\n");
+    expect(() => toWebVtt('<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttp="http://www.w3.org/ns/ttml#parameter" ttp:timeBase="smpte"/>', "owned.ttml")).toThrow("媒体时间");
+    expect(() => toWebVtt("<settings/>", "owned.xml")).toThrow("TTML");
+    expect(() => toWebVtt(input.replace("</body>", ""), "owned.ttml")).toThrow("TTML");
+    expect(() => toWebVtt("<!DOCTYPE tt><tt/>", "owned.dfxp")).toThrow("DTD");
+  });
   it("rejects unsupported or malformed captions", () => {
     expect(() => toWebVtt("broken", "broken.srt")).toThrow("时间轴");
     expect(() => toWebVtt("TEXT", "broken.ass")).toThrow("ASS/SSA");
@@ -117,6 +143,10 @@ describe("local media and subtitle selection", () => {
     for (const names of [["only.srt"], ["a.mp4", "b.mov"], ["a.mp4", "a.zip"]]) {
       expect(() => localPlaybackFiles(names.map(file))).toThrow();
     }
+  });
+  it("recognizes TTML extensions for matching media sidecars", () => {
+    const files = ["Movie.mp4", "Other.ttml", "Movie.zh.dfxp", "Movie.XML"].map(file);
+    expect(localPlaybackFiles(files).subtitles).toEqual([files[3], files[2]]);
   });
   it("decodes UTF-8, BOM UTF-16 and explicit GB18030 with strict error handling", () => {
     expect(decodeCaptionFile(new TextEncoder().encode("字幕"), "unicode")).toBe("字幕");

@@ -6,6 +6,8 @@ Use the "从本机播放视频 / 音频" picker for authorized files. A temporar
 
 ## SRT, WebVTT and bounded ASS/SSA subtitles
 
+Web also accepts decoded `.ttml`, `.dfxp` and TTML `.xml` via the external subtitle and media-with-sidecar pickers. It converts media-time paragraphs in untimed body/div containers into plain-text WebVTT cues, with line breaks and subtitle offset support. It does not implement TTML styling, regions, time inheritance, timed spans or frame/tick timing. It rejects DTDs and custom entity declarations and does not load external resources. Native iOS does not yet import TTML.
+
 Choose a UTF-8 SRT/VTT/ASS/SSA file under 1 MiB while a video is selected. Common SRT and ASS/SSA `[Events]` `Format`/`Dialogue` time cues are converted to a browser WebVTT track, including commas in the final `Text` field and `\\N` line breaks. Web and native iOS preserve bold, italic and underline from named ASS/SSA styles. Both also support inline on/off toggles for these three flags and reset to the dialogue style; only those combinations emit fixed WebVTT tags on Web. ASS/SSA positioning, custom fonts, animation, karaoke effects and other inline overrides are not implemented. A local -10 to +10 second subtitle timing offset is available on Web and iOS (positive values delay the captions); it does not change actual media time.
 
 ## Fullscreen and picture-in-picture

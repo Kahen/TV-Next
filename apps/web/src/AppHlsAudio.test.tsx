@@ -173,7 +173,7 @@ it("shows the exact external text track and lets the user switch back after remo
     const file = new File([], "Owned.srt");
     const bytes = new TextEncoder().encode("1\n00:00:00,000 --> 00:00:02,000\nOwned subtitle\n");
     Object.defineProperty(file, "arrayBuffer", {value: async () => bytes.buffer});
-    fireEvent.change(screen.getByLabelText("加载 SRT / VTT / ASS / SSA"), {target: {files: [file]}});
+    fireEvent.change(screen.getByLabelText("加载 SRT / VTT / ASS / SSA / TTML"), {target: {files: [file]}});
     const remove = await screen.findByRole("button", {name: "移除字幕"});
     expect(subtitleSelector()?.disabled).toBe(true);
     // Mounting the track/button and applying the player's caption effects are separate commits.
