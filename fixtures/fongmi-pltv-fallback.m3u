@@ -1,0 +1,13 @@
+#EXTM3U
+#EXTINF:-1,Implicit
+https://example.org/iptv/PLTV/news.m3u8?token=x%2By&marker=/PLTV/
+#EXTINF:-1,No query
+https://example.org/PLTV/news.m3u8
+#EXTINF:-1 catchup="append" catchup-source="?custom={utc:0}",Explicit
+https://example.org/PLTV/sports.m3u8
+#EXTINF:-1,Query only
+https://example.org/live.m3u8?redirect=/PLTV/
+#EXTINF:-1,Encoded marker
+https://example.org/%50LTV/news.m3u8
+#EXTINF:-1,Ordinary channel
+https://example.org/live.m3u8

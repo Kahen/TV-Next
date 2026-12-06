@@ -60,7 +60,7 @@ class PlaylistParser {
         LiveCatchup(attrs["catchup"] ?: "append", attrs["catchup-days"] ?: "7", it, replace = attrs["catchup-replace"].orEmpty())
     }
 
-    fun parse(content: String): PlaylistResponse {
+    fun parse(content: String, inheritedCatchup: LiveCatchup? = null): PlaylistResponse {
         validateSize(content)
         val channels = mutableListOf<Channel>()
         var name: String? = null
@@ -81,7 +81,7 @@ class PlaylistParser {
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
                     val attrs = attribute.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
-                    catchup = m3uCatchup(attrs) ?: globalCatchup
+                    catchup = m3uCatchup(attrs)
                     name = metadataTitle(line)?.takeIf { it.isNotEmpty() }
                         ?: attrs["tvg-name"]?.takeIf { it.isNotBlank() } ?: "Unnamed"
                     group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: "Uncategorized"
@@ -109,7 +109,7 @@ class PlaylistParser {
                     if (uri != null) {
                         if (channels.size >= MAX_CHANNELS) fail("Too many channels")
                         channels += Channel(name?.take(200) ?: (uri.host ?: "Stream"),
-                            stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup)
+                            stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup ?: globalCatchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(stream))
                     }
                     name = null
                     group = "Uncategorized"
