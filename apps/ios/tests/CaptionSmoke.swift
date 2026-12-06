@@ -133,6 +133,34 @@ struct CaptionSmoke {
         """#
         let legacyCues = try CaptionParser.parse(Data(legacy.utf8))
         precondition(legacyCues[0].style == CaptionStyle(italic: true))
+        let inlineAss = #"""
+        [V4+ Styles]
+        Format: Name,Bold,Italic,Underline
+        Style: Owned,-1,0,0
+        [Events]
+        Format: Start,End,Style,Text
+        Dialogue: 0:00:01.00,0:00:03.00,Owned,Base{\b0\i1\u1}Emphasis{\t(0,100,\b1)} <literal>{\r}Restored
+        Dialogue: 0:00:01.50,0:00:02.50,Owned,{\pos(10,20)\i1}Other cue
+        """#
+        let inlineCues = try CaptionParser.parse(Data(inlineAss.utf8))
+        let inlineLines = CaptionParser.activeLines(inlineCues, at: 2.5, offset: 0.5)
+        precondition(inlineLines.first?.runs == [
+            CaptionRun(text: "Base", style: CaptionStyle(bold: true)),
+            CaptionRun(text: "Emphasis <literal>", style: CaptionStyle(italic: true, underline: true)),
+            CaptionRun(text: "Restored", style: CaptionStyle(bold: true))
+        ])
+        precondition(inlineLines.last?.runs == [CaptionRun(text: "Other cue", style: CaptionStyle(bold: true))])
+        precondition(CaptionParser.activeText(inlineCues, at: 2) == "BaseEmphasis <literal>Restored\nOther cue")
+        let longInline = inlineAss.replacingOccurrences(of: "Base", with: String(repeating: "字", count: 1_996))
+        let limited = try CaptionParser.parse(Data(longInline.utf8))
+        precondition(limited[0].text.count == 2_000 && limited[0].runs.last?.text == "Emph")
+        let overlapLimit = [
+            CaptionCue(start: 1, end: 4, text: String(repeating: "甲", count: 1_990)),
+            inlineCues[0]
+        ]
+        let clipped = CaptionParser.activeLines(overlapLimit, at: 2)
+        precondition(clipped.last?.text == "BaseEmpha")
+        precondition(clipped.last?.runs.last?.style == CaptionStyle(italic: true, underline: true))
         do {
             _ = try CaptionParser.parse(Data("[Events]\nFormat: Start, End, Text\nDialogue: 0:00:02.00,0:00:01.00,invalid".utf8))
             fatalError("Invalid ASS timing accepted")

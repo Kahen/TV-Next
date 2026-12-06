@@ -401,10 +401,12 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 ForEach(lines.indices, id: \.self) { index in
                     let line = lines[index]
-                    Text(verbatim: line.text)
-                        .bold(line.style.bold)
-                        .italic(line.style.italic)
-                        .underline(line.style.underline)
+                    line.runs.reduce(Text(verbatim: "")) { text, run in
+                        text + Text(verbatim: run.text)
+                            .bold(run.style.bold)
+                            .italic(run.style.italic)
+                            .underline(run.style.underline)
+                    }
                 }
             }
             .font(.headline)

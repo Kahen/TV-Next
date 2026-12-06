@@ -12,5 +12,7 @@ Swift smoke and native XCTest cover actual parsed overlapping WebVTT, SRT and AS
 [Kahen/TV routes ASS and SSA to its SSA decoder](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/player/track/TrackUtil.java#L42-L49).
 TV-Next iPhone/iPad preserves bold, italic and underline from bounded style tables
 as per-cue display flags, including when different cues overlap. Text remains
-literal; unknown styles are plain text and inline overrides are ignored. This
+literal. An unknown dialogue style starts as plain text. Supported inline on/off
+flags for bold, italic and underline apply to subsequent text in that cue, with
+a reset to the dialogue's style; other override blocks are ignored. This
 does not implement ASS positioning, animation, custom fonts or karaoke.
