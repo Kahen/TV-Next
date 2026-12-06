@@ -854,6 +854,24 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(subtitleMenu.exists)
     }
 
+    func testPictureFitCyclesThroughAllThreeModes() {
+        jump("播放器")
+        let control = app.buttons["native-picture-fit"]
+        reveal(control)
+        let initial = control.label
+        let sequence = ["画面比例：适应", "画面比例：拉伸", "画面比例：裁切"]
+        guard let start = sequence.firstIndex(of: initial) else {
+            XCTFail("Unknown initial picture fit: " + initial)
+            return
+        }
+        for step in 1...3 {
+            control.tap()
+            let label = sequence[(start + step) % sequence.count]
+            let updated = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 5), .completed)
+        }
+    }
+
     func testPlaybackErrorRetryFullscreenRotationAndBackgroundReturn() {
         jump("快速播放")
         enter(app.textFields["manual-url"], "file:///not-allowed.mp4")

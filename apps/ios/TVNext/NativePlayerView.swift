@@ -1,10 +1,39 @@
 import AVKit
 import SwiftUI
 
+enum NativePictureFit: String {
+    case fit, stretch, crop
+
+    var title: String {
+        switch self {
+        case .fit: return "适应"
+        case .stretch: return "拉伸"
+        case .crop: return "裁切"
+        }
+    }
+
+    var next: Self {
+        switch self {
+        case .fit: return .stretch
+        case .stretch: return .crop
+        case .crop: return .fit
+        }
+    }
+
+    var gravity: AVLayerVideoGravity {
+        switch self {
+        case .fit: return .resizeAspect
+        case .stretch: return .resize
+        case .crop: return .resizeAspectFill
+        }
+    }
+}
+
 /// Standard AVKit controls expose supported device features, including user-initiated PiP.
 /// SwiftUI captions/danmaku stay on the inline/fullscreen surface; they are not burned into PiP.
 struct NativePlayerView: UIViewControllerRepresentable {
     @ObservedObject var library: MediaLibraryStore
+    var pictureFit: NativePictureFit
     var onRestore: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(library: library, onRestore: onRestore) }
@@ -12,6 +41,7 @@ struct NativePlayerView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = displayPlayer
+        controller.videoGravity = pictureFit.gravity
         controller.delegate = context.coordinator
         controller.allowsPictureInPicturePlayback = true
         controller.canStartPictureInPictureAutomaticallyFromInline = false
@@ -21,6 +51,7 @@ struct NativePlayerView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== displayPlayer { controller.player = displayPlayer }
+        if controller.videoGravity != pictureFit.gravity { controller.videoGravity = pictureFit.gravity }
         context.coordinator.onRestore = onRestore
     }
 
