@@ -47,11 +47,11 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
             Regex("(?im)^#EXTM3U").containsMatchIn(content) -> {
                 if (Regex("(?im)^#EXTVLCOPT|^#EXTHTTP|\\|(?:User-Agent|Referer|Cookie)").containsMatchIn(content))
                     warnings += "This M3U declares media request headers; unsupported options must be checked before native playback."
-                m3u.parse(content).channels
+                m3u.parse(content, inheritedCatchup).channels
             }
             else -> txt(content,warnings)
         }
-        return LiveImportResponse(channels.map { it.copy(headers = headers + it.headers, catchup = it.catchup ?: inheritedCatchup) },channels.size,warnings.distinct())
+        return LiveImportResponse(channels.map { it.copy(headers = headers + it.headers, catchup = it.catchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(it.url)) },channels.size,warnings.distinct())
     }
     private fun groups(content: String, warnings: MutableList<String>): List<Channel> {
         val root = try { mapper.readTree(content) } catch (_: Exception) { bad("Invalid live group JSON") }

@@ -62,7 +62,7 @@ enum M3UParser {
                 defaultCatchup = parseCatchup(attributes(in:line))
             } else if line.lowercased().hasPrefix("#extinf") {
                 let attrs = attributes(in: line)
-                catchup = parseCatchup(attrs) ?? defaultCatchup
+                catchup = parseCatchup(attrs)
                 nextName = title(in: line).flatMap { $0.isEmpty ? nil : $0 }
                     ?? attrs["tvg-name"].flatMap { $0.isEmpty ? nil : $0 }
                     ?? "Unnamed"
@@ -81,7 +81,8 @@ enum M3UParser {
                         url: line,
                         group: String(group.prefix(100)),
                         logo: logo.flatMap { MediaAddress.valid($0) ? $0 : nil },
-                        tvgId: tvgId.map { String($0.prefix(150)) }, catchup:catchup
+                        tvgId: tvgId.map { String($0.prefix(150)) },
+                        catchup: catchup ?? defaultCatchup ?? pltvCatchup(line)
                     ))
                 }
                 nextName = nil
@@ -92,6 +93,13 @@ enum M3UParser {
             }
         }
         return result
+    }
+
+    private static func pltvCatchup(_ address: String) -> NativeCatchup? {
+        guard let url = URLComponents(string: address), url.fragment == nil,
+              url.percentEncodedPath.contains("/PLTV/") else { return nil }
+        return NativeCatchup(source: "?playseek=${(b)yyyyMMddHHmmss}-${(e)yyyyMMddHHmmss}",
+                             regex: "/PLTV/", replace: "/PLTV/,/TVOD/")
     }
 
     private static func parseCatchup(_ attrs: [String:String]) -> NativeCatchup? {

@@ -2,6 +2,7 @@ package dev.tvnext.api
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import java.net.URI
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,7 +48,7 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
             return MediaRelayRequest(url, headers)
         }
         if (r.time == 0L && r.stop == null) return MediaRelayRequest(r.channel.url, r.channel.headers)
-        val catchup = r.channel.catchup ?: fail("This channel does not declare programme catchup", HttpStatus.UNPROCESSABLE_ENTITY)
+        val catchup = r.channel.catchup ?: pltvCatchup(r.channel.url) ?: fail("This channel does not declare programme catchup", HttpStatus.UNPROCESSABLE_ENTITY)
         return MediaRelayRequest(catchupUrl(r.channel.url, catchup, r.time, r.stop ?: now, r.timezone, now), r.channel.headers)
     }
 
@@ -55,6 +56,19 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
         private val timeToken = Regex("\\{time\\}|%7Btime%7D", RegexOption.IGNORE_CASE)
         private val catchupToken = Regex("\\$?\\{([^{}]+)}")
         private const val DAY = 86_400_000L
+        private val pltv = LiveCatchup(
+            source = "?playseek=${'$'}{(b)yyyyMMddHHmmss}-${'$'}{(e)yyyyMMddHHmmss}",
+            regex = "/PLTV/",
+            replace = "/PLTV/,/TVOD/"
+        )
+
+        // FongMi has a built-in PLTV catchup fallback. Only a literal path match is
+        // accepted here, never a marker in an opaque/signed query or fragment.
+        internal fun pltvCatchup(live: String): LiveCatchup? =
+            runCatching { Subscriptions.httpUri(live) }.getOrNull()
+                ?.takeIf(::isPltvPath)?.let { pltv }
+
+        private fun isPltvPath(uri: URI): Boolean = uri.rawPath.orEmpty().contains("/PLTV/")
 
         internal fun timeshiftUrl(s: LiveTimeshift, time: Long, now: Long): String {
             if (s.url.length > 2048 || !timeToken.containsMatchIn(s.url) || s.start <= 0 || s.start >= now || s.window <= 0)
@@ -75,7 +89,13 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
             if (c.regex.length > 200 || c.regex.any { it in "[](){}*+?^$|\\" } || c.regex.isNotEmpty() && !live.contains(c.regex))
                 fail("Unsupported catchup match", HttpStatus.UNPROCESSABLE_ENTITY)
             var base = live
-            if (c.replace.isNotEmpty()) {
+            if (c == pltv) {
+                val uri = Subscriptions.httpUri(live)
+                if (!isPltvPath(uri)) fail("Unsupported catchup match", HttpStatus.UNPROCESSABLE_ENTITY)
+                val path = uri.rawPath.replace("/PLTV/", "/TVOD/")
+                val query = uri.rawQuery?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
+                base = "${uri.scheme}://${uri.rawAuthority}$path$query"
+            } else if (c.replace.isNotEmpty()) {
                 val pair = c.replace.split(',', limit = 2)
                 if (pair.size != 2 || pair[0].isEmpty() || c.replace.length > 400 || pair.any { p -> p.any { it in "[](){}*+?^$|\\" } })
                     fail("Unsupported catchup replacement", HttpStatus.UNPROCESSABLE_ENTITY)
@@ -104,7 +124,7 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
             }
             if (source.contains('{') || source.contains('}') || Regex("%7[BD]", RegexOption.IGNORE_CASE).containsMatchIn(source))
                 fail("Unresolved catchup template")
-            val result = if (c.type == "default") source else base + if (java.net.URI(base).rawQuery != null) source.replace("?", "&") else source
+            val result = if (c.type == "default") source else base + if (URI(base).rawQuery != null) source.replace("?", "&") else source
             Subscriptions.httpUri(result)
             // A programme URL on another origin must not receive the live stream's credentials.
             if (mediaOrigin(Subscriptions.httpUri(result)) != mediaOrigin(Subscriptions.httpUri(live)))
