@@ -37,6 +37,13 @@ type Tab = "playlist" | "config" | "media" | "epg" | "home";
 type Collection = "all" | "favorites" | "recent";
 type ResourceKind = "subtitle" | "danmaku";
 type ResourceRequests = Partial<Record<ResourceKind, AbortController>>;
+const pictureFitKey = "tv-next-picture-fit-v1";
+function pictureFit(value: unknown): "fill" | "cover" | "contain" {
+  return value === "fill" || value === "cover" ? value : "contain";
+}
+function loadPictureFit() {
+  try { return pictureFit(localStorage.getItem(pictureFitKey)); } catch { return "contain"; }
+}
 
 function cancelResourceRequests(requests: ResourceRequests) {
   for (const request of Object.values(requests)) request.abort();
@@ -57,6 +64,7 @@ export default function App() {
   const [titleTrackKey, setTitleTrackKey] = useState<string>();
   const [playbackGeneration, setPlaybackGeneration] = useState(0);
   const [selected, setSelected] = useState<Channel | null>(null);
+  const [videoFit, setVideoFit] = useState(loadPictureFit);
   const [manualUrl, setManualUrl] = useState("");
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
@@ -600,7 +608,7 @@ export default function App() {
         <section className="player-card">
           <div className="player-header"><span className="small-dot" /> {localVideo?.name || selected?.name || "尚未选择媒体"} <span className="player-type">{localVideo ? "LOCAL / NOT SAVED" : "HTTP(S) · HLS / MP4"}</span></div>
           <div className="video-stage">
-          <video ref={videoRef} controls playsInline preload="metadata" aria-label="视频播放器">
+          <video ref={videoRef} controls playsInline preload="metadata" aria-label="视频播放器" style={{objectFit: videoFit}}>
             {subtitleUrl && <track key={subtitleUrl} ref={externalSubtitleRef} kind="subtitles" label="外置字幕" srcLang="zh" src={subtitleUrl} default />}
           </video>
           <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings}/>
@@ -609,6 +617,17 @@ export default function App() {
           {(selected || localVideo) && <div className="player-actions">
             <button className="secondary" onClick={() => void enterFullscreen()}>⛶ 全屏</button>
             <button className="secondary" onClick={() => void enterPictureInPicture()}>▣ 画中画</button>
+            <label>画面比例
+              <select value={videoFit} onChange={event => {
+                const fit = pictureFit(event.target.value);
+                setVideoFit(fit);
+                try { localStorage.setItem(pictureFitKey, fit); } catch { /* Still usable with storage disabled. */ }
+              }}>
+                <option value="contain">适应（保持比例）</option>
+                <option value="fill">拉伸（铺满）</option>
+                <option value="cover">裁切（保持比例）</option>
+              </select>
+            </label>
             {hlsAudio && hlsAudio.tracks.length > 1 && <label>HLS 音轨
               <select value={hlsAudio.tracks[hlsAudio.selected] ? String(hlsAudio.selected) : ""}
                 onChange={event => selectHlsAudio(event.target.value)}>

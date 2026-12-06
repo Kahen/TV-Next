@@ -37,7 +37,7 @@
 .video-stage { position: relative; width: 100%; background: #000; }
 .video-stage video { display: block; width: 100%; }
 .video-stage:fullscreen { display: flex; align-items: center; justify-content: center; height: 100%; }
-.video-stage:fullscreen video { max-height: 100vh; height: 100%; object-fit: contain; }
+.video-stage:fullscreen video { max-height: 100vh; height: 100%; }
 .danmaku-overlay { position: absolute; inset: 0; width: 100%; height: calc(100% - 44px); pointer-events: none; }
 .danmaku-controls { padding: 16px; }
 .danmaku-controls label { display: inline-flex; align-items: center; gap: 8px; margin: 8px; }

@@ -17,6 +17,27 @@ async function select(page:Page,name:string){
 }
 test.beforeEach(async({page})=>{await page.goto("/");});
 
+test("video fit switches without reloading playback and stays local after reload", async ({page}) => {
+  await importPlaylist(page);
+  await select(page, "Fixture MP4");
+  const display = page.getByLabel("画面比例");
+  const video = page.getByLabel("视频播放器");
+  await expect(video).toHaveCSS("object-fit", "contain");
+  const source = await video.evaluate(node => (node as HTMLVideoElement).currentSrc);
+  await display.selectOption("cover");
+  await expect(video).toHaveCSS("object-fit", "cover");
+  await display.selectOption("fill");
+  await expect(video).toHaveCSS("object-fit", "fill");
+  expect(await video.evaluate(node => (node as HTMLVideoElement).currentSrc)).toBe(source);
+  expect(await video.evaluate(node => (node as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+  await page.reload();
+  await select(page, "Fixture MP4");
+  await expect(display).toHaveValue("fill");
+  await expect(video).toHaveCSS("object-fit", "fill");
+  await display.selectOption("contain");
+  await expect(video).toHaveCSS("object-fit", "contain");
+});
+
 test.describe("provider skip controls", () => {
   test.use({serviceWorkers: "block"});
 
