@@ -4,9 +4,9 @@
 
 Use the "从本机播放视频 / 音频" picker for authorized files. A temporary browser object URL is created; file bytes are not uploaded. Switching media or leaving the page releases the URL. Local media is not added to saved streams or history. Supported codecs vary by browser; local MKV and HLS manifests with relative segments are not supported by this feature.
 
-## SRT, WebVTT and text-only ASS/SSA subtitles
+## SRT, WebVTT and bounded ASS/SSA subtitles
 
-Choose a UTF-8 SRT/VTT/ASS/SSA file under 1 MiB while a video is selected. Common SRT and ASS/SSA `[Events]` `Format`/`Dialogue` time cues are converted to a browser WebVTT track, including commas in the final `Text` field, `\\N` line breaks and stripped overrides. Native iOS renders equivalent bounded text cues. ASS/SSA positioning, styles, fonts, animation and karaoke effects, legacy encodings and automatic language selection remain unsupported. A local -10 to +10 second subtitle timing offset is available on Web and iOS (positive values delay the captions); it does not change actual media time.
+Choose a UTF-8 SRT/VTT/ASS/SSA file under 1 MiB while a video is selected. Common SRT and ASS/SSA `[Events]` `Format`/`Dialogue` time cues are converted to a browser WebVTT track, including commas in the final `Text` field, `\\N` line breaks and stripped overrides. Native iOS renders equivalent bounded text cues. Web preserves bold, italic and underline from named ASS/SSA styles using native WebVTT cue tags. Native iOS remains text-only. ASS/SSA positioning, custom fonts, inline overrides, animation and karaoke effects are not implemented. A local -10 to +10 second subtitle timing offset is available on Web and iOS (positive values delay the captions); it does not change actual media time.
 
 ## Fullscreen and picture-in-picture
 
@@ -38,7 +38,7 @@ Native simulator compilation and caption fixtures do not prove that a specific i
 
 ## P4 external-caption synchronization
 
-Both Web and iOS offer an external-caption offset slider from **-10 to +10 seconds** in 0.5-second steps. Positive means captions appear later, negative means earlier. The Web client regenerates an ephemeral WebVTT text-track URL from the original source text, without accumulating offsets; iOS evaluates cue timing against the AVPlayer clock using the offset. Changing videos or importing new subtitles resets the offset. Automated TypeScript and Swift boundary tests cover positive/negative offset, zero and out-of-range inputs. This is **text cue synchronization**, including basic ASS/SSA Dialogue text but not rich ASS styling or proven real-device playback. Native embedded/HLS track switching is implemented separately.
+Both Web and iOS offer an external-caption offset slider from **-10 to +10 seconds** in 0.5-second steps. Positive means captions appear later, negative means earlier. The Web client regenerates an ephemeral WebVTT text-track URL from the original source text, without accumulating offsets; iOS evaluates cue timing against the AVPlayer clock using the offset. Changing videos or importing new subtitles resets the offset. Automated TypeScript and Swift boundary tests cover positive/negative offset, zero and out-of-range inputs. This is **text cue synchronization**, including basic ASS/SSA Dialogue text but not full ASS styling or proven real-device playback. Native embedded/HLS track switching is implemented separately.
 
 ## Native P1 navigation and lifecycle
 

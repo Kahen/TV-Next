@@ -163,6 +163,24 @@ test("local media, subtitle import and keyboard navigation work without storing 
 });
 
 
+test("external ASS honors named text styles in the browser cue", async ({page}) => {
+  await importPlaylist(page);
+  await select(page, "Fixture MP4");
+  const source = [
+    "[V4+ Styles]", "Format: Name,Bold,Italic,Underline", "Style: Owned,-1,-1,-1",
+    "[Events]", "Format: Start,End,Style,Text",
+    "Dialogue: 0:00:00.00,0:00:10.00,Owned,Owned caption"
+  ].join("\n");
+  await page.getByLabel("加载 SRT / VTT").setInputFiles({
+    name:"owned.ass", mimeType:"text/plain", buffer:Buffer.from(source)
+  });
+  const track = page.locator("video track");
+  await expect.poll(() => track.evaluate(node => {
+    const cue = (node as HTMLTrackElement).track.cues?.[0] as VTTCue | undefined;
+    return cue?.getCueAsHTML().querySelector("b > i > u")?.textContent ?? null;
+  })).toBe("Owned caption");
+});
+
 test("keyboard users can skip navigation, identify active view and reach M3U file picker",async({page})=>{
   await page.keyboard.press("Tab");
   const skip=page.getByRole("link",{name:"跳转到主要内容"});
