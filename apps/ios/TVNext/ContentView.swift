@@ -389,23 +389,36 @@ struct ContentView: View {
     private var playbackSurface: some View {
         NativePlayerView(library: library) { showingFullscreen = false; navigate(to: "player") }
                     .background(Color.black)
-                    .overlay(alignment: .bottom) {
-                        if !library.captionText.isEmpty {
-                            Text(library.captionText)
-                                .font(.headline)
-                                .multilineTextAlignment(.center)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
-                                .padding(.horizontal, 12)
-                                .padding(.bottom, 32)
-                                .allowsHitTesting(false)
-                        }
-                    }
+                    .overlay(alignment: .bottom) { externalCaptionOverlay }
                     .overlay { DanmakuOverlay(player: library.player, comments: danmaku, options: danmakuOptions).padding(.bottom, 44) }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
+    }
+
+    @ViewBuilder private var externalCaptionOverlay: some View {
+        let lines = library.captionLines
+        if !lines.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(lines.indices, id: \.self) { index in
+                    let line = lines[index]
+                    Text(verbatim: line.text)
+                        .bold(line.style.bold)
+                        .italic(line.style.italic)
+                        .underline(line.style.underline)
+                }
+            }
+            .font(.headline)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.white)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: lines.map(\.text).joined(separator: "\n")))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 32)
+            .allowsHitTesting(false)
+        }
     }
 
     private var playerSection: some View {

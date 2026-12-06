@@ -7,10 +7,29 @@ enum CaptionTextEncoding: String, Sendable {
     case gb18030
 }
 
+struct CaptionStyle: Equatable {
+    var bold = false
+    var italic = false
+    var underline = false
+}
+
+struct CaptionDisplayLine: Equatable {
+    let text: String
+    let style: CaptionStyle
+}
+
 struct CaptionCue: Equatable {
     let start: TimeInterval
     let end: TimeInterval
     let text: String
+    let style: CaptionStyle
+
+    init(start: TimeInterval, end: TimeInterval, text: String, style: CaptionStyle = CaptionStyle()) {
+        self.start = start
+        self.end = end
+        self.text = text
+        self.style = style
+    }
 }
 
 enum CaptionError: LocalizedError {
@@ -31,8 +50,8 @@ enum CaptionError: LocalizedError {
     }
 }
 
-/// Bounded, text-only SRT / WebVTT / ASS / SSA parser. Never executes markup or loads URLs.
-/// Rich ASS styles, animation and WebVTT cue positioning are intentionally out of scope.
+/// Bounded SRT / WebVTT / ASS / SSA parser. Never executes markup or loads URLs.
+/// Only static ASS bold/italic/underline are retained; rich styles and positioning are out of scope.
 enum CaptionParser {
     private static let timing = try! NSRegularExpression(
         pattern: #"^(\d{2,3}:\d{2}:\d{2}[.,]\d{3}|\d{2}:\d{2}[.,]\d{3})\s+-->\s+(\d{2,3}:\d{2}:\d{2}[.,]\d{3}|\d{2}:\d{2}[.,]\d{3})(?:\s+.*)?$"#
@@ -175,16 +194,55 @@ enum CaptionParser {
     }
 
 
+    private static func namedAssStyles(_ lines: [Substring]) -> [String: CaptionStyle] {
+        var styles: [String: CaptionStyle] = [:]
+        var inStyles = false
+        var fields: [String] = []
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lower = line.lowercased()
+            if line.first == "[", line.last == "]" {
+                inStyles = lower == "[v4 styles]" || lower == "[v4+ styles]"
+                fields = []
+                continue
+            }
+            guard inStyles else { continue }
+            if lower.hasPrefix("format:") {
+                fields = line.dropFirst(7).split(separator: ",", omittingEmptySubsequences: false)
+                    .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                continue
+            }
+            guard lower.hasPrefix("style:"), (1...32).contains(fields.count),
+                  let index = fields.firstIndex(of: "name") else { continue }
+            let values = line.dropFirst(6).split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard values.count == fields.count else { continue }
+            let name = values[index]
+            guard !name.isEmpty, name.count <= 120,
+                  styles[name] != nil || styles.count < 128 else { continue }
+            func enabled(_ key: String) -> Bool {
+                guard let index = fields.firstIndex(of: key) else { return false }
+                return values[index] == "-1" || values[index] == "1"
+            }
+            styles[name] = CaptionStyle(bold: enabled("bold"), italic: enabled("italic"),
+                                        underline: enabled("underline"))
+        }
+        return styles
+    }
+
     /// ASS/SSA Dialogue records use the declared [Events] Format fields.
     /// The final Text field may contain commas. Presentation overrides are stripped.
     private static func parseAss(_ input: String) throws -> [CaptionCue] {
         var inEvents = false
         var fields: [String] = []
         var cues: [CaptionCue] = []
-        for raw in input.split(separator: "\n", omittingEmptySubsequences: false) {
+        let lines = input.split(separator: "\n", omittingEmptySubsequences: false)
+        let styles = namedAssStyles(lines)
+        for raw in lines {
             let line = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
             if line.first == "[", line.last == "]" {
                 inEvents = line.lowercased() == "[events]"
+                fields = []
                 continue
             }
             guard inEvents else { continue }
@@ -193,7 +251,7 @@ enum CaptionParser {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 continue
             }
-            guard line.lowercased().hasPrefix("dialogue:"), fields.count >= 3,
+            guard line.lowercased().hasPrefix("dialogue:"), (3...32).contains(fields.count),
                   fields.last == "text", let startIndex = fields.firstIndex(of: "start"),
                   let endIndex = fields.firstIndex(of: "end"), startIndex != endIndex else { continue }
             let columns = line.dropFirst(9).split(separator: ",",
@@ -211,7 +269,9 @@ enum CaptionParser {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             // SwiftUI Text renders literal angle brackets safely; only ASS overrides are removed.
             guard !text.isEmpty else { continue }
-            cues.append(CaptionCue(start: start, end: end, text: String(text.prefix(2_000))))
+            let style = fields.firstIndex(of: "style")
+                .flatMap { styles[columns[$0].trimmingCharacters(in: .whitespaces)] } ?? CaptionStyle()
+            cues.append(CaptionCue(start: start, end: end, text: String(text.prefix(2_000)), style: style))
             if cues.count >= 5_000 { break }
         }
         guard !cues.isEmpty else { throw CaptionError.invalidTimeline }
@@ -232,16 +292,25 @@ enum CaptionParser {
     }
 
     /// Positive offset delays text relative to media time; negative advances it.
-    static func activeText(_ cues: [CaptionCue], at time: TimeInterval,
-                           offset: TimeInterval = 0) -> String {
-        guard time.isFinite, offset.isFinite, offset >= -10, offset <= 10 else { return "" }
+    static func activeLines(_ cues: [CaptionCue], at time: TimeInterval,
+                            offset: TimeInterval = 0) -> [CaptionDisplayLine] {
+        guard time.isFinite, offset.isFinite, offset >= -10, offset <= 10 else { return [] }
         let subtitleTime = time - offset
-        // Multiple cues may be active at once (for example bilingual dialogue).
-        // Keep the parsed timeline order and bound the shared inline/fullscreen
-        // overlay even when a file contains thousands of simultaneous cues.
-        let active = cues.lazy.filter { subtitleTime >= $0.start && subtitleTime < $0.end }
-            .prefix(4).map(\.text).joined(separator: "\n")
-        return String(active.prefix(2_000))
+        var remaining = 2_000
+        var lines: [CaptionDisplayLine] = []
+        for cue in cues.lazy.filter({ subtitleTime >= $0.start && subtitleTime < $0.end }).prefix(4) {
+            // Count the line separator against the same cap as the plain-text overlay.
+            if !lines.isEmpty { remaining -= 1 }
+            guard remaining > 0 else { break }
+            let text = String(cue.text.prefix(remaining))
+            lines.append(CaptionDisplayLine(text: text, style: cue.style))
+            remaining -= text.count
+        }
+        return lines
+    }
+
+    static func activeText(_ cues: [CaptionCue], at time: TimeInterval, offset: TimeInterval = 0) -> String {
+        activeLines(cues, at: time, offset: offset).map(\.text).joined(separator: "\n")
     }
 
     private static func seconds(_ value: String) -> TimeInterval? {

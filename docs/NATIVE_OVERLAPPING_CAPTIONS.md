@@ -5,3 +5,12 @@ The native inline and fullscreen subtitle overlay shows up to four simultaneousl
 The [WebVTT specification](https://www.w3.org/TR/webvtt1/#webvtt-cue-timings) permits overlapping cues. This native text implementation does not reproduce WebVTT region/position layout or ASS layers, style positioning, fonts, animation or karaoke. More than four active cues and content beyond the combined display cap are deliberately omitted to bound the overlay. Parsing remains limited to 1 MiB, 5,000 cues and 2,000 characters per cue; markup is not executed. This applies to local and subscription external text captions through their existing shared overlay. Embedded/HLS AVPlayer track rendering remains system-controlled, and external overlays are not burned into PiP.
 
 Swift smoke and native XCTest cover actual parsed overlapping WebVTT, SRT and ASS, double-language output, comma/line-break content, inclusive/exclusive boundaries, positive/negative offsets, nonfinite inputs and crowded/long display limits. Existing production player/fullscreen/lifecycle UI acceptance must pass on both iPhone/iPad in the final-head full gate. Physical subtitle layout/readability remains #5/#38.
+
+
+### Basic named ASS/SSA styles
+
+[Kahen/TV routes ASS and SSA to its SSA decoder](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/player/track/TrackUtil.java#L42-L49).
+TV-Next iPhone/iPad preserves bold, italic and underline from bounded style tables
+as per-cue display flags, including when different cues overlap. Text remains
+literal; unknown styles are plain text and inline overrides are ignored. This
+does not implement ASS positioning, animation, custom fonts or karaoke.
