@@ -18,6 +18,30 @@ describe("text subtitle conversion", () => {
     expect(converted).not.toContain("bad");
     expect(toWebVtt(source,"demo.ssa")).toBe(converted);
   });
+  it("uses only the named style's bold, italic and underline with escaped text", () => {
+    const source = [
+      "[V4+ Styles]", "Format: Italic, Name, Fontname, Bold, Underline",
+      "Style: -1,Caption,<script>,1,-1", "Style: 0,Plain,Arial,0,0",
+      "[Events]", "Format: Start,End,Style,Text",
+      "Dialogue: 0:00:01.00,0:00:02.00,Caption,{\\pos(10,20)}<b>text & symbols</b>",
+      "Dialogue: 0:00:03.00,0:00:04.00,Plain,Second",
+      "Dialogue: 0:00:05.00,0:00:06.00,Unknown,Third",
+    ].join("\n");
+    const vtt = toWebVtt(source, "styled.ass");
+    expect(vtt).toContain("<b><i><u>&lt;b&gt;text &amp; symbols&lt;/b&gt;</u></i></b>");
+    expect(vtt).not.toContain("<script>");
+    expect(vtt).not.toContain("pos(");
+    expect(vtt).toContain("00:00:04.000\nSecond");
+    expect(vtt).toContain("00:00:06.000\nThird");
+    expect(shiftWebVtt(vtt, 1)).toContain("00:00:02.000 --> 00:00:03.000\n<b><i><u>");
+  });
+  it("supports SSA style declarations once per document regardless of section order", () => {
+    const source = "[Events]\nFormat: Start,End,Style,Text\nDialogue: 0:00:01.00,0:00:02.00,Legacy,SSA" +
+      "\n[V4 Styles]\nFormat: Name, Bold, Italic\nStyle: Legacy,0,-1";
+    expect(toWebVtt(source, "owned.ssa")).toContain("<i>SSA</i>");
+    expect(toWebVtt(source.replace("Style: Legacy,0,-1", "Style: Legacy,0"), "owned.ssa"))
+      .not.toContain("<i>");
+  });
   it("rejects malformed ASS records and UTF-8 multi-byte oversized files",()=>{
     expect(()=>toWebVtt("[Events]\nFormat: Start,End,Text\nDialogue: 0:00:02.00,0:00:01.00,invalid","demo.ass")).toThrow("ASS/SSA");
     expect(()=>toWebVtt("我".repeat(350_000),"demo.srt")).toThrow("1 MiB");
