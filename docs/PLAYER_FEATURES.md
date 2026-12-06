@@ -6,7 +6,7 @@ Use the "从本机播放视频 / 音频" picker for authorized files. A temporar
 
 ## SRT, WebVTT and bounded ASS/SSA subtitles
 
-Choose a UTF-8 SRT/VTT/ASS/SSA file under 1 MiB while a video is selected. Common SRT and ASS/SSA `[Events]` `Format`/`Dialogue` time cues are converted to a browser WebVTT track, including commas in the final `Text` field, `\\N` line breaks and stripped overrides. Native iOS renders equivalent bounded text cues. Web preserves bold, italic and underline from named ASS/SSA styles using native WebVTT cue tags. Native iOS remains text-only. ASS/SSA positioning, custom fonts, inline overrides, animation and karaoke effects are not implemented. A local -10 to +10 second subtitle timing offset is available on Web and iOS (positive values delay the captions); it does not change actual media time.
+Choose a UTF-8 SRT/VTT/ASS/SSA file under 1 MiB while a video is selected. Common SRT and ASS/SSA `[Events]` `Format`/`Dialogue` time cues are converted to a browser WebVTT track, including commas in the final `Text` field and `\\N` line breaks. Web and native iOS preserve bold, italic and underline from named ASS/SSA styles. Both also support inline on/off toggles for these three flags and reset to the dialogue style; only those combinations emit fixed WebVTT tags on Web. ASS/SSA positioning, custom fonts, animation, karaoke effects and other inline overrides are not implemented. A local -10 to +10 second subtitle timing offset is available on Web and iOS (positive values delay the captions); it does not change actual media time.
 
 ## Fullscreen and picture-in-picture
 
@@ -32,7 +32,7 @@ Full FongMi compatibility, styled ASS, PWA offline media, transcoding and signed
 
 Files picker accepts an item only if its extension is one of MP4, M4V, MOV, MP3, M4A or AAC. After checking the 2 GiB upper bound, the app copies it into a private temporary cache before playback with AVPlayer, avoiding reliance on long-lived Files security scope permissions. The content is never uploaded or put into the persistent media library. Playback may fail for unsupported codecs or insufficient local storage.
 
-An external SRT/VTT/ASS/SSA file up to 1 MiB is read through coordinated Files access and parsed on-device into bounded text-only cues. Native decoding supports UTF-8, UTF-16 and explicit GB18030. Up to four overlapping cues share the AVPlayer-synchronized overlay; positioning, fonts and ASS styling are not included. Embedded/HLS AVPlayer track selection is a separate control. See [IOS_CAPTION_FILES.md](IOS_CAPTION_FILES.md) and [NATIVE_OVERLAPPING_CAPTIONS.md](NATIVE_OVERLAPPING_CAPTIONS.md). The external-caption timing offset is described below.
+An external SRT/VTT/ASS/SSA file up to 1 MiB is read through coordinated Files access and parsed on-device into bounded text cues. Native decoding supports UTF-8, UTF-16 and explicit GB18030. Up to four overlapping cues share the AVPlayer-synchronized overlay; basic named ASS/SSA styles are preserved independently for overlapping cues. Positioning, custom fonts and other native inline overrides are not included. Embedded/HLS AVPlayer track selection is a separate control. See [IOS_CAPTION_FILES.md](IOS_CAPTION_FILES.md) and [NATIVE_OVERLAPPING_CAPTIONS.md](NATIVE_OVERLAPPING_CAPTIONS.md). The external-caption timing offset is described below.
 
 Native simulator compilation and caption fixtures do not prove that a specific iPhone/iPad decodes any arbitrary video. Physical-device tests are mandatory before an Apple distribution milestone.
 

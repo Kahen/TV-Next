@@ -731,17 +731,17 @@ struct ContentView: View {
                     onCancel: { isShowingMediaPicker = false }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            // Keep the app-owned cancel action below the UIKit picker rather
-            // than in the top status-bar region. On CI simulators the picker
-            // can occlude a header button even while AX reports it as present.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                .clipped()
+                // Allocate separate layout space instead of letting the
+                // remote Files view share the close button's touch region.
                 Button("关闭文件选择器") { isShowingMediaPicker = false }
                     .accessibilityIdentifier("smb-picker-dismiss")
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                     .background(.regularMaterial)
             }
             .presentationDetents([.large])

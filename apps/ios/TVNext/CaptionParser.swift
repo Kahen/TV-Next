@@ -312,15 +312,21 @@ enum CaptionParser {
                 runs.append(CaptionRun(text: text, style: active))
             }
         }
-        while cursor < source.length, remaining > 0,
-              let block = assBlock.firstMatch(in: value, range: NSRange(location: cursor, length: source.length - cursor)) {
+        // A single regex enumeration avoids repeatedly bridging the entire
+        // Swift string to UTF-16 for short and densely packed override blocks.
+        assBlock.enumerateMatches(in: value, range: NSRange(location: 0, length: source.length)) { match, _, stop in
+            guard let block = match else { return }
             append(source.substring(with: NSRange(location: cursor, length: block.range.location - cursor)))
             cursor = NSMaxRange(block.range)
+            guard remaining > 0 else {
+                stop.pointee = true
+                return
+            }
+            guard changes < 128, block.range(at: 1).length <= 36 else { return }
             let command = source.substring(with: block.range(at: 1))
             // Ignore whole blocks with animations, drawing, fonts or positioning.
-            guard changes < 128, command.utf16.count <= 36,
-                  assSimpleStyle.firstMatch(in: command, range: NSRange(location: 0, length: command.utf16.count)) != nil
-            else { continue }
+            guard assSimpleStyle.firstMatch(in: command, range: NSRange(location: 0, length: command.utf16.count)) != nil
+            else { return }
             changes += 1
             for token in command.split(separator: "\\") {
                 switch token {

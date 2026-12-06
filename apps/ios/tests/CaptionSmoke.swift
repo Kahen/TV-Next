@@ -161,6 +161,10 @@ struct CaptionSmoke {
         let clipped = CaptionParser.activeLines(overlapLimit, at: 2)
         precondition(clipped.last?.text == "BaseEmpha")
         precondition(clipped.last?.runs.last?.style == CaptionStyle(italic: true, underline: true))
+        let denseOverrides = "[Events]\nFormat: Start,End,Text\nDialogue: 0:00:01.00,0:00:02.00," +
+            String(repeating: #"{\b1}"#, count: 80_000) + #"{\b0}Visible"#
+        let denseCues = try CaptionParser.parse(Data(denseOverrides.utf8))
+        precondition(denseCues[0].runs == [CaptionRun(text: "Visible", style: CaptionStyle(bold: true))])
         do {
             _ = try CaptionParser.parse(Data("[Events]\nFormat: Start, End, Text\nDialogue: 0:00:02.00,0:00:01.00,invalid".utf8))
             fatalError("Invalid ASS timing accepted")
