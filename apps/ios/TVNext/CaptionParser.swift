@@ -13,21 +13,36 @@ struct CaptionStyle: Equatable {
     var underline = false
 }
 
-struct CaptionDisplayLine: Equatable {
+struct CaptionRun: Equatable {
     let text: String
     let style: CaptionStyle
+}
+
+struct CaptionDisplayLine: Equatable {
+    let runs: [CaptionRun]
+    var text: String { runs.map(\.text).joined() }
+
+    init(runs: [CaptionRun]) { self.runs = runs }
+    init(text: String, style: CaptionStyle) {
+        self.init(runs: [CaptionRun(text: text, style: style)])
+    }
 }
 
 struct CaptionCue: Equatable {
     let start: TimeInterval
     let end: TimeInterval
-    let text: String
+    let runs: [CaptionRun]
+    var text: String { runs.map(\.text).joined() }
     let style: CaptionStyle
 
     init(start: TimeInterval, end: TimeInterval, text: String, style: CaptionStyle = CaptionStyle()) {
+        self.init(start: start, end: end, runs: [CaptionRun(text: text, style: style)], style: style)
+    }
+
+    init(start: TimeInterval, end: TimeInterval, runs: [CaptionRun], style: CaptionStyle) {
         self.start = start
         self.end = end
-        self.text = text
+        self.runs = runs
         self.style = style
     }
 }
@@ -51,12 +66,14 @@ enum CaptionError: LocalizedError {
 }
 
 /// Bounded SRT / WebVTT / ASS / SSA parser. Never executes markup or loads URLs.
-/// Only static ASS bold/italic/underline are retained; rich styles and positioning are out of scope.
+/// Only bounded ASS bold/italic/underline are retained; positioning is out of scope.
 enum CaptionParser {
     private static let timing = try! NSRegularExpression(
         pattern: #"^(\d{2,3}:\d{2}:\d{2}[.,]\d{3}|\d{2}:\d{2}[.,]\d{3})\s+-->\s+(\d{2,3}:\d{2}:\d{2}[.,]\d{3}|\d{2}:\d{2}[.,]\d{3})(?:\s+.*)?$"#
     )
     private static let tags = try! NSRegularExpression(pattern: #"<[^>]*>"#)
+    private static let assBlock = try! NSRegularExpression(pattern: #"\{(\\[^{}]*)\}"#)
+    private static let assSimpleStyle = try! NSRegularExpression(pattern: #"^(?:\\(?:[biu][01]|r)){1,12}$"#)
     private static let cueEntity = try! NSRegularExpression(
         pattern: #"&(amp|lt|gt|quot|apos|nbsp|#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7});"#
     )
@@ -231,7 +248,7 @@ enum CaptionParser {
     }
 
     /// ASS/SSA Dialogue records use the declared [Events] Format fields.
-    /// The final Text field may contain commas. Presentation overrides are stripped.
+    /// The final Text field may contain commas and simple inline text styling.
     private static func parseAss(_ input: String) throws -> [CaptionCue] {
         var inEvents = false
         var fields: [String] = []
@@ -261,21 +278,77 @@ enum CaptionParser {
                   let start = assSeconds(String(columns[startIndex]).trimmingCharacters(in: .whitespaces)),
                   let end = assSeconds(String(columns[endIndex]).trimmingCharacters(in: .whitespaces)),
                   end > start else { continue }
-            let text = String(columns[fields.count - 1])
-                .replacingOccurrences(of: #"\{\\[^{}]*\}"#, with: "", options: .regularExpression)
-                .replacingOccurrences(of: "\\N", with: "\n")
-                .replacingOccurrences(of: "\\n", with: "\n")
-                .replacingOccurrences(of: "\\h", with: "\u{00A0}")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            // SwiftUI Text renders literal angle brackets safely; only ASS overrides are removed.
-            guard !text.isEmpty else { continue }
             let style = fields.firstIndex(of: "style")
                 .flatMap { styles[columns[$0].trimmingCharacters(in: .whitespaces)] } ?? CaptionStyle()
-            cues.append(CaptionCue(start: start, end: end, text: String(text.prefix(2_000)), style: style))
+            let runs = assRuns(String(columns[fields.count - 1]), style: style)
+            guard !runs.isEmpty else { continue }
+            cues.append(CaptionCue(start: start, end: end, runs: runs, style: style))
             if cues.count >= 5_000 { break }
         }
         guard !cues.isEmpty else { throw CaptionError.invalidTimeline }
         return cues.sorted { $0.start < $1.start }
+    }
+
+    private static func assRuns(_ value: String, style: CaptionStyle) -> [CaptionRun] {
+        let source = value as NSString
+        var runs: [CaptionRun] = []
+        var active = style
+        var cursor = 0
+        var remaining = 2_000
+        var changes = 0
+        func append(_ raw: String) {
+            var text = raw.replacingOccurrences(of: "\\N", with: "\n")
+                .replacingOccurrences(of: "\\n", with: "\n")
+                .replacingOccurrences(of: "\\h", with: "\u{00A0}")
+            if runs.isEmpty {
+                text = String(text.drop(while: { $0.isWhitespace }))
+            }
+            text = String(text.prefix(remaining))
+            guard !text.isEmpty else { return }
+            remaining -= text.count
+            if let previous = runs.last, previous.style == active {
+                runs[runs.count - 1] = CaptionRun(text: previous.text + text, style: active)
+            } else {
+                runs.append(CaptionRun(text: text, style: active))
+            }
+        }
+        // A single regex enumeration avoids repeatedly bridging the entire
+        // Swift string to UTF-16 for short and densely packed override blocks.
+        assBlock.enumerateMatches(in: value, range: NSRange(location: 0, length: source.length)) { match, _, stop in
+            guard let block = match else { return }
+            append(source.substring(with: NSRange(location: cursor, length: block.range.location - cursor)))
+            cursor = NSMaxRange(block.range)
+            guard remaining > 0 else {
+                stop.pointee = true
+                return
+            }
+            guard changes < 128, block.range(at: 1).length <= 36 else { return }
+            let command = source.substring(with: block.range(at: 1))
+            // Ignore whole blocks with animations, drawing, fonts or positioning.
+            guard assSimpleStyle.firstMatch(in: command, range: NSRange(location: 0, length: command.utf16.count)) != nil
+            else { return }
+            changes += 1
+            for token in command.split(separator: "\\") {
+                switch token {
+                case "b0", "b1": active.bold = token.last == "1"
+                case "i0", "i1": active.italic = token.last == "1"
+                case "u0", "u1": active.underline = token.last == "1"
+                case "r": active = style
+                default: break
+                }
+            }
+        }
+        if remaining > 0 { append(source.substring(from: cursor)) }
+        while let last = runs.last {
+            let trimmed = String(last.text.reversed().drop(while: { $0.isWhitespace }).reversed())
+            if trimmed == last.text { break }
+            runs.removeLast()
+            if !trimmed.isEmpty {
+                runs.append(CaptionRun(text: trimmed, style: last.style))
+                break
+            }
+        }
+        return runs
     }
 
     private static func assSeconds(_ value: String) -> TimeInterval? {
@@ -302,9 +375,13 @@ enum CaptionParser {
             // Count the line separator against the same cap as the plain-text overlay.
             if !lines.isEmpty { remaining -= 1 }
             guard remaining > 0 else { break }
-            let text = String(cue.text.prefix(remaining))
-            lines.append(CaptionDisplayLine(text: text, style: cue.style))
-            remaining -= text.count
+            var runs: [CaptionRun] = []
+            for run in cue.runs where remaining > 0 {
+                let text = String(run.text.prefix(remaining))
+                runs.append(CaptionRun(text: text, style: run.style))
+                remaining -= text.count
+            }
+            lines.append(CaptionDisplayLine(runs: runs))
         }
         return lines
     }

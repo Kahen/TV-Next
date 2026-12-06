@@ -21,7 +21,7 @@ decoding for local subtitle files.
 - A detached worker obtains security-scoped access and, on Apple platforms, performs a coordinated read using NSFileCoordinator. No blocking Files hydration is performed on the main SwiftUI actor.
 - The reader checks the provider's declared length when available, then reads in 64 KiB chunks with a strict **1,048,576-byte** actual-data cap (including an extra-byte check at the limit). UTF-8 (with or without BOM) and explicitly BOM-marked UTF-16LE/UTF-16BE are supported. BOM-only, odd-byte, malformed-surrogate, empty, unsupported legacy encoding and invalid-timeline inputs are rejected by CaptionParser; BOM-less UTF-16 is not guessed.
 - Cancellation is checked between reads and before parsing; NSFileCoordinator itself may not stop immediately while a provider is hydrating, but stale completion cannot change playback state. The worker does not create persistent temporary files.
-- The parser retains basic bold, italic and underline from ASS/SSA named styles. The iPhone/iPad AVPlayer-synchronized overlay keeps those flags per overlapping cue. It still strips inline ASS overrides and does not support positioning, custom fonts, animation, karaoke, WebVTT layout or DRM/codec conversion.
+- The parser retains basic bold, italic and underline from ASS/SSA named styles. The iPhone/iPad AVPlayer-synchronized overlay keeps those flags per overlapping cue. Simple inline on/off overrides for these three flags and reset to the dialogue style are supported. Other overrides are ignored; positioning, custom fonts, animation, karaoke, WebVTT layout and DRM/codec conversion are not supported.
 
 ## Automated and physical acceptance
 
