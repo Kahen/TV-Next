@@ -1,3 +1,4 @@
+import CoreGraphics
 import SwiftUI
 import AVFoundation
 
@@ -410,6 +411,9 @@ struct SubscriptionSection: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("open-native-action-browser")
                 }
+                if let qrURL = result.qrURL {
+                    SubscriptionActionQRView(action: result, url: qrURL).id(qrURL)
+                }
                 Link("在外部浏览器打开站点网页", destination: link)
                     .accessibilityHint("会离开当前应用，不会自动登录或同步 Cookie")
                 if retryAction != nil {
@@ -586,5 +590,44 @@ enum NativeEpisodeFilter {
             needle.isEmpty || names[$0].range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
         return reversed ? Array(matches.reversed()) : matches
+    }
+}
+
+
+private struct SubscriptionActionQRView: View {
+    let action: NativeSubscriptionAction
+    let url: URL
+    @State private var visible = false
+    @State private var image: CGImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(visible ? "隐藏站点操作二维码" : "显示站点操作二维码") {
+                if visible {
+                    image = nil
+                } else {
+                    image = NativeSubscriptionActionQR.image(for: action)
+                }
+                visible.toggle()
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("toggle-subscription-action-qr")
+            if visible {
+                if let image {
+                    Text("扫码前请确认站点：\(NativeSubscriptionActionQR.destination(for: url))")
+                        .font(.caption)
+                    Image(image, scale: 1, label: Text("站点操作二维码"))
+                        .interpolation(.none)
+                        .resizable().scaledToFit()
+                        .frame(maxWidth: 240)
+                        .accessibilityIdentifier("subscription-action-qr")
+                    Text("二维码只包含网页地址，不会同步登录状态。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("无法生成二维码，请手动打开网页。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 }
