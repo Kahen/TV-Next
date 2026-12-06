@@ -173,7 +173,7 @@ it("shows the exact external text track and lets the user switch back after remo
     const file = new File([], "Owned.srt");
     const bytes = new TextEncoder().encode("1\n00:00:00,000 --> 00:00:02,000\nOwned subtitle\n");
     Object.defineProperty(file, "arrayBuffer", {value: async () => bytes.buffer});
-    fireEvent.change(screen.getByLabelText("加载 SRT / VTT / ASS / SSA"), {target: {files: [file]}});
+    fireEvent.change(screen.getByLabelText("加载 SRT / VTT / ASS / SSA / TTML"), {target: {files: [file]}});
     const remove = await screen.findByRole("button", {name: "移除字幕"});
     expect(subtitleSelector()?.disabled).toBe(true);
     // Mounting the track/button and applying the player's caption effects are separate commits.
@@ -250,7 +250,11 @@ it("remembers audio by identity and subtitle Off across episodes, but not across
   expect(next.subtitleDisplay).toBe(false);
 
   fireEvent.click(screen.getByRole("button", {name: "Other title"}));
+  // The previous detail can still render its Episode 1 while the new
+  // subscription detail loads. Wait for the intended title before clicking.
+  await screen.findByRole("heading", {name: "Other title"});
   const otherTitle = await openEpisode("Episode 1", 2, reordered);
+  expect(screen.getByText("Other title · Episode 1")).toBeDefined();
   expect(otherTitle.audioTrack).toBe(0);
   expect(otherTitle.subtitleTrack).toBe(0);
 

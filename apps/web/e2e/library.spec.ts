@@ -186,6 +186,22 @@ test("external ASS honors named and inline text styles in the browser cue", asyn
   })).toEqual(["Owned caption", "Restored", "<literal>"]);
 });
 
+test("external TTML is loaded as literal text in the browser cue", async ({page}) => {
+  await importPlaylist(page);
+  await select(page, "Fixture MP4");
+  const source = '<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="0s" dur="9s">' +
+    'Owned &lt;b&gt; text<br/><span>Second line</span></p></div></body></tt>';
+  await page.getByLabel("加载 SRT / VTT").setInputFiles({
+    name: "owned.dfxp", mimeType: "application/ttml+xml", buffer: Buffer.from(source)
+  });
+  await expect.poll(() => page.locator("video track").evaluate(node => {
+    const cue = (node as HTMLTrackElement).track.cues?.[0] as VTTCue | undefined;
+    if (!cue) return null;
+    const result = cue.getCueAsHTML();
+    return [cue.startTime, cue.endTime, result.textContent, result.querySelector("b") !== null];
+  })).toEqual([0, 9, "Owned <b> text\nSecond line", false]);
+});
+
 test("keyboard users can skip navigation, identify active view and reach M3U file picker",async({page})=>{
   await page.keyboard.press("Tab");
   const skip=page.getByRole("link",{name:"跳转到主要内容"});

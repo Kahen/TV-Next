@@ -9,7 +9,7 @@ import {
   replacePlaylistChannels, setPosition, toggleFavorite, validMediaUrl
 } from "./library";
 import type { LibraryState } from "./library";
-import { type CaptionFileEncoding, decodeCaptionFile, localPlaybackFiles, shiftWebVtt, toWebVtt } from "./subtitles";
+import { type CaptionFileEncoding, decodeCaptionFile, captionFileExtension, localPlaybackFiles, shiftWebVtt, toWebVtt } from "./subtitles";
 import { exportM3u } from "./playlistExport";
 import MediaBrowser from "./MediaBrowser";
 import HomeServerPanel from "./HomeServerPanel";
@@ -432,7 +432,7 @@ export default function App() {
     try {
       const result = await requestJson<{content: string}>("/api/v1/resources/text", {url}, signal);
       if (signal.aborted) return;
-      const supported = /\.(srt|vtt|ass|ssa)$/i;
+      const supported = captionFileExtension;
       const filename = supported.test(name) ? name : new URL(url).pathname;
       setSubtitleOriginal(toWebVtt(result.content, supported.test(filename) ? filename : "remote.srt"));
       setSubtitleOffset(0);
@@ -633,8 +633,8 @@ export default function App() {
               <option value="unicode">Unicode（UTF-8 / 带 BOM 的 UTF-16）</option>
               <option value="gb18030">GB18030 / GBK</option>
             </select></label>
-            <label className="file-picker">加载 SRT / VTT / ASS / SSA
-              <input type="file" accept=".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip" onChange={(e) => { void importSubtitle(e.target.files?.[0]); e.target.value = ""; }} />
+            <label className="file-picker">加载 SRT / VTT / ASS / SSA / TTML
+              <input type="file" accept=".srt,.vtt,.ass,.ssa,.ttml,.dfxp,.xml,text/vtt,application/x-subrip" onChange={(e) => { void importSubtitle(e.target.files?.[0]); e.target.value = ""; }} />
             </label>
             {!!localVideo?.subtitles.length && <details>
               <summary>选择随片字幕</summary>
@@ -681,7 +681,7 @@ export default function App() {
         <div className="quick-play"><label htmlFor="manual-url">快速播放</label><div className="inline-controls"><input id="manual-url" type="url" placeholder="https://example.org/video.m3u8" value={manualUrl} onChange={(e) => setManualUrl(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") openManual(); }}/><button className="primary" onClick={openManual}>播放 URL →</button></div>
           <div className="local-file-actions">
             <label className="file-picker">从本机播放视频 / 音频
-              <input type="file" multiple accept="video/mp4,video/quicktime,video/webm,video/ogg,audio/*,.m4v,.mov,.mp4,.webm,.ogv,.ogg,.mp3,.m4a,.aac,.srt,.vtt,.ass,.ssa" onChange={(e) => { playLocalFiles(e.target.files); e.target.value = ""; }}/>
+              <input type="file" multiple accept="video/mp4,video/quicktime,video/webm,video/ogg,audio/*,.m4v,.mov,.mp4,.webm,.ogv,.ogg,.mp3,.m4a,.aac,.srt,.vtt,.ass,.ssa,.ttml,.dfxp,.xml" onChange={(e) => { playLocalFiles(e.target.files); e.target.value = ""; }}/>
             </label>
             <span className="hint">可同时选择一个媒体文件和多份字幕。文件仅在本机使用。</span>
           </div>

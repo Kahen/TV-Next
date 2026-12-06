@@ -677,16 +677,15 @@ struct ContentView: View {
                         }.buttonStyle(.bordered)
                     }
                 }
-                Picker("字幕文件编码", selection: $captionImportEncoding) {
-                    Text("Unicode（默认）").tag(CaptionTextEncoding.unicode)
-                    Text("GB18030（手动）").tag(CaptionTextEncoding.gb18030)
-                }
-                .pickerStyle(.menu)
-                .disabled(isLoadingCaption)
-                .accessibilityIdentifier("caption-import-encoding")
                 Text("字幕编码：" + (captionImportEncoding == .gb18030 ? "GB18030（手动）" : "Unicode（默认）"))
                     .font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("caption-encoding-mode")
+                Button(captionImportEncoding == .unicode ? "改用 GB18030（手动）" : "恢复 Unicode（默认）") {
+                    captionImportEncoding = captionImportEncoding == .unicode ? .gb18030 : .unicode
+                }
+                .buttonStyle(.bordered)
+                .disabled(isLoadingCaption)
+                .accessibilityIdentifier("caption-import-encoding")
                 Text("仅在确定字幕使用 GBK/GB18030 时手动选择；不会自动猜测或保存编码。")
                     .font(.caption).foregroundStyle(.secondary)
                 if isLoadingCaption {

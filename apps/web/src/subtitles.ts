@@ -1,17 +1,19 @@
 import { assToWebVtt } from "./assCaptions";
+import { ttmlToWebVtt } from "./ttmlCaptions";
 
-/** Converts decoded SRT and text-only ASS/SSA into browser WebVTT.
- * File decoding happens before conversion. ASS/SSA styling is omitted.
- */
+export const captionFileExtension = /\.(srt|vtt|ass|ssa|ttml|dfxp|xml)$/i;
+
+/** Converts decoded external subtitles into browser WebVTT. */
 export function toWebVtt(text: string, filename: string): string {
   if (!text.trim() || text.length > 1_048_576 || new TextEncoder().encode(text).byteLength > 1_048_576) throw new Error("字幕文本的 UTF-8 大小必须为 1 B 至 1 MiB。");
   const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (/\.(ttml|dfxp|xml)$/i.test(filename)) return ttmlToWebVtt(normalized);
   if (filename.toLowerCase().endsWith(".vtt") || /^\s*WEBVTT(?:[ \t\r\n]|$)/.test(normalized)) {
     if (!/^\s*WEBVTT(?:[ \t\r\n]|$)/.test(normalized)) throw new Error("VTT 文件缺少 WEBVTT 标识。");
     return normalized;
   }
   if (/\.(ass|ssa)$/i.test(filename) || /^\s*\[(?:Script Info|Events)\]\s*$/mi.test(normalized)) return assToWebVtt(normalized);
-  if (!filename.toLowerCase().endsWith(".srt")) throw new Error("仅支持 SRT / WebVTT / ASS / SSA 字幕文件。");
+  if (!filename.toLowerCase().endsWith(".srt")) throw new Error("仅支持 SRT / WebVTT / ASS / SSA / TTML 字幕文件。");
   const blocks = normalized.trim().split(/\n[ \t]*\n+/);
   const cues: string[] = [];
   const timestamp = /^(?:(\d{2}):)?(\d{2}):(\d{2})[,.](\d{3})[ \t]+-->[ \t]+(?:(\d{2}):)?(\d{2}):(\d{2})[,.](\d{3})(?:[ \t].*)?$/;
@@ -85,14 +87,14 @@ export function localPlaybackFiles(files: File[]) {
   const subtitles: File[] = [];
   const media: File[] = [];
   for (const file of files) {
-    if (/\.(srt|vtt|ass|ssa)$/i.test(file.name)) subtitles.push(file);
+    if (captionFileExtension.test(file.name)) subtitles.push(file);
     else if (isPlayableLocalMedia(file)) media.push(file);
   }
   if (media.length !== 1) {
     throw new Error(media.length ? "一次只能打开一个媒体文件，可同时选择多份字幕。"
       : "请选择可由浏览器支持的本地 MP4 / MOV / WebM / OGG / 音频文件。");
   }
-  if (files.length !== subtitles.length + 1) throw new Error("随片文件仅支持 SRT、VTT、ASS 和 SSA 字幕。");
+  if (files.length !== subtitles.length + 1) throw new Error("随片文件仅支持 SRT、VTT、ASS、SSA 和 TTML 字幕。");
 
   const stem = (name: string) => name.replace(/\.[^.]*$/, "").normalize("NFC").toLowerCase();
   const video = stem(media[0].name);
