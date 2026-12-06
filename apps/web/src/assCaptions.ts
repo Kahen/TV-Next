@@ -33,9 +33,8 @@ function namedAssStyles(lines: string[]): Map<string, CaptionTag[]> {
   return styles;
 }
 
-/** Convert bounded ASS/SSA Dialogue to WebVTT. Named styles may emit only
- * standard bold, italic and underline cue tags. Inline overrides, animation,
- * custom fonts and screen coordinates never become markup. */
+/** Convert bounded ASS/SSA Dialogue to WebVTT. Only fixed b/i/u tags are emitted
+ * for named styles and a restricted subset of inline overrides. */
 export function assToWebVtt(input: string): string {
   let events = false;
   let fields: string[] = [];
@@ -68,20 +67,53 @@ export function assToWebVtt(input: string): string {
     cells.push(rest);
     const start = parseAssTime(cells[startIndex]), end = parseAssTime(cells[endIndex]);
     if (start === null || end === null || end <= start) continue;
-    const payload = cells[fields.length - 1]
-      .replace(/\{\\[^{}]*\}/g, "")
-      .replace(/\\[Nn]/g, "\n").replace(/\\h/g, "\u00a0")
-      .trim().slice(0, 2000)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const payload = renderAssText(cells[fields.length - 1], styles.get(cells[fields.indexOf("style")]) ?? []);
     if (!payload) continue;
-    const tags = styles.get(cells[fields.indexOf("style")]) ?? [];
-    const prefix = tags.map(tag => `<${tag}>`).join("");
-    const suffix = [...tags].reverse().map(tag => `</${tag}>`).join("");
-    cues.push(formatAssTime(start) + " --> " + formatAssTime(end) + "\n" + prefix + payload + suffix);
+    cues.push(formatAssTime(start) + " --> " + formatAssTime(end) + "\n" + payload);
     if (cues.length === 5000) break;
   }
   if (!cues.length) throw new Error("未找到可识别的 ASS/SSA 时间轴。");
   return "WEBVTT\n\n" + cues.join("\n\n") + "\n";
+}
+function renderAssText(value: string, namedStyle: CaptionTag[]): string {
+  const active = new Set(namedStyle);
+  let offset = 0, budget = 2000, changes = 0;
+  let visible = false;
+  const segments: string[] = [];
+  const append = (raw: string) => {
+    let chunk = raw.replace(/\\[Nn]/g, "\n").replace(/\\h/g, "\u00a0");
+    if (!visible) chunk = chunk.trimStart();
+    chunk = chunk.slice(0, budget);
+    if (!chunk) return;
+    budget -= chunk.length;
+    visible ||= chunk.trim().length > 0;
+    const escaped = chunk.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const tags = styleFlags.map(([, tag]) => tag).filter(tag => active.has(tag));
+    segments.push(tags.map(tag => `<${tag}>`).join("") + escaped +
+      tags.reverse().map(tag => `</${tag}>`).join(""));
+  };
+  for (const block of value.matchAll(/\{(\\[^{}]*)\}/g)) {
+    append(value.slice(offset, block.index));
+    if (budget === 0) break;
+    offset = block.index + block[0].length;
+    const command = block[1];
+    // Do not interpret animation arguments or similarly named tags such as \blur.
+    if (changes >= 128 || !/^(?:\\(?:[biu][01]|r)){1,12}$/.test(command)) continue;
+    changes++;
+    for (const token of command.split("\\").slice(1)) {
+      if (token === "r") {
+        active.clear();
+        namedStyle.forEach(tag => active.add(tag));
+      } else {
+        const tag = token[0] as CaptionTag;
+        if (token[1] === "1") active.add(tag);
+        else active.delete(tag);
+      }
+    }
+  }
+  if (budget > 0) append(value.slice(offset).trimEnd());
+  // Blank lines delimit WebVTT cues, so do not let ASS line breaks end a cue.
+  return visible ? segments.join("").trim().replace(/\n(?:[ \t]*\n)+/g, "\n") : "";
 }
 function parseAssTime(value: string): number | null {
   const match = /^(\d{1,2}):(\d{2}):(\d{2})\.(\d{1,2})$/.exec(value);

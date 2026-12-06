@@ -13,7 +13,7 @@ describe("text subtitle conversion", () => {
     const source = "[Script Info]\nTitle: own fixture\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.20,0:00:03.45,Default,,0,0,0,,{\\i1}Hello, <world>\\Nsecond line\nDialogue: 0,0:60:00.00,0:61:00.00,Default,,0,0,0,,bad";
     const converted=toWebVtt(source,"demo.ass");
     expect(converted).toContain("00:00:01.200 --> 00:00:03.450");
-    expect(converted).toContain("Hello, &lt;world&gt;\nsecond line");
+    expect(converted).toContain("<i>Hello, &lt;world&gt;\nsecond line</i>");
     expect(converted).not.toContain("i1");
     expect(converted).not.toContain("bad");
     expect(toWebVtt(source,"demo.ssa")).toBe(converted);
@@ -41,6 +41,26 @@ describe("text subtitle conversion", () => {
     expect(toWebVtt(source, "owned.ssa")).toContain("<i>SSA</i>");
     expect(toWebVtt(source.replace("Style: Legacy,0,-1", "Style: Legacy,0"), "owned.ssa"))
       .not.toContain("<i>");
+  });
+  it("applies only simple inline flags and resets to the dialogue's named style", () => {
+    const source = [
+      "[V4+ Styles]", "Format: Name,Bold,Italic,Underline", "Style: Owned,-1,0,0",
+      "[Events]", "Format: Start,End,Style,Text",
+      "Dialogue: 0:00:01.00,0:00:03.00,Owned,Base{\\b0\\i1\\u1}Emphasis{\\t(0,100,\\b1)}still{\\r}Restored",
+      "Dialogue: 0:00:04.00,0:00:05.00,Owned,{\\pos(1,2)\\i1}<i>literal</i>",
+    ].join("\n");
+    const vtt = toWebVtt(source, "styled.ass");
+    expect(vtt).toContain("<b>Base</b><i><u>Emphasis</u></i><i><u>still</u></i><b>Restored</b>");
+    expect(vtt).toContain("<b>&lt;i&gt;literal&lt;/i&gt;</b>");
+    expect(vtt).not.toContain("\\t(");
+    expect(shiftWebVtt(vtt, 1)).toContain("00:00:02.000 --> 00:00:04.000\n<b>Base</b>");
+  });
+  it("keeps converted blank lines inside one cue and caps visible text across inline runs", () => {
+    const source = "[Events]\nFormat: Start,End,Text\nDialogue: 0:00:01.00,0:00:03.00," +
+      "A".repeat(1994) + "\\N\\Nnext{\\b1}unreachable";
+    const vtt = toWebVtt(source, "limited.ass");
+    expect(vtt.endsWith("AAAA\nnext\n")).toBe(true);
+    expect(vtt).not.toContain("unreachable");
   });
   it("rejects malformed ASS records and UTF-8 multi-byte oversized files",()=>{
     expect(()=>toWebVtt("[Events]\nFormat: Start,End,Text\nDialogue: 0:00:02.00,0:00:01.00,invalid","demo.ass")).toThrow("ASS/SSA");
