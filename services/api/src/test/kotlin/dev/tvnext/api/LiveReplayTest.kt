@@ -38,6 +38,53 @@ class LiveReplayTest {
         assertEquals("https://example.org/replay.m3u8",result.url)
         assertEquals(mapOf("Cookie" to "replay-only"),result.headers)
     }
+    @Test fun timeshiftSelectsTheOriginalFongMiUrlVariantWithoutTryingOtherUrls() {
+        val channel = Channel("Live", live, "Live", headers=mapOf("Cookie" to "live-only"), timeshift=shift)
+        val transport = Transport()
+        val replay = LiveReplay(mapper, transport)
+        val cases = listOf(
+            """["first","https://example.org/first.m3u8","second","https://example.org/second.mp4"]""" to "first.m3u8",
+            """{"values":[{"n":"one","v":"https://example.org/first.m3u8"},{"n":"two","v":"https://example.org/second.mp4"}],"position":1}""" to "second.mp4",
+            """{"values":[{"v":"https://example.org/first.m3u8"}]}""" to "first.m3u8"
+        )
+        for ((value, selected) in cases) {
+            transport.body = """{"url":$value,"header":{"Cookie":"replay-only"}}"""
+            // Use the new response forms for both a seek and the return-to-live sentinel.
+            for (whenToPlay in listOf(time, 0L)) {
+                val result = replay.resolve(LiveReplayRequest(channel, whenToPlay), now)
+                assertEquals("https://example.org/$selected", result.url)
+                assertEquals(mapOf("Cookie" to "replay-only"), result.headers)
+                assertTrue(transport.suppliedHeaders?.isEmpty() == true)
+                assertEquals(LiveReplay.timeshiftUrl(shift,whenToPlay,now), transport.called.toString())
+            }
+        }
+    }
+
+    @Test fun timeshiftDoesNotFallbackFromInvalidOrUnplayableVariants() {
+        val transport = Transport()
+        val replay = LiveReplay(mapper, transport)
+        val request = LiveReplayRequest(Channel("Live",live,"Live",timeshift=shift),time)
+        val valid = """{"v":"https://example.org/ok.m3u8"}"""
+        val invalid = listOf(
+            """["first","file:///secret","backup","https://example.org/ok.m3u8"]""",
+            """["first","https://example.org/ok.m3u8","unpaired"]""",
+            """["first",{}]""",
+            """{"values":[{"v":"https://user:pass@example.org/blocked"},$valid]}""",
+            """{"values":[$valid],"position":-1}""",
+            """{"values":[$valid],"position":1}""",
+            """{"values":[$valid],"position":2147483648}""",
+            """{"values":[$valid],"position":"0"}""",
+            """{"values":[{"v":42},$valid]}""",
+            List(33) { valid }.joinToString(",", """{"values":[""", "]}")
+        )
+        for (value in invalid) {
+            transport.body = """{"url":$value}"""
+            assertFailsWith<ResponseStatusException> { replay.resolve(request,now) }
+        }
+        transport.body = """{"parse":1,"url":{"values":[$valid]}}"""
+        assertFailsWith<ResponseStatusException> { replay.resolve(request,now) }
+    }
+
     @Test fun rejectsFailedWebviewDrmAndMalformedTimeshiftResults() {
         listOf("null", "[]", "{}", "{", """{"url":"file:///secret"}""", """{"url":"https://example.org/a","parse":1}""",
             """{"url":"https://example.org/a","jx":1}""", """{"url":"https://example.org/a","msg":"provider secret"}""",

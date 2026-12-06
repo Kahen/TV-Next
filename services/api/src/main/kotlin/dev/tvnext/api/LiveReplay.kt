@@ -35,7 +35,7 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
                 root.path("jx").asInt(0) != 0 || root.path("playUrl").asText("").isNotBlank() ||
                 root.path("msg").asText("").isNotBlank() || !root.path("drm").isMissingNode && !root.path("drm").isNull)
                 fail("Timeshift requires an unsupported parser or DRM", HttpStatus.UNPROCESSABLE_ENTITY)
-            val url = root.path("url").takeIf { it.isTextual }?.asText()
+            val url = directTimeshiftUrl(root.path("url"))
                 ?: fail("Timeshift Result must contain a direct URL", HttpStatus.BAD_GATEWAY)
             Subscriptions.httpUri(url)
             var header = root.path("header")
@@ -53,6 +53,36 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
     }
 
     companion object {
+        private const val MAX_RESULT_VARIANTS = 32
+
+        // FongMi UrlAdapter selects the first name/URL pair or the object's
+        // explicit position. Never guess a fallback if the selected value fails.
+        private fun directTimeshiftUrl(node: JsonNode): String? {
+            val value = when {
+                node.isTextual -> node
+                node.isArray -> {
+                    if (node.size() !in 2..(MAX_RESULT_VARIANTS * 2) || node.size() % 2 != 0 ||
+                        node.any { !it.isTextual }) return null
+                    node.path(1)
+                }
+                node.isObject -> {
+                    val entries = node.path("values")
+                    if (!entries.isArray || entries.size() !in 1..MAX_RESULT_VARIANTS ||
+                        entries.any { !it.isObject || !it.path("v").isTextual }) return null
+                    val raw = node.path("position")
+                    val position = when {
+                        raw.isMissingNode -> 0
+                        raw.isIntegralNumber && raw.canConvertToInt() -> raw.intValue()
+                        else -> return null
+                    }
+                    if (position !in 0 until entries.size()) return null
+                    entries.path(position).path("v")
+                }
+                else -> return null
+            }
+            return value.textValue()?.takeIf { it.isNotBlank() }
+        }
+
         private val timeToken = Regex("\\{time\\}|%7Btime%7D", RegexOption.IGNORE_CASE)
         private val catchupToken = Regex("\\$?\\{([^{}]+)}")
         private const val DAY = 86_400_000L

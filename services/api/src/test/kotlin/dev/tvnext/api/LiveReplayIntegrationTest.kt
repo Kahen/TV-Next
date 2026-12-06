@@ -24,7 +24,7 @@ class LiveReplayIntegrationTest @Autowired constructor(private val mvc: MockMvc,
         override fun get(uri: URI,headers: Map<String,String>,form: String?): String {
             calls++
             check(headers.isEmpty())
-            return """{"url":"https://example.org/live.m3u8","header":{"Cookie":"provider-secret"}}"""
+            return """{"url":{"values":[{"v":"https://example.org/other.mp4"},{"v":"https://example.org/live.m3u8"}],"position":1},"header":{"Cookie":"provider-secret"}}"""
         }
     }
     @TestConfiguration class Config { @Bean @Primary fun replayTransport()=ReplayTransport() }
