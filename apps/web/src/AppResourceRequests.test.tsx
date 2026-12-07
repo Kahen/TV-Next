@@ -187,6 +187,60 @@ it("remembers independent danmaku type toggles without changing the display swit
   expect(check("显示弹幕")).toBe(true);
 });
 
+it("searches configured danmaku only when submitted and loads only a chosen result", async () => {
+  const danmakuUrl = "https://example.org/owned-search.xml";
+  vi.mocked(requestJson).mockImplementation(async (path) => {
+    if (path === "/api/v1/danmaku/search") return [{name:"Fixture match",url:danmakuUrl}];
+    if (path === "/api/v1/resources/text") return {content:'<i><d p="0,1,25,0">Fixture comment</d></i>'};
+    throw Error("Unexpected request " + path);
+  });
+  render(<App />);
+  fireEvent.change(screen.getByLabelText("从本机播放视频 / 音频"), {
+    target:{files:[new File(["fixture"], "private-name.mp4", {type:"video/mp4"})]}
+  });
+  fireEvent.click(screen.getByText("弹幕 · 0 条"));
+  fireEvent.click(screen.getByText("按片名搜索弹幕"));
+  fireEvent.change(screen.getByLabelText("弹幕片名"), {target:{value:"  测试剧  "}});
+  fireEvent.change(screen.getByLabelText("弹幕集数（可选）"), {target:{value:" 第 1 集 "}});
+  expect(requestJson).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"搜索弹幕"}));
+  const choice = await screen.findByRole("button",{name:"加载 Fixture match"});
+  expect(vi.mocked(requestJson).mock.calls.map(([path, body, , token])=>[path,body,token])).toEqual([
+    ["/api/v1/danmaku/search",{name:"测试剧",episode:"第 1 集"},undefined],
+  ]);
+  fireEvent.click(choice);
+  await screen.findByText("弹幕 · 1 条");
+  expect(vi.mocked(requestJson).mock.calls.at(-1)?.slice(0,2)).toEqual(["/api/v1/resources/text",{url:danmakuUrl}]);
+  expect(Object.values(localStorage).join(" ")).not.toMatch(/owned-search|测试剧/);
+});
+
+it("discards an old search result when playback changes before it arrives", async () => {
+  let signal: AbortSignal | undefined;
+  let resolve: ((items: Array<{name:string;url:string}>) => void) | undefined;
+  vi.mocked(requestJson).mockImplementation((path, _body, abortSignal) => {
+    if (path !== "/api/v1/danmaku/search") throw Error("Unexpected request " + path);
+    signal = abortSignal;
+    return new Promise(value => { resolve = value; });
+  });
+  render(<App />);
+  const picker = screen.getByLabelText("从本机播放视频 / 音频");
+  const play = (file: string) => fireEvent.change(picker, {
+    target:{files:[new File(["fixture"], file, {type:"video/mp4"})]}
+  });
+  play("first.mp4");
+  fireEvent.click(screen.getByText("弹幕 · 0 条"));
+  fireEvent.click(screen.getByText("按片名搜索弹幕"));
+  fireEvent.change(screen.getByLabelText("弹幕片名"), {target:{value:"Old title"}});
+  fireEvent.click(screen.getByRole("button",{name:"搜索弹幕"}));
+  expect(signal?.aborted).toBe(false);
+  play("second.mp4");
+  expect(signal?.aborted).toBe(true);
+  await act(async () => resolve?.([{name:"Stale match",url:oldDanmakuUrl}]));
+  expect(screen.queryByText("加载 Stale match")).toBeNull();
+  expect((screen.getByLabelText("弹幕片名") as HTMLInputElement).value).toBe("");
+  expect(requestJson).toHaveBeenCalledTimes(1);
+});
+
 it("loads a picked sidecar on demand and discards it when local playback changes", async () => {
   render(<App />);
   const picker = screen.getByLabelText("从本机播放视频 / 音频");

@@ -19,6 +19,7 @@ import { loadHomeSession, saveHomeSession } from "./homeApi";
 import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import DanmakuOverlay, { defaultDanmakuSettings } from "./DanmakuOverlay";
+import DanmakuSearch from "./DanmakuSearch";
 import { danmakuModeChoices, loadDanmakuModes, parseDanmaku, saveDanmakuModes } from "./danmaku";
 import type { DanmakuComment } from "./danmaku";
 import "./media-style.css";
@@ -728,6 +729,8 @@ export default function App() {
             </fieldset>
             <label><input type="checkbox" checked={providerDanmakuAuto} onChange={e=>changeProviderDanmakuAuto(e.target.checked)}/>自动加载站点附带弹幕</label>
             <p className="hint">下次选集时，通过服务器加载该集附带的第一个弹幕源。</p>
+            <DanmakuSearch key={playbackGeneration} playback={playbackSelection.current.signal}
+              onSelect={url => void loadDanmakuSource(url)}/>
             {providerDanmakuNotice && <p className="hint" role="status">{providerDanmakuNotice}</p>}
             <label>透明度<input type="range" min="0.1" max="1" step="0.1" value={danmakuSettings.opacity} onChange={e=>setDanmakuSettings(s=>({...s,opacity:Number(e.target.value)}))}/></label>
             <label>字号<input type="range" min="12" max="40" value={danmakuSettings.fontSize} onChange={e=>setDanmakuSettings(s=>({...s,fontSize:Number(e.target.value)}))}/></label>
