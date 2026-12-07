@@ -21,6 +21,7 @@ struct ContentView: View {
     @StateObject private var remoteCaptions = NativeRemoteCaptionLoader()
     @StateObject private var remote = NativeRemoteControl()
     @AppStorage("tv-next-api-url") private var serverURL = "http://localhost:8080"
+    @AppStorage("tv-next-native-picture-fit-v1") private var pictureFit: NativePictureFit = .fit
     @State private var homeSession: NativeHomeSession?
     @State private var danmaku: [DanmakuComment] = []
     @State private var danmakuOptions = DanmakuOptionsStore.load()
@@ -387,7 +388,7 @@ struct ContentView: View {
     }
 
     private var playbackSurface: some View {
-        NativePlayerView(library: library) { showingFullscreen = false; navigate(to: "player") }
+        NativePlayerView(library: library, pictureFit: pictureFit) { showingFullscreen = false; navigate(to: "player") }
                     .background(Color.black)
                     .overlay(alignment: .bottom) { externalCaptionOverlay }
                     .overlay { DanmakuOverlay(player: library.player, comments: danmaku, options: danmakuOptions).padding(.bottom, 44) }
@@ -435,6 +436,12 @@ struct ContentView: View {
                 }
                 .disabled(library.player.currentItem == nil)
                 .accessibilityIdentifier("enter-fullscreen")
+                Button("画面比例：" + pictureFit.title, systemImage: "aspectratio") {
+                    pictureFit = pictureFit.next
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint("依次切换适应、拉伸、裁切")
+                .accessibilityIdentifier("native-picture-fit")
                 HStack(spacing: 8) {
                     Text("AirPlay 输出").font(.subheadline)
                     NativeAirPlayRoutePicker()
