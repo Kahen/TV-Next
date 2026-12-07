@@ -359,7 +359,7 @@ struct SubscriptionSection: View {
                 retryAction = result.link != nil ? context : nil
             } catch {
                 if generation == id, !Task.isCancelled,
-                   let fallback, fallback.link != nil, let current = self.document,
+                   let context, let fallback, fallback.link != nil, let current = self.document,
                    context.matches(siteKey: siteKey, subscriptionContent: current.content,
                                    subscriptionURL: current.url) {
                     actionResult = fallback
