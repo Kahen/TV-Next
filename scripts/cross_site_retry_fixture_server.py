@@ -31,6 +31,10 @@ class Handler(BaseHTTPRequestHandler):
                 _counts.clear()
                 _queries.clear()
             return self.respond(200, {"ok": True})
+        if self.path == "/fixture/authorize-action":
+            with _lock:
+                _counts["action-authorized"] = 1
+            return self.respond(200, {"ok": True})
         if self.path == "/fixture/state":
             with _lock:
                 snapshot = {"counts": dict(_counts), "queries": list(_queries)}
@@ -40,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path not in ("/api/v1/subscriptions/load", "/api/v1/subscriptions/search",
                              "/api/v1/subscriptions/home", "/api/v1/subscriptions/detail",
-                             "/api/v1/subscriptions/play"):
+                             "/api/v1/subscriptions/play", "/api/v1/subscriptions/action"):
             return self.respond(404, {"error": "unknown fixture route"})
         try:
             length = int(self.headers.get("Content-Length", "-1"))
@@ -51,6 +55,18 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("object required")
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             return self.respond(400, {"error": "invalid fixture request"})
+        if self.path.endswith("/load") and "action-retry-fixture" in str(body.get("content", "")):
+            return self.respond(200, {
+                "content": "owned action-retry-fixture", "url": "", "depots": [],
+                "liveCount": 0, "warnings": [], "sites": [
+                    {"key": "action-retry", "name": "Owned action source", "type": 4,
+                     "searchable": False, "hidden": False, "support": ""}
+                ]
+            })
+        if body.get("siteKey") == "action-retry":
+            return self.action_retry_fixture(body)
+        if self.path.endswith("/action"):
+            return self.respond(404, {"error": "unknown fixture action"})
         if self.path.endswith("/load") and "provider-skip-fixture" in str(body.get("content", "")):
             return self.respond(200, {
                 "content": "owned provider-skip-fixture", "url": "", "depots": [],
@@ -144,6 +160,27 @@ class Handler(BaseHTTPRequestHandler):
             "items": [{"id": key + "-id", "name": ("A result" if key == "a" else "B result"),
                        "remarks": None, "folder": False, "action": None}]
         })
+
+    def action_retry_fixture(self, body):
+        action = "https://example.invalid/owned-action"
+        if self.path.endswith("/home"):
+            return self.respond(200, {
+                "categories": [], "filters": {}, "page": 1, "total": 1,
+                "hasMore": False, "items": [{"id": "owned", "name": "Owned login action",
+                                            "action": action, "folder": False}]
+            })
+        if self.path.endswith("/action") and body.get("action") == action \
+                and body.get("content") == "owned action-retry-fixture":
+            with _lock:
+                _counts["action-retry"] += 1
+                attempt = _counts["action-retry"]
+                authorized = bool(_counts["action-authorized"])
+            if attempt == 1:
+                return self.respond(200, {"msg": "Open the owned site", "web": "https://example.invalid/login"})
+            if not authorized:
+                return self.respond(503, {"error": "Provider not ready yet"})
+            return self.respond(200, {"msg": "Provider confirmed operation"})
+        return self.respond(400, {"error": "invalid owned action request"})
 
     def provider_skip_fixture(self, body):
         if body.get("siteKey") != "skip":

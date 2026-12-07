@@ -104,6 +104,25 @@ class CrossSiteRetryFixtureTests(unittest.TestCase):
             self.post("/api/v1/subscriptions/search", {"siteKey": "other", "query": "x"})
         self.assertEqual(error.exception.code, 400)
 
+    def test_action_requires_independent_provider_authorization(self):
+        self.get("/fixture/reset")
+        document = self.post("/api/v1/subscriptions/load", {"content": "action-retry-fixture"})
+        identity = {"siteKey": document["sites"][0]["key"], "content": document["content"]}
+        home = self.post("/api/v1/subscriptions/home", identity)
+        action = home["items"][0]["action"]
+        route = "/api/v1/subscriptions/action"
+        with self.assertRaises(HTTPError) as invalid:
+            self.post(route, dict(identity, action="https://example.invalid/wrong"))
+        self.assertEqual(invalid.exception.code, 400)
+        payload = dict(identity, action=action)
+        self.assertEqual(self.post(route, payload)["web"], "https://example.invalid/login")
+        with self.assertRaises(HTTPError) as blocked:
+            self.post(route, payload)
+        self.assertEqual(blocked.exception.code, 503)
+        self.get("/fixture/authorize-action")
+        self.assertEqual(self.post(route, payload), {"msg": "Provider confirmed operation"})
+        self.assertEqual(self.get("/fixture/state")["counts"]["action-retry"], 3)
+
     def test_provider_skip_subscription_detail_and_ephemeral_episode_metadata(self):
         document = self.post("/api/v1/subscriptions/load", {"content": "provider-skip-fixture"})
         self.assertEqual(document["sites"][0]["key"], "skip")

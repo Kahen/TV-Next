@@ -4,7 +4,7 @@ The iPhone/iPad FongMi type-4 action flow now offers **Complete web operation, t
 
 This is not a cookie synchronization or OAuth implementation. The app does not read browser credentials, poll login state, automatically follow action URLs, or silently submit requests. A retry reissues the original action through the existing subscription API and may still require a provider-specific authenticated session.
 
-Retry identity is bound to the current site key and subscription content/URL. It is discarded on subscription reload, server/session change, browsing another page, or leaving the view. The button is disabled while a request is running. Only successful action responses that contain a safe external link offer retry.
+Retry identity is bound to the current site key and subscription content/URL. It is discarded on subscription reload, server/session change, browsing another page, or leaving the view. The button is disabled while a request is running. Only successful action responses that contain a safe external link initially offer retry. If an explicit retry fails in the same context, the previous link and retry button return alongside the error. A new successful response replaces them.
 
 ## Regression
 
