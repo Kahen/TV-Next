@@ -19,6 +19,7 @@ struct ContentView: View {
     @StateObject private var library = MediaLibraryStore()
     @StateObject private var offline = NativeOfflineDownloads()
     @StateObject private var remoteCaptions = NativeRemoteCaptionLoader()
+    @StateObject private var remoteDanmakuLoader = NativeRemoteDanmakuLoader()
     @StateObject private var remote = NativeRemoteControl()
     @AppStorage("tv-next-api-url") private var serverURL = "http://localhost:8080"
     @AppStorage("tv-next-native-picture-fit-v1") private var pictureFit: NativePictureFit = .fit
@@ -29,8 +30,7 @@ struct ContentView: View {
     @State private var remoteDanmaku: [NativePlaybackResource] = []
     @State private var remoteSubtitles: [NativePlaybackResource] = []
     @State private var remoteResourceGeneration: Int?
-    @State private var remoteDanmakuRequest = UUID()
-    @State private var remoteDanmakuTask: Task<Void, Never>?
+    @AppStorage("tv-next-native-provider-danmaku-auto-v1") private var providerDanmakuAuto = false
     @State private var choosingDanmaku = false
     @State private var manualURL = ""
     @State private var quickPlayError: String?
@@ -192,8 +192,7 @@ struct ContentView: View {
                 if phase == .background {
                     offline.cancel()
                     remoteCaptions.cancel()
-                    remoteDanmakuRequest = UUID()
-                    remoteDanmakuTask?.cancel()
+                    remoteDanmakuLoader.cancel()
                     cancelMediaImport()
                     cancelCaptionImport()
                     library.setApplicationBackground(true)
@@ -262,6 +261,7 @@ struct ContentView: View {
             .fileImporter(isPresented: $choosingDanmaku, allowedContentTypes: [.xml, .json], allowsMultipleSelection: false) { result in
                 do {
                     guard let file = try result.get().first else { return }
+                    remoteDanmakuLoader.cancel()
                     let access = file.startAccessingSecurityScopedResource()
                     defer { if access { file.stopAccessingSecurityScopedResource() } }
                     let handle = try FileHandle(forReadingFrom: file)
@@ -278,17 +278,28 @@ struct ContentView: View {
                 }
                 cancelCaptionImport()
                 remoteCaptions.cancel()
-                remoteDanmakuRequest = UUID()
-                remoteDanmakuTask?.cancel()
+                remoteDanmakuLoader.cancel()
                 captionFileName = nil
                 captionOffsetSeconds = 0
                 danmaku = []
                 if generation != remoteResourceGeneration {
                     remoteDanmaku = []
                     remoteSubtitles = []
+                    remoteResourceKey = nil
+                    remoteResourceGeneration = nil
+                } else {
+                    autoLoadProviderDanmaku(generation: generation)
                 }
             }
-            .onChange(of: serverURL) { _, _ in remoteCaptions.cancel(); remoteSubtitles = [] }
+            .onChange(of: serverURL) { _, _ in
+                remoteCaptions.cancel()
+                remoteDanmakuLoader.cancel()
+                remoteSubtitles = []
+                remoteDanmaku = []
+            }
+            .onChange(of: providerDanmakuAuto) { _, enabled in
+                if !enabled { remoteDanmakuLoader.stopAutomatic() }
+            }
             .onDisappear {
                 // Presenting fullscreen keeps the same selected item and overlay state.
                 guard !showingFullscreen else { return }
@@ -296,7 +307,7 @@ struct ContentView: View {
                 cancelCaptionImport()
                 library.suspendPlayback()
                 remoteCaptions.cancel()
-                remoteDanmakuTask?.cancel()
+                remoteDanmakuLoader.cancel()
             }
             }
         }
@@ -315,28 +326,12 @@ struct ContentView: View {
     private var danmakuSection: some View {
         GroupBox("弹幕 · \(danmaku.count) 条") {
             VStack(alignment: .leading) {
-                Button("导入 XML / JSON 弹幕") { choosingDanmaku = true }.buttonStyle(.bordered)
+                Button("导入 XML / JSON 弹幕") {
+                    remoteDanmakuLoader.cancel()
+                    choosingDanmaku = true
+                }.buttonStyle(.bordered)
                 ForEach(remoteDanmaku) { resource in
-                    Button("加载 " + resource.name) {
-                        let key = library.current?.url
-                        let generation = library.playbackGeneration
-                        let request = UUID()
-                        remoteDanmakuRequest = request
-                        remoteDanmakuTask?.cancel()
-                        remoteDanmakuTask = Task { @MainActor in
-                            do {
-                                guard let url = URL(string: serverURL) else { throw APIError.invalidServer }
-                                let result: NativeTextResponse = try await TVNextAPI(server: url).request("resources/text", body: NativeResourceRequest(url: resource.url))
-                                guard !Task.isCancelled, library.current?.url == key,
-                                      library.playbackGeneration == generation,
-                                      remoteDanmakuRequest == request else { return }
-                                danmaku = try DanmakuParser.parse(result.content)
-                            } catch {
-                                if !Task.isCancelled, library.playbackGeneration == generation,
-                                   remoteDanmakuRequest == request { errorMessage = "弹幕加载失败，请重试或选择其他来源。" }
-                            }
-                        }
-                    }
+                    Button("加载 " + resource.name) { loadProviderDanmaku(resource) }
                 }
                 HStack {
                     Toggle("显示弹幕", isOn: $danmakuOptions.enabled)
@@ -355,6 +350,13 @@ struct ContentView: View {
                 Text(danmakuOptions.enabled ? "弹幕已开启" : "弹幕已关闭")
                     .font(.caption2).foregroundStyle(.secondary)
                     .accessibilityIdentifier("danmaku-enabled-status")
+                Toggle("自动加载站点附带弹幕", isOn: $providerDanmakuAuto)
+                    .accessibilityIdentifier("provider-danmaku-auto-toggle")
+                Text("下次选集时，通过服务器加载该集附带的第一个弹幕源。")
+                    .font(.caption2).foregroundStyle(.secondary)
+                if let message = remoteDanmakuLoader.automaticError {
+                    Text(message).font(.caption).foregroundStyle(.secondary)
+                }
                 HStack { Text("透明度"); Slider(value: $danmakuOptions.opacity, in: 0.1...1) }
                 HStack { Text("字号"); Slider(value: $danmakuOptions.fontSize, in: 12...40, step: 1) }
                 HStack { Text("显示区域"); Slider(value: $danmakuOptions.area, in: 0.25...1, step: 0.25) }
@@ -367,15 +369,38 @@ struct ContentView: View {
                 Text("显示设置仅保存在本机，不保存弹幕内容或媒体地址。")
                     .font(.caption2).foregroundStyle(.secondary)
                 Button("清空弹幕") {
-                    remoteDanmakuRequest = UUID()
-                    remoteDanmakuTask?.cancel()
+                    remoteDanmakuLoader.cancel()
                     danmaku = []
                 }
             }
         }
         .onChange(of: danmakuOptions) { _, options in
             DanmakuOptionsStore.save(options)
+            if !options.enabled { remoteDanmakuLoader.stopAutomatic() }
         }
+    }
+
+    @MainActor
+    private func autoLoadProviderDanmaku(generation: Int) {
+        let address = serverURL
+        guard let server = URL(string: address) else { return }
+        remoteDanmakuLoader.loadFirst(remoteDanmaku, enabled: providerDanmakuAuto, visible: danmakuOptions.enabled,
+                                     api: TVNextAPI(server: server), isCurrent: {
+            library.playbackGeneration == generation && remoteResourceGeneration == generation
+                && serverURL == address && providerDanmakuAuto && danmakuOptions.enabled
+        }) { danmaku = $0 }
+    }
+
+    @MainActor
+    private func loadProviderDanmaku(_ source: NativePlaybackResource) {
+        let address = serverURL
+        let generation = library.playbackGeneration
+        guard generation == remoteResourceGeneration, let server = URL(string: address) else { return }
+        remoteDanmakuLoader.load(source, api: TVNextAPI(server: server), isCurrent: {
+            library.playbackGeneration == generation && remoteResourceGeneration == generation && serverURL == address
+        }, onFailure: {
+            errorMessage = "弹幕加载失败，请重试或选择其他来源。"
+        }) { danmaku = $0 }
     }
 
     private var header: some View {
