@@ -22,9 +22,9 @@ The manifest and SVG icon support PWA installation groundwork. A service worker 
 
 Use "导出 M3U" on Web or "导出当前播放列表 (.m3u)" on iOS to export current channels. Exports contain their original URL and potentially sensitive query tokens. They do not include favorites, history or saved positions.
 
-## Web picture sizing
+## Picture sizing
 
-Web playback offers the original TV's Fit, Fill and Zoom picture sizing modes via **画面比例**. Fit preserves the full frame; Fill stretches to the player; Zoom preserves proportions and crops to fill. The preference is browser-local and applies to inline playback and page-managed fullscreen without restarting the stream. It does not control OS picture-in-picture or native iOS AVPlayer.
+Web and iPhone/iPad offer the original TV's Fit, Fill and Zoom modes via **画面比例**. Fit preserves the full frame, Fill stretches to the player, and Zoom preserves proportions and crops to fill. The preference is saved locally and shared by inline and in-app fullscreen playback, without replacing the media. Native iOS uses AVKit video gravity; the setting does not control OS picture-in-picture, AirPlay, or per-title or Live-specific preferences.
 
 ## iOS playback speed
 
