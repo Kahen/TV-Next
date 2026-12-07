@@ -350,6 +350,15 @@ struct ContentView: View {
                 Text(danmakuOptions.enabled ? "弹幕已开启" : "弹幕已关闭")
                     .font(.caption2).foregroundStyle(.secondary)
                     .accessibilityIdentifier("danmaku-enabled-status")
+                DisclosureGroup("弹幕类型") {
+                    ForEach(NativeDanmakuMode.allCases) { mode in
+                        Toggle(mode.label, isOn: Binding(
+                            get: { danmakuOptions.shows(mode) },
+                            set: { danmakuOptions.setVisible($0, for: mode) }
+                        ))
+                        .accessibilityIdentifier("danmaku-mode-\(mode.rawValue)")
+                    }
+                }
                 Toggle("自动加载站点附带弹幕", isOn: $providerDanmakuAuto)
                     .accessibilityIdentifier("provider-danmaku-auto-toggle")
                 Text("下次选集时，通过服务器加载该集附带的第一个弹幕源。")

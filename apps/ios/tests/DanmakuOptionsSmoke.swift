@@ -8,6 +8,9 @@ struct DanmakuOptionsSmoke {
         defer { defaults.removePersistentDomain(forName: name) }
         precondition(DanmakuOptionsStore.load(from: defaults) == DanmakuOptions())
         var options = DanmakuOptions()
+        precondition(NativeDanmakuMode.allCases.allSatisfy { options.shows($0) })
+        options.setVisible(false, for: .reverse)
+        precondition(options.shows(.scrolling) && !options.shows(.reverse))
         options.enabled = false
         options.offset = -30
         options.blocked = "spoiler,剧透"
