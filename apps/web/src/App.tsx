@@ -38,6 +38,10 @@ type Collection = "all" | "favorites" | "recent";
 type ResourceKind = "subtitle" | "danmaku";
 type ResourceRequests = Partial<Record<ResourceKind, AbortController>>;
 const pictureFitKey = "tv-next-picture-fit-v1";
+const providerDanmakuAutoKey = "tv-next-provider-danmaku-auto-v1";
+function loadProviderDanmakuAuto() {
+  try { return localStorage.getItem(providerDanmakuAutoKey) === "on"; } catch { return false; }
+}
 function pictureFit(value: unknown): "fill" | "cover" | "contain" {
   return value === "fill" || value === "cover" ? value : "contain";
 }
@@ -52,6 +56,11 @@ function cancelResourceRequests(requests: ResourceRequests) {
 export default function App() {
   const [danmaku, setDanmaku] = useState<DanmakuComment[]>([]);
   const [danmakuSettings, setDanmakuSettings] = useState(defaultDanmakuSettings);
+  const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(loadProviderDanmakuAuto);
+  // An auto-next callback can outlive the render that started playback.
+  const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, display: danmakuSettings.enabled});
+  const [providerDanmakuNotice, setProviderDanmakuNotice] = useState("");
+  const automaticDanmakuSignal = useRef<AbortSignal | null>(null);
   const [homeSession, setHomeSession] = useState(loadHomeSession);
   useEffect(() => saveHomeSession(homeSession), [homeSession]);
   const [tab, setTab] = useState<Tab>("playlist");
@@ -157,6 +166,7 @@ export default function App() {
   function clearPlaybackResources() {
     cancelResourceRequests(resourceRequests.current);
     setDanmaku([]);
+    setProviderDanmakuNotice("");
     setSubtitleOriginal("");
     setSubtitleName("");
   }
@@ -190,6 +200,12 @@ export default function App() {
     setPlaybackGeneration(value=>value+1);
     setSelected(channel);
     clearPlaybackResources();
+    // The original TV initially selects the first provider-listed danmaku.
+    // Limit automatic fetches to fresh subscription results and explicit opt-in.
+    const source = continuation && !channel.replay && Array.isArray(channel.danmaku) ? channel.danmaku[0] : undefined;
+    const preferences = providerDanmakuPreferences.current;
+    if (preferences.auto && preferences.display && source && validMediaUrl(source.url))
+      void loadDanmakuSource(source.url, true);
     setLibrary((state) => addRecent(state, channel));
   }
 
@@ -453,6 +469,7 @@ export default function App() {
 
   async function loadDanmakuFile(file: File) {
     const signal = beginResourceRequest("danmaku");
+    setProviderDanmakuNotice("");
     try {
       if (file.size > 2_097_152) throw new Error("弹幕最多 2 MiB");
       const text = await file.text();
@@ -464,14 +481,34 @@ export default function App() {
     }
   }
 
-  async function loadDanmakuSource(url: string) {
+  async function loadDanmakuSource(url: string, automatic = false) {
     const signal = beginResourceRequest("danmaku");
+    if (automatic) automaticDanmakuSignal.current = signal;
+    setProviderDanmakuNotice("");
     try {
       const result = await requestJson<{content: string}>("/api/v1/resources/text", {url}, signal);
       if (!signal.aborted) setDanmaku(parseDanmaku(result.content));
     } catch (err) {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : "弹幕加载失败");
+      if (signal.aborted) return;
+      if (automatic) setProviderDanmakuNotice("未能自动加载站点弹幕，可手动选择来源重试。");
+      else setError(err instanceof Error ? err.message : "弹幕加载失败");
+    } finally {
+      if (automaticDanmakuSignal.current === signal) automaticDanmakuSignal.current = null;
     }
+  }
+
+  function stopAutomaticDanmaku() {
+    const request = resourceRequests.current.danmaku;
+    if (request && request.signal === automaticDanmakuSignal.current) request.abort();
+    automaticDanmakuSignal.current = null;
+    setProviderDanmakuNotice("");
+  }
+
+  function changeProviderDanmakuAuto(enabled: boolean) {
+    providerDanmakuPreferences.current.auto = enabled;
+    setProviderDanmakuAuto(enabled);
+    try { localStorage.setItem(providerDanmakuAutoKey, enabled ? "on" : "off"); } catch { /* session only */ }
+    if (!enabled) stopAutomaticDanmaku();
   }
 
   async function enterFullscreen() {
@@ -672,7 +709,15 @@ export default function App() {
           {(selected || localVideo) && <details className="danmaku-controls"><summary>弹幕 · {danmaku.length} 条</summary>
             <label className="file-picker">导入弹幕 XML / JSON<input type="file" accept=".xml,.json" onChange={e=>{const f=e.target.files?.[0]; if(f)void loadDanmakuFile(f);e.target.value="";}}/></label>
             {selected?.danmaku?.map((source,i)=><button key={i} onClick={()=>void loadDanmakuSource(source.url)}>{source.name}</button>)}
-            <label><input type="checkbox" checked={danmakuSettings.enabled} onChange={e=>setDanmakuSettings(s=>({...s,enabled:e.target.checked}))}/>显示弹幕</label>
+            <label><input type="checkbox" checked={danmakuSettings.enabled} onChange={e=>{
+              const enabled = e.target.checked;
+              providerDanmakuPreferences.current.display = enabled;
+              setDanmakuSettings(s=>({...s,enabled}));
+              if (!enabled) stopAutomaticDanmaku();
+            }}/>显示弹幕</label>
+            <label><input type="checkbox" checked={providerDanmakuAuto} onChange={e=>changeProviderDanmakuAuto(e.target.checked)}/>自动加载站点附带弹幕</label>
+            <p className="hint">下次选集时，通过服务器加载该集附带的第一个弹幕源。</p>
+            {providerDanmakuNotice && <p className="hint" role="status">{providerDanmakuNotice}</p>}
             <label>透明度<input type="range" min="0.1" max="1" step="0.1" value={danmakuSettings.opacity} onChange={e=>setDanmakuSettings(s=>({...s,opacity:Number(e.target.value)}))}/></label>
             <label>字号<input type="range" min="12" max="40" value={danmakuSettings.fontSize} onChange={e=>setDanmakuSettings(s=>({...s,fontSize:Number(e.target.value)}))}/></label>
             <label>显示区域<select value={danmakuSettings.area} onChange={e=>setDanmakuSettings(s=>({...s,area:Number(e.target.value)}))}><option value="0.25">1/4 屏</option><option value="0.5">半屏</option><option value="1">全屏</option></select></label>
@@ -681,6 +726,7 @@ export default function App() {
             <label>屏蔽词（逗号分隔）<input maxLength={1000} value={danmakuSettings.blocked} onChange={e=>setDanmakuSettings(s=>({...s,blocked:e.target.value}))}/></label>
             <button onClick={() => {
               resourceRequests.current.danmaku?.abort();
+              setProviderDanmakuNotice("");
               setDanmaku([]);
             }}>清空弹幕</button>
           </details>}

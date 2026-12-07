@@ -103,6 +103,67 @@ it("discards late subtitle and danmaku outcomes after switching to an episode at
   expect(cancelledOnEpisodeChange).toEqual([true, true]);
 });
 
+it("loads only the first provider danmaku after opting in, and lets manual selection win", async () => {
+  const first = "https://example.org/first.xml";
+  const second = "https://example.org/second.xml";
+  const title = {id:"danmaku", name:"Test series"};
+  let autoSignal: AbortSignal | undefined;
+  let resolveAuto: ((v: {content:string}) => void) | undefined;
+  const resourceCalls: Array<{body:unknown; token:unknown}> = [];
+  const comment = '<d p="0,1,25,16777215">Fixture</d>';
+  vi.mocked(requestJson).mockImplementation(async (path, body, signal, token) => {
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content:'{"sites":[]}',sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider"}],depots:[],warnings:[],liveCount:0};
+      case "/api/v1/subscriptions/home":
+        return {categories:[],items:[title],page:1};
+      case "/api/v1/subscriptions/detail":
+        return {item:title,lines:[{name:"Owned",episodes:["One","Two","Three"].map(name=>({name,playable:true}))}]};
+      case "/api/v1/subscriptions/play":
+        return {url:mediaUrl,name:"Selected",lineName:"Owned",danmaku:[{name:"First danmaku",url:first},{name:"Second danmaku",url:second}]};
+      case "/api/v1/resources/text":
+        resourceCalls.push({body, token});
+        if ((body as {url:string}).url === first) {
+          autoSignal = signal;
+          return new Promise(resolve => { resolveAuto = resolve; });
+        }
+        return {content:"<i>" + comment + comment.replace("Fixture","Another") + "</i>"};
+      default: throw Error("Unexpected request " + path);
+    }
+  });
+  render(<App />);
+  fireEvent.click(screen.getByRole("button",{name:/影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button",{name:"加载订阅"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned site"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Test series"}));
+  fireEvent.click(await screen.findByRole("button",{name:"One"}));
+  await screen.findByText("First danmaku");
+  const toggle = screen.getByLabelText("自动加载站点附带弹幕") as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  expect(resourceCalls).toEqual([]);
+
+  fireEvent.click(toggle);
+  expect(window.localStorage.getItem("tv-next-provider-danmaku-auto-v1")).toBe("on");
+  expect(resourceCalls).toEqual([]);
+  fireEvent.click(screen.getByRole("button",{name:"Two"}));
+  await waitFor(()=>expect(resourceCalls).toEqual([{body:{url:first},token:undefined}]));
+  fireEvent.click(screen.getByText("Second danmaku"));
+  expect(autoSignal?.aborted).toBe(true);
+  await screen.findByText("弹幕 · 2 条");
+  await act(async () => resolveAuto?.({content:"<i>"+comment+"</i>"}));
+  expect(screen.getByText("弹幕 · 2 条")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button",{name:"Three"}));
+  await waitFor(()=>expect(resourceCalls.at(-1)?.body).toEqual({url:first}));
+  fireEvent.click(toggle);
+  expect(autoSignal?.aborted).toBe(true);
+  await act(async () => resolveAuto?.({content:"<i>"+comment+"</i>"}));
+  expect(screen.getByText("弹幕 · 0 条")).toBeTruthy();
+  expect(window.localStorage.getItem("tv-next-provider-danmaku-auto-v1")).toBe("off");
+  expect(Object.values(window.localStorage).join(" ")).not.toContain(first);
+});
+
 it("loads a picked sidecar on demand and discards it when local playback changes", async () => {
   render(<App />);
   const picker = screen.getByLabelText("从本机播放视频 / 音频");
