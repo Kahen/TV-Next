@@ -32,6 +32,8 @@ open class ProviderTransport(@Value("\${TV_NEXT_LAN_ORIGINS:}") allowedPrivate: 
     open fun get(uri: URI, headers: Map<String, String> = emptyMap(), form: String? = null): String = perform(uri, headers, form, "application/x-www-form-urlencoded").content
     open fun postJson(uri: URI, headers: Map<String,String>, json: String): String = perform(uri, headers, json, "application/json").content
     open fun getDocument(uri: URI, headers: Map<String,String> = emptyMap()): FetchedText = perform(uri,headers,null,"application/x-www-form-urlencoded",true)
+    internal open fun requestWithoutRedirects(uri: URI, form: String? = null): String =
+        perform(uri, emptyMap(), form, "application/x-www-form-urlencoded", followRedirects = false).content
     internal open fun bridgeRequest(uri: URI, headers: Map<String,String>, body: String?, method: String, deadline: Long): String {
         require(method in setOf("GET", "POST", "DELETE"))
         return perform(uri,headers,body,"application/json",httpMethod=method,requestDeadline=deadline,followRedirects=false).content
@@ -49,7 +51,7 @@ open class ProviderTransport(@Value("\${TV_NEXT_LAN_ORIGINS:}") allowedPrivate: 
                 if (System.nanoTime()>=deadline) throw java.net.SocketTimeoutException()
                 try { return FetchedText(exchange(uri, address, headers, body, contentType, deadline, binaryEnvelope, httpMethod),uri) }
                 catch (redirect: ProviderRedirect) {
-                    if (!followRedirects) throw java.io.IOException("Spider host redirects rejected")
+                    if (!followRedirects) throw java.io.IOException("Provider redirects rejected")
                     if (hop==3) throw java.io.IOException("Redirect limit")
                     val next=Subscriptions.httpUri(uri.resolve(redirect.location).toString())
                     if (uri.scheme=="https" && next.scheme!="https") throw java.io.IOException("HTTPS downgrade")
