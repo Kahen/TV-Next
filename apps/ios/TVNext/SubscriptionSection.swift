@@ -159,7 +159,7 @@ struct SubscriptionSection: View {
     }
     private func run(_ operation: @escaping (TVNextAPI, UUID) async throws -> Void) {
         pending?.cancel()
-        let id = UUID(); generation = id; busy = true; error = nil; actionResult = nil
+        let id = UUID(); generation = id; busy = true; error = nil; actionResult = nil; retryAction = nil
         pending = Task { @MainActor in
             do {
                 guard let url = URL(string: serverURL) else { throw APIError.invalidServer }
@@ -341,7 +341,7 @@ struct SubscriptionSection: View {
             actionResult = nil
         }
     }
-    private func performAction(site: String, action: String) {
+    private func performAction(site: String, action: String, fallback: NativeSubscriptionAction? = nil) {
         guard let document else { return }
         let context = NativeActionRetryContext(
             siteKey: site, action: action, subscriptionContent: document.content,
@@ -349,23 +349,35 @@ struct SubscriptionSection: View {
         )
         var r = request(site); r.action = action
         run { api, id in
-            let result: NativeSubscriptionAction = try await api.request("subscriptions/action", body: r)
-            guard generation == id, !Task.isCancelled else { return }
-            switchDetailSite(site)
-            detail = nil
-            ownedPlaybackGeneration = nil
-            actionResult = result
-            retryAction = result.link != nil ? context : nil
+            do {
+                let result: NativeSubscriptionAction = try await api.request("subscriptions/action", body: r)
+                guard generation == id, !Task.isCancelled else { return }
+                switchDetailSite(site)
+                detail = nil
+                ownedPlaybackGeneration = nil
+                actionResult = result
+                retryAction = result.link != nil ? context : nil
+            } catch {
+                if generation == id, !Task.isCancelled,
+                   let fallback, fallback.link != nil, let current = self.document,
+                   context.matches(siteKey: siteKey, subscriptionContent: current.content,
+                                   subscriptionURL: current.url) {
+                    actionResult = fallback
+                    retryAction = context
+                }
+                throw error
+            }
         }
     }
     private func retryBrowserAction() {
-        guard let context = retryAction, let document,
+        guard !busy, let context = retryAction, let fallback = actionResult,
+              fallback.link != nil, let document,
               context.matches(siteKey: siteKey, subscriptionContent: document.content,
                               subscriptionURL: document.url) else {
             retryAction = nil
             return
         }
-        performAction(site: context.siteKey, action: context.action)
+        performAction(site: context.siteKey, action: context.action, fallback: fallback)
     }
     private func selectLine(_ index: Int, in detail: NativeMediaDetail) {
         guard !busy, index != line, detail.lines.indices.contains(index) else { return }

@@ -87,15 +87,17 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "站点请求失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  async function performAction(request: ActionRequest) {
+  async function performAction(request: ActionRequest, fallback?: SubscriptionActionResult) {
     const {controller, id} = start();
     try {
       const response = await sourceRequest<unknown>("/api/v1/subscriptions/action", request, controller.signal);
       if (id === requestId.current && !controller.signal.aborted)
         setCurrentAction({result: interpretSubscriptionAction(response), request});
     } catch (e) {
-      if (id === requestId.current && !controller.signal.aborted)
+      if (id === requestId.current && !controller.signal.aborted) {
+        if (fallback?.web) setCurrentAction({result: fallback, request});
         setError(e instanceof Error ? e.message : "站点操作失败");
+      }
     } finally { if (id === requestId.current) setBusy(false); }
   }
   async function inspect(item: MediaItem, key = siteKey) {
@@ -194,7 +196,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       {actionResult.message && <p>{actionResult.message}</p>}
       {actionResult.web && currentAction && <>
         <p><a href={actionResult.web.url} target="_blank" rel="noopener noreferrer">在外部浏览器打开站点网页</a></p>
-        <button disabled={busy} onClick={() => void performAction(currentAction.request)}>完成网页操作后重新请求</button>
+        <button disabled={busy} onClick={() => void performAction(currentAction.request, currentAction.result)}>完成网页操作后重新请求</button>
         <p className="hint">只重试当前站点操作，不会读取浏览器 Cookie 或提交登录信息。</p>
       </>}
       {actionResult.web?.hasUnsupportedBrowserFeatures && <p className="hint">原版内嵌视图或 Cookie 自动关闭尚未支持；仅手动打开外部浏览器，不同步凭据。</p>}

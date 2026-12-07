@@ -32,7 +32,17 @@ SSRF-resistant provider transport; do not expose an unaudited server publicly.
 After using a supported Web link, the Web client offers a manual retry of the
 same subscription, provider and action, including from cross-site search.
 A new operation, cancellation or session change discards the current action
-result. Retrying does not automatically open a page or read browser credentials.
+result. If an explicit retry fails before a new action response can be used, both
+clients keep the previous link and original action available alongside the error;
+nothing is automatically resent. Cancellation or switching contexts prevents a
+late failure from restoring that link. A fresh successful response replaces it,
+even if it no longer contains a link. Retrying does not automatically open a page
+or read browser credentials.
+
+The [pinned Android browser-close rule](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/ui/activity/WebActivity.java#L200-L207)
+is separate from the provider's authorization decision. The localhost iOS
+simulator fixture keeps the action pending until its own test-only
+authorization step, without passing browser state to the client.
 
 Regression fixture: `fixtures/fongmi-action-web-golden.json`, exercised by
 Web Vitest and native Swift smoke in the iOS CI job. This does not establish

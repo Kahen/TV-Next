@@ -233,6 +233,55 @@ it("manually retries the same cross-site action without forwarding external logi
   expect(payloads).toEqual(Array(2).fill({content:doc.content,url:doc.url,siteKey:"other",action:login.action}));
 });
 
+it("keeps the original site action available when a manual retry fails", async () => {
+  const action = "https://example.org/action";
+  let authorizedByProvider = false;
+  request.mockImplementation(async (path) => {
+    if (path.endsWith("/load")) return doc;
+    if (path.endsWith("/home")) return {categories:[],items:[{id:"login",name:"Owned login",action}],page:1};
+    if (request.mock.calls.filter(([route]) => route.endsWith("/action")).length === 1)
+      return {msg:"Open the owned site",web:"https://login.example.org/verify"};
+    if (!authorizedByProvider) throw new Error("Provider not ready yet");
+    return {msg:"Provider confirmed operation"};
+  });
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned login"}));
+  const retry = () => screen.findByRole("button",{name:"完成网页操作后重新请求"});
+  fireEvent.click(await retry());
+  expect((await screen.findByRole("alert")).textContent).toBe("Provider not ready yet");
+  expect(screen.getByRole("link",{name:"在外部浏览器打开站点网页"}).getAttribute("href"))
+    .toBe("https://login.example.org/verify");
+  expect(request.mock.calls.filter(([route])=>route.endsWith("/action"))).toHaveLength(2);
+  authorizedByProvider = true;
+  fireEvent.click(await retry());
+  await screen.findByText("Provider confirmed operation");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button",{name:"完成网页操作后重新请求"})).toBeNull();
+  expect(request.mock.calls.filter(([route])=>route.endsWith("/action")).map(([,body])=>body))
+    .toEqual(Array(3).fill({content:doc.content,url:doc.url,siteKey:"cloud",action}));
+});
+
+it("does not restore the previous link if a pending manual retry is canceled", async () => {
+  let fail!: (error: Error) => void;
+  request.mockResolvedValueOnce(doc)
+    .mockResolvedValueOnce({items:[{id:"own",name:"Owned login",action:"https://example.org/action"}],categories:[],page:1})
+    .mockResolvedValueOnce({web:"https://login.example.org/verify"})
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned login"}));
+  fireEvent.click(await screen.findByRole("button",{name:"完成网页操作后重新请求"}));
+  const signal = request.mock.calls.at(-1)?.[2];
+  fireEvent.click(screen.getByRole("button",{name:"取消请求"}));
+  expect(signal?.aborted).toBe(true);
+  await act(async () => fail(new Error("Late failure")));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("does not render unsafe action links or restore canceled action results",async()=>{
   let finish!: (result:unknown)=>void;
   request.mockResolvedValueOnce(doc)

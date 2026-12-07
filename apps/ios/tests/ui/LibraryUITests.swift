@@ -263,6 +263,43 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(feedback.exists)
     }
 
+    func testNativeActionCanBeRetriedAgainAfterProviderFailure() async throws {
+        try await resetCrossSiteFixture()
+        app.terminate()
+        app.launchArguments += ["-tv-next-api-url", "http://127.0.0.1:8769"]
+        app.launch()
+        jump("TVBox 订阅")
+        let editor = app.textViews["订阅配置内容"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        enter(editor, "{\"fixture\":\"action-retry-fixture\",\"sites\":[]}")
+        let load = app.buttons["加载订阅"]
+        reveal(load); load.tap()
+        let site = app.buttons["Owned action source"]
+        XCTAssertTrue(site.waitForExistence(timeout: 10))
+        reveal(site); site.tap()
+        let login = app.buttons["Owned login action"]
+        XCTAssertTrue(login.waitForExistence(timeout: 10))
+        reveal(login); login.tap()
+
+        let retry = app.buttons["retry-subscription-web-action"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        reveal(retry); retry.tap()
+        let failure = app.staticTexts["Provider not ready yet"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 10))
+        XCTAssertTrue(retry.waitForExistence(timeout: 10), "Failed retry should restore the same action")
+        reveal(retry)
+        let authorize = try XCTUnwrap(URL(string: "http://127.0.0.1:8769/fixture/authorize-action"))
+        let (_, response) = try await URLSession.shared.data(from: authorize)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        retry.tap()
+        XCTAssertTrue(app.staticTexts["Provider confirmed operation"].waitForExistence(timeout: 10))
+        XCTAssertFalse(retry.exists)
+        let stateURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8769/fixture/state"))
+        let (data, _) = try await URLSession.shared.data(from: stateURL)
+        let state = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual((state?["counts"] as? [String: Int])?["action-retry"], 3)
+    }
+
     func testCrossSiteSuccessfulEmptySearchHasExplicitFeedback() async throws {
         try await resetCrossSiteFixture()
         app.terminate()
