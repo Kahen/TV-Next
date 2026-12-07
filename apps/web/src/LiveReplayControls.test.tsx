@@ -30,7 +30,9 @@ it("requests an authenticated zero sentinel, validates the capability and retain
   const [path,options]=fetcher.mock.calls[0] as unknown as [string,RequestInit];
   expect(path).toBe("/api/v1/subscriptions/replay");expect(options.headers).toHaveProperty("Authorization","Bearer owner-token");
   const body=JSON.parse(String(options.body));expect(body.time).toBe(0);expect(body.channel.timeshift).toEqual(golden.timeshift);
-  expect(play).toHaveBeenCalledWith({...channel,replay});
+  expect(play).toHaveBeenCalledWith({...channel,replay,replaySelection:{
+    time:0,stop:undefined,timezone:body.timezone,deviceId:session.device.id
+  }});
 });
 
 it("retains current playback on a provider failure and does not issue requests without a session", async () => {
@@ -64,9 +66,53 @@ it("sends EPG catchup bounds separately and never persists provider replay templ
   await waitFor(()=>expect(play).toHaveBeenCalledOnce());
   const [,options]=fetcher.mock.calls[0] as unknown as [string,RequestInit];const body=JSON.parse(String(options.body));
   expect(body.time).toBe(golden.time);expect(body.stop).toBe(golden.stop);
-  const saved=normalizeLibrary(addRecent({...emptyLibrary(),channels:[channel]},{...channel,replay}));
+  const playback = play.mock.calls[0][0] as Channel;
+  const saved=normalizeLibrary(addRecent({...emptyLibrary(),channels:[playback]},playback));
   expect(saved.channels[0].timeshift).toBeUndefined();expect(saved.channels[0].catchup).toBeUndefined();
   expect(saved.recent[0].channel.replay).toBeUndefined();expect(saved.recent[0].channel.url).toBe(golden.liveUrl);
+  expect(saved.recent[0].channel.replaySelection).toBeUndefined();
+  expect(saved.channels[0].replaySelection).toBeUndefined();
+});
+
+it("retries the same original programme in its original timezone with a fresh ticket", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(golden.now);
+  const selection = {time: golden.time, stop: golden.stop, timezone: "Asia/Shanghai", deviceId: session.device.id};
+  const old = {...channel, replay: {...replay, expiresAt: golden.now - 1}, replaySelection: selection};
+  const fresh = {...replay, time: golden.time, path: replay.path.replace("a".repeat(43), "b".repeat(43))};
+  const fetcher = vi.fn(async (_path: string, _options: RequestInit) => ({ok: true, json: async () => fresh}));
+  vi.stubGlobal("fetch", fetcher);
+  const play = vi.fn();
+  const view = render(<LiveReplayControls channel={old} session={session} onPlay={play}/>);
+  expect(screen.queryByRole("button", {name: "重试当前回放"})).toBeNull();
+  view.rerender(<LiveReplayControls channel={old} session={{...session, device:{...session.device,id:"other"}}} onPlay={play} offerRetry/>);
+  expect(screen.queryByRole("button", {name: "重试当前回放"})).toBeNull();
+  view.rerender(<LiveReplayControls channel={old} session={session} onPlay={play} offerRetry/>);
+  fireEvent.click(screen.getByRole("button", {name: "重试当前回放"}));
+  await waitFor(() => expect(play).toHaveBeenCalledWith({...old, replay:fresh}));
+  const [path, options] = fetcher.mock.calls[0];
+  expect(path).toBe("/api/v1/subscriptions/replay");
+  expect(JSON.parse(String(options.body))).toMatchObject({
+    time: selection.time, stop: selection.stop, timezone: selection.timezone,
+    channel: {url: channel.url, catchup: channel.catchup}
+  });
+});
+
+it("does not replace newer playback with a retry response even before React rerenders", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(golden.now);
+  let finish!:(value:unknown)=>void;
+  const fetcher = vi.fn((path:string) => path.endsWith("/replay")
+    ? new Promise(resolve => {finish = resolve;})
+    : Promise.resolve({ok:true,json:async()=>({closed:true})}));
+  vi.stubGlobal("fetch", fetcher);
+  const owner = new AbortController(), play = vi.fn();
+  const selection = {time: golden.time, stop: golden.stop, timezone: "Asia/Shanghai", deviceId: session.device.id};
+  render(<LiveReplayControls channel={{...channel, replay, replaySelection: selection}}
+    session={session} onPlay={play} offerRetry playbackSignal={owner.signal}/>);
+  fireEvent.click(screen.getByRole("button", {name: "重试当前回放"}));
+  owner.abort();
+  await act(async()=>{finish({ok:true,json:async()=>replay});});
+  expect(play).not.toHaveBeenCalled();
+  expect(fetcher.mock.calls.some(([url])=>url.endsWith("/close"))).toBe(true);
 });
 
 it("rejects server capabilities outside the configured relay path", async () => {

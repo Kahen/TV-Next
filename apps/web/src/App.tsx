@@ -683,7 +683,9 @@ export default function App() {
               setDanmaku([]);
             }}>清空弹幕</button>
           </details>}
-          {selected && <LiveReplayControls channel={selected} session={homeSession} onPlay={playChannel} cancellationKey={playbackGeneration} />}
+          {selected && <LiveReplayControls channel={selected} session={homeSession} onPlay={playChannel}
+            cancellationKey={playbackGeneration} playbackSignal={playbackSelection.current.signal}
+            offerRetry={Boolean(playerError) && !relay.pending} />}
           {selected && !localVideo && !selected.replay && !selected.timeshift && <ProviderSkipControls
             key={`${playbackGeneration}:${relay.url ?? ""}`} video={videoRef} segments={selected.skipSegments} hlsSource={hlsSkipSource}
             mediaURL={relay.required ? relay.url ?? null : selected.url} />}

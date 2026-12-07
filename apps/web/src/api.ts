@@ -1,6 +1,7 @@
 export interface LiveTimeshift { url: string; start: number; window: number }
 export interface LiveCatchup { type: string; days: string; source: string; regex?: string; replace?: string }
 export interface LiveReplaySession { path: string; expiresAt: number; hls: boolean; time: number }
+export interface LiveReplaySelection { time: number; stop?: number; timezone: string; deviceId: string }
 export interface Channel {
   name: string;
   url: string;
@@ -12,6 +13,7 @@ export interface Channel {
   timeshift?: LiveTimeshift | null;
   catchup?: LiveCatchup | null;
   replay?: LiveReplaySession;
+  replaySelection?: LiveReplaySelection;
   subtitles?: PlaybackResource[];
   danmaku?: PlaybackResource[];
   skipSegments?: import("./providerSkips").ProviderSkipSegment[];
