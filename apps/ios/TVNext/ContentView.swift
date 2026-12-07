@@ -363,6 +363,9 @@ struct ContentView: View {
                     .accessibilityIdentifier("provider-danmaku-auto-toggle")
                 Text("下次选集时，通过服务器加载该集附带的第一个弹幕源。")
                     .font(.caption2).foregroundStyle(.secondary)
+                if library.current != nil || library.localFileName != nil {
+                    danmakuSearchPanel
+                }
                 if let message = remoteDanmakuLoader.automaticError {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }
@@ -401,12 +404,29 @@ struct ContentView: View {
     }
 
     @MainActor
+    private var danmakuSearchPanel: some View {
+        let context = NativeDanmakuSearchContext(generation: library.playbackGeneration, server: serverURL)
+        return NativeDanmakuSearchPanel(context: context, isCurrent: {
+            library.playbackGeneration == context.generation && serverURL == context.server
+                && library.player.currentItem != nil
+        }, onSelect: { resource in
+            loadRemoteDanmaku(resource, generation: context.generation, address: context.server)
+        }).id(context)
+    }
+
+    @MainActor
     private func loadProviderDanmaku(_ source: NativePlaybackResource) {
-        let address = serverURL
         let generation = library.playbackGeneration
-        guard generation == remoteResourceGeneration, let server = URL(string: address) else { return }
+        guard generation == remoteResourceGeneration else { return }
+        loadRemoteDanmaku(source, generation: generation, address: serverURL)
+    }
+
+    @MainActor
+    private func loadRemoteDanmaku(_ source: NativePlaybackResource, generation: Int, address: String) {
+        guard library.playbackGeneration == generation, serverURL == address,
+              let server = URL(string: address) else { return }
         remoteDanmakuLoader.load(source, api: TVNextAPI(server: server), isCurrent: {
-            library.playbackGeneration == generation && remoteResourceGeneration == generation && serverURL == address
+            library.playbackGeneration == generation && serverURL == address
         }, onFailure: {
             errorMessage = "弹幕加载失败，请重试或选择其他来源。"
         }) { danmaku = $0 }
