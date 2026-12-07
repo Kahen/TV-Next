@@ -72,6 +72,52 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         XCTAssertEqual(DanmakuOptionsStore.load(from: defaults).blocked, bounded)
     }
 
+    func testFourIndependentTypesFilterLoadedCommentsBeforeLayout() throws {
+        let comments = try DanmakuParser.parse("""
+        <i><d p="0,1,25,0">scroll</d><d p="1,5,25,0">top</d>
+        <d p="2,4,25,0">bottom</d><d p="3,6,25,0">reverse</d></i>
+        """)
+        var options = DanmakuOptions()
+        XCTAssertEqual(options.renderableComments(comments), comments)
+        for mode in NativeDanmakuMode.allCases {
+            var oneMode = options
+            for candidate in NativeDanmakuMode.allCases {
+                oneMode.setVisible(candidate == mode, for: candidate)
+            }
+            XCTAssertEqual(oneMode.renderableComments(comments).map(\.mode), [mode.rawValue])
+        }
+        options.blocked = " top，bottom "
+        options.setVisible(false, for: .scrolling)
+        XCTAssertEqual(options.renderableComments(comments).map(\.text), ["reverse"])
+        options.enabled = false
+        XCTAssertTrue(options.renderableComments(comments).isEmpty)
+        XCTAssertTrue(options.shows(.reverse), "The global toggle must not clear type choices")
+    }
+
+    func testLegacySnapshotAndAllHiddenModeMaskArePreserved() throws {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let legacy = Data(#"{"enabled":true,"opacity":0.4,"fontSize":18,"area":0.25,"duration":6,"offset":10,"blocked":"fixture"}"#.utf8)
+        defaults.set(legacy, forKey: DanmakuOptionsStore.key)
+        var options = DanmakuOptionsStore.load(from: defaults)
+        XCTAssertEqual(options.opacity, 0.4)
+        XCTAssertEqual(options.offset, 10)
+        XCTAssertNil(options.modeMask)
+        XCTAssertTrue(NativeDanmakuMode.allCases.allSatisfy { options.shows($0) })
+
+        for mode in NativeDanmakuMode.allCases { options.setVisible(false, for: mode) }
+        XCTAssertEqual(options.visibleModeMask, 0)
+        XCTAssertTrue(DanmakuOptionsStore.save(options, to: defaults))
+        XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), options)
+
+        var invalid = options
+        invalid.modeMask = 16
+        XCTAssertFalse(DanmakuOptionsStore.save(invalid, to: defaults))
+        XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), options)
+        defaults.set(try JSONEncoder().encode(invalid), forKey: DanmakuOptionsStore.key)
+        XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), DanmakuOptions())
+    }
+
     func testClearAndSuiteIsolation() {
         let (first, firstName) = isolatedDefaults()
         let (second, secondName) = isolatedDefaults()

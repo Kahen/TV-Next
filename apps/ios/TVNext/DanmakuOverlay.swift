@@ -15,10 +15,10 @@ struct DanmakuOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !options.enabled || comments.isEmpty)) { _ in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !options.enabled || positioned.isEmpty)) { _ in
                 Canvas { context, size in
                     let now = player.currentTime().seconds - options.offset
-                    if options.enabled && now.isFinite {
+                    if options.enabled && options.visibleModeMask != 0 && now.isFinite {
                         context.opacity = options.opacity
                         var low = 0, high = positioned.count
                         while low < high {
@@ -51,12 +51,13 @@ struct DanmakuOverlay: View {
         .accessibilityHidden(true)
     }
     private func layout(_ size: CGSize) {
+        let visible = options.renderableComments(comments)
+        guard !visible.isEmpty else { positioned = []; return }
         let count = max(1, Int(size.height * options.area / (options.fontSize + 8)))
         var scrolling: [PositionedDanmaku?] = Array(repeating: nil, count: count)
         var top = Array(repeating: -Double.infinity, count: count), bottom = top
-        let words = options.blocked.components(separatedBy: CharacterSet(charactersIn: ",，\n")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         var result: [PositionedDanmaku] = []
-        for c in comments where !words.contains(where: { c.text.contains($0) }) {
+        for c in visible {
             let width = (c.text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: options.fontSize)]).width
             var lane: Int?
             if c.mode == 4 { lane = bottom.firstIndex { $0 <= c.time }; if let lane { bottom[lane] = c.time + options.duration } }
