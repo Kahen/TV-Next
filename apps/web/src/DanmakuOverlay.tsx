@@ -1,27 +1,27 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
-import { scheduleDanmaku } from "./danmaku";
+import { filterDanmaku, scheduleDanmaku } from "./danmaku";
 import type { DanmakuComment } from "./danmaku";
 export interface DanmakuSettings { enabled: boolean; opacity: number; fontSize: number; area: number; duration: number; offset: number; blocked: string }
 export const defaultDanmakuSettings: DanmakuSettings = { enabled: true, opacity: 0.8, fontSize: 24, area: 0.5, duration: 8, offset: 0, blocked: "" };
-export default function DanmakuOverlay({ video, comments, settings }: { video: RefObject<HTMLVideoElement | null>; comments: DanmakuComment[]; settings: DanmakuSettings }) {
+export default function DanmakuOverlay({ video, comments, settings, modeMask }: { video: RefObject<HTMLVideoElement | null>; comments: DanmakuComment[]; settings: DanmakuSettings; modeMask: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const surface = canvas.current, media = video.current;
     if (!surface || !media) return;
     const ctx = surface.getContext("2d");
     if (!ctx) return;
-    if (!settings.enabled || !comments.length) { ctx.clearRect(0,0,surface.width,surface.height); return; }
+    if (!settings.enabled || !comments.length || modeMask === 0) { ctx.clearRect(0,0,surface.width,surface.height); return; }
     let frame = 0, width = 0, height = 0;
     let schedule: ReturnType<typeof scheduleDanmaku> = [];
+    const visible = filterDanmaku(comments, modeMask, settings.blocked);
     const observer = new ResizeObserver(() => {
       width = surface.clientWidth; height = surface.clientHeight;
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       surface.width = width * ratio; surface.height = height * ratio;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.font = `${settings.fontSize}px sans-serif`;
-      const blocked = settings.blocked.split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
-      schedule = scheduleDanmaku(comments.filter(c => !blocked.some(word => c.text.includes(word))), width,
+      schedule = scheduleDanmaku(visible, width,
         Math.max(1, Math.floor(height * settings.area / (settings.fontSize + 8))), settings.duration, text => ctx.measureText(text).width);
       draw();
     });
@@ -49,6 +49,6 @@ export default function DanmakuOverlay({ video, comments, settings }: { video: R
     for (const event of ["play","pause","seeked","timeupdate"]) media.addEventListener(event,draw);
     frame = requestAnimationFrame(draw);
     return () => { for (const event of ["play","pause","seeked","timeupdate"]) media.removeEventListener(event,draw); cancelAnimationFrame(frame); observer.disconnect(); ctx.clearRect(0, 0, width, height); };
-  }, [video, comments, settings]);
+  }, [video, comments, settings, modeMask]);
   return <canvas ref={canvas} className="danmaku-overlay" aria-hidden="true"/>;
 }

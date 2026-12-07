@@ -32,6 +32,35 @@ export function parseDanmaku(text: string): DanmakuComment[] {
   }
   return output.sort((a, b) => a.time - b.time);
 }
+export const danmakuModeChoices = [
+  {mode: 1, bit: 1, label: "普通滚动弹幕"},
+  {mode: 5, bit: 2, label: "顶部固定弹幕"},
+  {mode: 4, bit: 4, label: "底部固定弹幕"},
+  {mode: 6, bit: 8, label: "反向滚动弹幕"},
+] as const;
+const danmakuModesKey = "tv-next-danmaku-mode-mask-v1";
+const allDanmakuModes = 15;
+const modeBits = Object.fromEntries(danmakuModeChoices.map(({mode, bit}) => [mode, bit])) as Record<DanmakuComment["mode"], number>;
+
+export function loadDanmakuModes(): number {
+  try {
+    const stored = localStorage.getItem(danmakuModesKey);
+    const mask = Number(stored);
+    if (String(mask) === stored && Number.isInteger(mask) && mask >= 0 && mask <= allDanmakuModes) return mask;
+  } catch { /* session only */ }
+  return allDanmakuModes;
+}
+
+export function saveDanmakuModes(mask: number) {
+  try { localStorage.setItem(danmakuModesKey, String(mask)); } catch { /* session only */ }
+}
+
+/** Filter before lane allocation so hidden comments never displace visible ones. */
+export function filterDanmaku(comments: DanmakuComment[], mask: number, blocked: string): DanmakuComment[] {
+  const words = blocked.split(/[,，\n]/).map(s => s.trim()).filter(Boolean);
+  return comments.filter(c => (mask & modeBits[c.mode]) !== 0 && !words.some(word => c.text.includes(word)));
+}
+
 export interface ScheduledComment extends DanmakuComment { lane: number; width: number; end: number }
 /** Lane placement is computed from media timestamps, so pause, seek and speed changes stay synchronized. */
 export function scheduleDanmaku(comments: DanmakuComment[], width: number, lanes: number, duration: number,
