@@ -32,11 +32,13 @@ export function createReplayRequestCoordinator(): ReplayRequestCoordinator {
   };
 }
 
-export default function LiveReplayControls({ channel, session, onPlay, programme, cancellationKey = 0, coordinator }: {
+export default function LiveReplayControls({ channel, session, onPlay, programme, cancellationKey = 0, coordinator, offerRetry = false, playbackSignal }: {
   channel: Channel; session: HomeSession | null; onPlay: (channel: Channel) => void;
   cancellationKey?: number;
   coordinator?: ReplayRequestCoordinator;
   programme?: { start: string; stop: string; title: string };
+  offerRetry?: boolean;
+  playbackSignal?: AbortSignal;
 }) {
   const [now, setNow] = useState(Date.now);
   const [time, setTime] = useState("");
@@ -57,30 +59,37 @@ export default function LiveReplayControls({ channel, session, onPlay, programme
   const catchup = !!programme && !!channel.catchup;
   if (!range && !catchup && !channel.replay) return null;
 
-  async function replay(timestamp: number, stop?: number) {
+  async function replay(timestamp: number, stop?: number, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
     if (!session) { setError("请先登录家庭服务器以使用直播回放。"); return; }
+    if (playbackSignal?.aborted) return;
     if (!Number.isSafeInteger(timestamp) || timestamp < 0 ||
         (timestamp !== 0 && stop === undefined && (!range || timestamp < range[0] || timestamp > Date.now()))) {
       setError("请选择提供方允许的回放时间。"); return;
     }
     pending.current?.abort(); const controller = new AbortController(); pending.current = controller;
+    const cancelForPlayback = () => controller.abort();
+    playbackSignal?.addEventListener("abort", cancelForPlayback, {once: true});
     const id = ++generation.current; const owner = coordinator?.begin(); setBusy(true); setError("");
     try {
       const result = await requestJson<LiveReplaySession>("/api/v1/subscriptions/replay", {
         channel: { name: channel.name, url: channel.url, group: channel.group, headers: channel.headers || {}, timeshift: channel.timeshift, catchup: channel.catchup },
-        time: timestamp, stop, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+        time: timestamp, stop, timezone
       }, controller.signal, session.token);
       const address = mediaRelayAddress(result.path);
       if (!Number.isSafeInteger(result.expiresAt) || result.expiresAt <= Date.now()) throw new Error("回放会话已过期，请重新选择时间。");
       if (id !== generation.current || controller.signal.aborted || (owner !== undefined && !coordinator?.isCurrent(owner))) {
         void homeRequest("media/" + address.ticket + "/close", {}, session.token).catch(() => {}); return;
       }
-      onPlay({ ...channel, replay: result });
+      onPlay({ ...channel, replay: result, replaySelection: {time: timestamp, stop, timezone, deviceId: session.device.id} });
     } catch (e) {
       if (id === generation.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "回放解析失败");
-    } finally { if (id === generation.current) setBusy(false); }
+    } finally {
+      playbackSignal?.removeEventListener("abort", cancelForPlayback);
+      if (id === generation.current) setBusy(false);
+    }
   }
 
+  const last = !programme && offerRetry && channel.replay && channel.replaySelection;
   return <div className="replay-controls" aria-label={programme ? "节目回看" : "直播时移"}>
     {!session && <p className="hint">登录家庭服务器后可使用直播回放。</p>}
     {range && !programme && <>
@@ -93,6 +102,8 @@ export default function LiveReplayControls({ channel, session, onPlay, programme
       回看 · {programme!.title}
     </button>}
     {!programme && <button disabled={!session} onClick={() => void replay(0)}>回到直播</button>}
+    {last && session?.device.id === last.deviceId && <button disabled={busy}
+      onClick={() => void replay(last.time, last.stop, last.timezone)}>重试当前回放</button>}
     {busy && <><span role="status">正在解析回放…</span><button onClick={() => { generation.current++; pending.current?.abort(); setBusy(false); }}>取消回放请求</button></>}
     {error && <p role="alert">{error}</p>}
   </div>;

@@ -3,6 +3,10 @@ import { homeRequest } from "./homeApi";
 import type { HomeSession } from "./homeApi";
 import type { Channel } from "./api";
 
+export function mediaUsesHls(url: string, resolvedHls?: boolean): boolean {
+  return resolvedHls ?? new URL(url).pathname.toLowerCase().endsWith(".m3u8");
+}
+
 export function mediaRelayAddress(path:string):{url:string;ticket:string} {
   if(!/^\/api\/v1\/home\/media\/[A-Za-z0-9_-]{43}\/0$/.test(path))throw Error("服务器返回的媒体会话地址无效");
   const base=new URL(import.meta.env.VITE_API_BASE_URL||window.location.origin,window.location.origin);

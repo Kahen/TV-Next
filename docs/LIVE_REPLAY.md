@@ -56,6 +56,7 @@ Only synthetic fixtures are used. This increment does not establish real-provide
 ## Replay retry and concurrent selections
 
 - Native iOS replay retry requests a **new** server capability for the same ephemeral selected time, stop and timezone. The previous capability is closed; a replay without original selection metadata requires the user to choose a time again. The selection and capability are excluded from local snapshots.
+- Web also offers **重试当前回放** when the selected replay reports a playback error. Under the same server device authentication, it requests a new capability with the original time, programme stop and timezone. The previous relay is retired by the player when switched; newer playback discards a late retry. Neither retry selection nor relay ticket is saved or synced. Web uses the resolved replay media type, so an MP4 archive can play even if its live channel URL is HLS.
 - Web XMLTV programme buttons share a guide-scoped request owner. When a newer programme is selected, a slower previous response is discarded and its returned relay ticket is closed. Switching guides/channels or leaving the view invalidates pending selections. This does not assert real-provider or physical-device playback.
 
 - Native iOS XMLTV programme buttons also share a guide-scoped selection owner; a later programme selection or guide change invalidates older in-flight responses, which close any returned capability instead of replacing playback.

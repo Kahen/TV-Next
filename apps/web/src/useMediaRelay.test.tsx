@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach,expect,it,vi } from "vitest";
 import { act,cleanup,renderHook,waitFor } from "@testing-library/react";
-import { mediaRelayAddress,useMediaRelay } from "./useMediaRelay";
+import { mediaRelayAddress,mediaUsesHls,useMediaRelay } from "./useMediaRelay";
 import { homeRequest } from "./homeApi";
 import type { HomeSession } from "./homeApi";
 vi.mock("./homeApi",()=>({homeRequest:vi.fn()}));
@@ -21,6 +21,17 @@ it("prepares a ticket, detects HLS by MIME and closes the exact session on logou
   expect(hook.result.current.url).not.toContain(session.token);expect(hook.result.current.url).not.toContain("source-private");
   hook.rerender({s:null});expect(hook.result.current.url).toBeUndefined();
   expect(vi.mocked(homeRequest).mock.calls.at(-1)).toEqual(["media/"+"t".repeat(43)+"/close",{},session.token]);
+});
+it("uses the resolved replay format instead of the original live URL", async () => {
+  const live = {...channel, url: "https://example.org/live.m3u8"};
+  const replay = {...live, replay: {path, expiresAt: Date.now() + 600_000, hls: false, time: 1}};
+  vi.mocked(homeRequest).mockResolvedValue({closed:true});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok:true,headers:new Headers({"Content-Type":"video/mp4"})}));
+  const hook = renderHook(() => useMediaRelay(replay, session));
+  await waitFor(() => expect(hook.result.current.url).toContain(path));
+  expect(mediaUsesHls(live.url)).toBe(true);
+  expect(mediaUsesHls(live.url, hook.result.current.hls)).toBe(false);
+  expect(mediaUsesHls("https://example.org/live.mp4", true)).toBe(true);
 });
 it("closes a late session response after switching media without replacing the new selection",async()=>{
   let finish:(v:{path:string})=>void=()=>{};

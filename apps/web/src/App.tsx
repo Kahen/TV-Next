@@ -14,7 +14,7 @@ import { exportM3u } from "./playlistExport";
 import MediaBrowser from "./MediaBrowser";
 import HomeServerPanel from "./HomeServerPanel";
 import { useRemoteControl } from "./useRemoteControl";
-import { useMediaRelay } from "./useMediaRelay";
+import { mediaUsesHls, useMediaRelay } from "./useMediaRelay";
 import { loadHomeSession, saveHomeSession } from "./homeApi";
 import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
@@ -208,7 +208,8 @@ export default function App() {
     const url = localVideo?.url ?? relay.url ?? selected!.url;
     const positionKey=selected?.url ?? url;
     if (!isLocal && !validMediaUrl(url)) return;
-    const isHls = !isLocal && (relay.hls || new URL(selected!.url).pathname.toLowerCase().endsWith(".m3u8"));
+    // A replay can use MP4 even when the live source was HLS.
+    const isHls = !isLocal && mediaUsesHls(selected!.url, relay.hls);
     let hls: Hls | null = null;
     let lastSavedAt = 0;
     const ownerAtLoad = episodeOwner.current;
@@ -683,7 +684,9 @@ export default function App() {
               setDanmaku([]);
             }}>清空弹幕</button>
           </details>}
-          {selected && <LiveReplayControls channel={selected} session={homeSession} onPlay={playChannel} cancellationKey={playbackGeneration} />}
+          {selected && <LiveReplayControls channel={selected} session={homeSession} onPlay={playChannel}
+            cancellationKey={playbackGeneration} playbackSignal={playbackSelection.current.signal}
+            offerRetry={Boolean(playerError) && !relay.pending} />}
           {selected && !localVideo && !selected.replay && !selected.timeshift && <ProviderSkipControls
             key={`${playbackGeneration}:${relay.url ?? ""}`} video={videoRef} segments={selected.skipSegments} hlsSource={hlsSkipSource}
             mediaURL={relay.required ? relay.url ?? null : selected.url} />}
