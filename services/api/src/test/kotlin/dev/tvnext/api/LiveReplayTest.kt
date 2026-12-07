@@ -104,6 +104,22 @@ class LiveReplayTest {
         assertEquals("https://example.org/live?from=20261101013000&to=20261101013000",LiveReplay.catchupUrl("https://example.org/live",c,begin,end,"America/New_York",end))
         assertEquals("https://example.org/live?from=20261101053000&to=20261101063000",LiveReplay.catchupUrl("https://example.org/live",c.copy(source=c.source.replace("yyyyMMddHHmmss}","yyyyMMddHHmmss|UTC}")),begin,end,"America/New_York",end))
     }
+    @Test fun catchupFormatsIsoDatesForPathsAndExistingQueries() {
+        val begin = java.time.Instant.parse("2026-10-25T15:00:01.125Z").toEpochMilli()
+        val end = java.time.Instant.parse("2026-10-25T15:30:02.750Z").toEpochMilli()
+        val local = LiveCatchup(type = "default", source = "https://example.org/archive/{(b)yyyy-MM-dd'T'HH:mm:ss}/{(e)yyyy-MM-dd'T'HH:mm:ss.SSS}.m3u8")
+        assertEquals("https://example.org/archive/2026-10-25T23:00:01/2026-10-25T23:30:02.750.m3u8",
+            LiveReplay.catchupUrl(live, local, begin, end, "Asia/Hong_Kong", end))
+
+        val utc = LiveCatchup(source = "?from=${'$'}{(b)yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|UTC}&to={(e)yyyy-MM-dd'T'HH:mm:ss'Z'|UTC}")
+        val expected = "https://example.org/live?channel=news&from=2026-10-25T15:00:01.125Z&to=2026-10-25T15:30:02Z"
+        assertEquals(expected, LiveReplay.catchupUrl("https://example.org/live?channel=news", utc, begin, end, "Asia/Hong_Kong", end))
+        val withoutOverride = utc.copy(source = utc.source.replace("|UTC", ""))
+        assertEquals(expected, LiveReplay.catchupUrl("https://example.org/live?channel=news", withoutOverride, begin, end, "UTC", end))
+        assertFailsWith<ResponseStatusException> {
+            LiveReplay.catchupUrl(live, withoutOverride, begin, end, "Asia/Hong_Kong", end)
+        }
+    }
     @Test fun rejectsUnsupportedTemplatesCrossOriginAndUnboundedPrograms() {
         listOf(catchup.copy(type="shift"),catchup.copy(days="0"),catchup.copy(days="999999999999"),catchup.copy(regex="(a+)+"),
             catchup.copy(source="?begin={unknown}"),catchup.copy(source="?begin=%7Btime%7D"),catchup.copy(source="?begin=${'$'}{(b)invalid}"),

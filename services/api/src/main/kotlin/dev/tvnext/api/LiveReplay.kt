@@ -86,6 +86,13 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
         private val timeToken = Regex("\\{time\\}|%7Btime%7D", RegexOption.IGNORE_CASE)
         private val catchupToken = Regex("\\$?\\{([^{}]+)}")
         private const val DAY = 86_400_000L
+        // Catchup.java uses Java time patterns. Compile only our bounded, URL-safe
+        // subset rather than passing provider-supplied format strings to the formatter.
+        private val catchupDateFormats = setOf(
+            "yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmmss", "HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+        ).associateWith { DateTimeFormatter.ofPattern(it, Locale.ROOT) }
         private val pltv = LiveCatchup(
             source = "?playseek=${'$'}{(b)yyyyMMddHHmmss}-${'$'}{(e)yyyyMMddHHmmss}",
             regex = "/PLTV/",
@@ -143,10 +150,13 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
                         val millis = if (tag.startsWith("(b)")) start else stop
                         if (pattern == "timestamp") (millis / 1000).toString()
                         else {
-                            if (pattern !in setOf("yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmmss", "HH:mm:ss"))
-                                fail("Unsupported catchup time format", HttpStatus.UNPROCESSABLE_ENTITY)
-                            DateTimeFormatter.ofPattern(pattern, Locale.ROOT).withZone(if (utc) ZoneId.of("UTC") else zone)
-                                .format(Instant.ofEpochMilli(millis))
+                            val formatter = catchupDateFormats[pattern]
+                                ?: fail("Unsupported catchup time format", HttpStatus.UNPROCESSABLE_ENTITY)
+                            val instant = Instant.ofEpochMilli(millis)
+                            val formatZone = if (utc) ZoneId.of("UTC") else zone
+                            if (pattern.endsWith("'Z'") && formatZone.rules.getOffset(instant).totalSeconds != 0)
+                                fail("Catchup time marked Z must use UTC", HttpStatus.UNPROCESSABLE_ENTITY)
+                            formatter.withZone(formatZone).format(instant)
                         }
                     }
                     else -> fail("Unsupported catchup token", HttpStatus.UNPROCESSABLE_ENTITY)
