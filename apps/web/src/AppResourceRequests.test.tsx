@@ -164,6 +164,29 @@ it("loads only the first provider danmaku after opting in, and lets manual selec
   expect(Object.values(window.localStorage).join(" ")).not.toContain(first);
 });
 
+it("remembers independent danmaku type toggles without changing the display switch", () => {
+  const player = render(<App />);
+  const openLocalMedia = () => {
+    fireEvent.change(screen.getByLabelText("从本机播放视频 / 音频"), {
+      target: {files: [new File(["fixture"], "owned.mp4", {type: "video/mp4"})]}
+    });
+  };
+  const check = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).checked;
+  openLocalMedia();
+  for (const label of ["普通滚动弹幕", "反向滚动弹幕", "顶部固定弹幕", "底部固定弹幕"])
+    expect(check(label)).toBe(true);
+  fireEvent.click(screen.getByLabelText("普通滚动弹幕"));
+  fireEvent.click(screen.getByLabelText("底部固定弹幕"));
+  player.unmount();
+  render(<App />);
+  openLocalMedia();
+  expect(check("普通滚动弹幕")).toBe(false);
+  expect(check("底部固定弹幕")).toBe(false);
+  expect(check("顶部固定弹幕")).toBe(true);
+  expect(check("反向滚动弹幕")).toBe(true);
+  expect(check("显示弹幕")).toBe(true);
+});
+
 it("loads a picked sidecar on demand and discards it when local playback changes", async () => {
   render(<App />);
   const picker = screen.getByLabelText("从本机播放视频 / 音频");

@@ -19,7 +19,7 @@ import { loadHomeSession, saveHomeSession } from "./homeApi";
 import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import DanmakuOverlay, { defaultDanmakuSettings } from "./DanmakuOverlay";
-import { parseDanmaku } from "./danmaku";
+import { danmakuModeChoices, loadDanmakuModes, parseDanmaku, saveDanmakuModes } from "./danmaku";
 import type { DanmakuComment } from "./danmaku";
 import "./media-style.css";
 import EpgGuide from "./EpgGuide";
@@ -56,6 +56,8 @@ function cancelResourceRequests(requests: ResourceRequests) {
 export default function App() {
   const [danmaku, setDanmaku] = useState<DanmakuComment[]>([]);
   const [danmakuSettings, setDanmakuSettings] = useState(defaultDanmakuSettings);
+  const [danmakuModes, setDanmakuModes] = useState(loadDanmakuModes);
+  useEffect(() => saveDanmakuModes(danmakuModes), [danmakuModes]);
   const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(loadProviderDanmakuAuto);
   // An auto-next callback can outlive the render that started playback.
   const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, display: danmakuSettings.enabled});
@@ -649,7 +651,7 @@ export default function App() {
           <video ref={videoRef} controls playsInline preload="metadata" aria-label="视频播放器" style={{objectFit: videoFit}}>
             {subtitleUrl && <track key={subtitleUrl} ref={externalSubtitleRef} kind="subtitles" label="外置字幕" srcLang="zh" src={subtitleUrl} default />}
           </video>
-          <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings}/>
+          <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings} modeMask={danmakuModes}/>
           </div>
           {playerError && <p className="player-error" role="alert">{playerError}</p>}
           {(selected || localVideo) && <div className="player-actions">
@@ -715,6 +717,15 @@ export default function App() {
               setDanmakuSettings(s=>({...s,enabled}));
               if (!enabled) stopAutomaticDanmaku();
             }}/>显示弹幕</label>
+            <fieldset>
+              <legend>弹幕类型</legend>
+              {danmakuModeChoices.map(({mode, bit, label}) => <label key={mode}>
+                <input type="checkbox" checked={(danmakuModes & bit) !== 0} onChange={e => {
+                  const checked = e.target.checked;
+                  setDanmakuModes(current => checked ? current | bit : current & ~bit);
+                }}/>{label}
+              </label>)}
+            </fieldset>
             <label><input type="checkbox" checked={providerDanmakuAuto} onChange={e=>changeProviderDanmakuAuto(e.target.checked)}/>自动加载站点附带弹幕</label>
             <p className="hint">下次选集时，通过服务器加载该集附带的第一个弹幕源。</p>
             {providerDanmakuNotice && <p className="hint" role="status">{providerDanmakuNotice}</p>}
