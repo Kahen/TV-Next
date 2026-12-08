@@ -11,10 +11,10 @@ final class NativeRemoteDanmakuTests: XCTestCase {
 
     func testOptInShowsOnlyFirstHTTPSourceForFreshPlayback() async {
         var fetched: [String] = []
-        let loader = NativeRemoteDanmakuLoader { [xml] _, url in
+        let loader = NativeRemoteDanmakuLoader(fetch: { [xml] _, url in
             fetched.append(url)
             return xml
-        }
+        })
         var current = 1
         var comments: [DanmakuComment] = []
         let notHTTP = NativePlaybackResource(name: "Callback", url: "spider://owned/episode")
@@ -45,13 +45,13 @@ final class NativeRemoteDanmakuTests: XCTestCase {
         let automaticStarted = expectation(description: "Automatic request started")
         let manualStarted = expectation(description: "Manual request started")
         let firstURL = first.url
-        let loader = NativeRemoteDanmakuLoader { _, url in
+        let loader = NativeRemoteDanmakuLoader(fetch: { _, url in
             try await withCheckedThrowingContinuation { continuation in
                 pending[url] = continuation
                 if url == firstURL { automaticStarted.fulfill() }
                 else { manualStarted.fulfill() }
             }
-        }
+        })
         let auto = loader.loadFirst([first, second], enabled: true, visible: true, api: api, isCurrent: { true }) { _ in XCTFail() }
         await fulfillment(of: [automaticStarted], timeout: 3)
         var applied: [String] = []
@@ -70,12 +70,12 @@ final class NativeRemoteDanmakuTests: XCTestCase {
         for explicitStop in [true, false] {
             var pending: CheckedContinuation<String, Error>?
             let started = expectation(description: "Resource request started")
-            let loader = NativeRemoteDanmakuLoader { _, _ in
+            let loader = NativeRemoteDanmakuLoader(fetch: { _, _ in
                 try await withCheckedThrowingContinuation { continuation in
                     pending = continuation
                     started.fulfill()
                 }
-            }
+            })
             var current = true
             let request = loader.loadFirst([first], enabled: true, visible: true, api: api, isCurrent: { current }) { _ in
                 XCTFail("Late comments must not appear")
@@ -89,8 +89,105 @@ final class NativeRemoteDanmakuTests: XCTestCase {
         }
     }
 
+    func testSearchRequiresConfirmedSiteOptInVisibilityAndNoAttachedSource() async throws {
+        let siteJSON = """
+        {"key":"demo","name":"Demo","type":1,"searchable":true,"hidden":false,"support":"http"}
+        """
+        let decoder = JSONDecoder()
+        let old = try decoder.decode(NativeSubscription.Site.self, from: Data(siteJSON.utf8))
+        let enabled = try decoder.decode(NativeSubscription.Site.self, from:
+            Data(siteJSON.replacingOccurrences(of: "}", with: ",\"danmakuSearch\":true}").utf8))
+        let disabled = try decoder.decode(NativeSubscription.Site.self, from:
+            Data(siteJSON.replacingOccurrences(of: "}", with: ",\"danmakuSearch\":false}").utf8))
+        XCTAssertNil(NativeDanmakuSearchRequest.forEpisode(siteAllowsSearch: old.danmakuSearch, name: "Series", episode: "02"))
+        XCTAssertNil(NativeDanmakuSearchRequest.forEpisode(siteAllowsSearch: disabled.danmakuSearch, name: "Series", episode: "02"))
+        XCTAssertNil(NativeDanmakuSearchRequest.forEpisode(siteAllowsSearch: enabled.danmakuSearch, name: " ", episode: "02"))
+        let body = try XCTUnwrap(NativeDanmakuSearchRequest.forEpisode(
+            siteAllowsSearch: enabled.danmakuSearch, name: " Series ", episode: " 02 "))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: String])
+        XCTAssertEqual(payload, ["name": "Series", "episode": "02"])
+
+        var queries: [NativeDanmakuSearchRequest] = []
+        var urls: [String] = []
+        let loader = NativeRemoteDanmakuLoader(search: { [first, second] _, query in
+            queries.append(query)
+            return [NativePlaybackResource(name: "Invalid", url: "spider://fixture/comments"), first, second]
+        }, fetch: { [xml] _, url in urls.append(url); return xml })
+        XCTAssertNil(loader.searchIfMissing(nil, attached: [], enabled: true, visible: true, api: api, isCurrent: { true }) { _ in XCTFail() })
+        XCTAssertNil(loader.searchIfMissing(body, attached: [first], enabled: true, visible: true, api: api, isCurrent: { true }) { _ in XCTFail() })
+        XCTAssertNil(loader.searchIfMissing(body, attached: [], enabled: false, visible: true, api: api, isCurrent: { true }) { _ in XCTFail() })
+        XCTAssertNil(loader.searchIfMissing(body, attached: [], enabled: true, visible: false, api: api, isCurrent: { true }) { _ in XCTFail() })
+        XCTAssertTrue(queries.isEmpty)
+        var comments: [String] = []
+        let task = loader.searchIfMissing(body, attached: [], enabled: true, visible: true, api: api, isCurrent: { true }) {
+            comments = $0.map(\.text)
+        }
+        await task?.value
+        XCTAssertEqual(queries, [body])
+        XCTAssertEqual(urls, [first.url])
+        XCTAssertEqual(comments, ["Fixture"])
+    }
+
+    func testLateSearchCannotStartResourceFetchAfterChangingPlaybackOrManualChoice() async {
+        for manualWins in [true, false] {
+            var pending: CheckedContinuation<[NativePlaybackResource], Error>?
+            let started = expectation(description: "Search request started")
+            var urls: [String] = []
+            let loader = NativeRemoteDanmakuLoader(search: { _, _ in
+                try await withCheckedThrowingContinuation { continuation in
+                    pending = continuation
+                    started.fulfill()
+                }
+            }, fetch: { [xml] _, url in urls.append(url); return xml })
+            var current = true
+            let automatic = loader.searchIfMissing(.init(name: "Fixture", episode: "1"), attached: [], enabled: true,
+                visible: true, api: api, isCurrent: { current }) { _ in XCTFail("Stale search should not apply") }
+            await fulfillment(of: [started], timeout: 3)
+            var manualComments: [String] = []
+            if manualWins {
+                await loader.load(second, api: api, isCurrent: { true }) { manualComments = $0.map(\.text) }.value
+            } else { current = false }
+            pending?.resume(returning: [first])
+            await automatic?.value
+            XCTAssertEqual(urls, manualWins ? [second.url] : [])
+            XCTAssertEqual(manualComments, manualWins ? ["Fixture"] : [])
+        }
+    }
+
+    func testTurningOffSearchDuringResourceLoadDiscardsComments() async {
+        var pending: CheckedContinuation<String, Error>?
+        let started = expectation(description: "Search result download started")
+        let loader = NativeRemoteDanmakuLoader(search: { [first] _, _ in [first] }, fetch: { _, _ in
+            try await withCheckedThrowingContinuation { continuation in
+                pending = continuation
+                started.fulfill()
+            }
+        })
+        let task = loader.searchIfMissing(.init(name: "Fixture", episode: "1"), attached: [], enabled: true,
+            visible: true, api: api, isCurrent: { true }) { _ in XCTFail("Cancelled result must not apply") }
+        await fulfillment(of: [started], timeout: 3)
+        loader.stopAutomatic(.search)
+        pending?.resume(returning: xml)
+        await task?.value
+        XCTAssertNil(loader.automaticError)
+    }
+
+    func testSearchWithoutConfiguredEndpointDoesNotRequestAResource() async {
+        let loader = NativeRemoteDanmakuLoader(search: { _, _ in
+            throw NativeRequestError.message("no danmaku api configured")
+        }, fetch: { _, _ in XCTFail("Search failed"); return "" })
+        let task = loader.searchIfMissing(.init(name: "Fixture", episode: ""), attached: [], enabled: true,
+            visible: true, api: api, isCurrent: { true }) { _ in XCTFail("No result") }
+        await task?.value
+        XCTAssertEqual(loader.automaticError, "服务器尚未配置弹幕搜索接口。")
+        loader.stopAutomatic(.attached)
+        XCTAssertNotNil(loader.automaticError)
+        loader.stopAutomatic(.search)
+        XCTAssertNil(loader.automaticError)
+    }
+
     func testAutomaticFailureShowsNonblockingNoticeAndManualRetryRemainsAvailable() async {
-        let loader = NativeRemoteDanmakuLoader { _, _ in "Not comments" }
+        let loader = NativeRemoteDanmakuLoader(fetch: { _, _ in "Not comments" })
         var manualFailed = false
         await loader.loadFirst([first], enabled: true, visible: true, api: api, isCurrent: { true }) { _ in XCTFail() }?.value
         XCTAssertNotNil(loader.automaticError)
