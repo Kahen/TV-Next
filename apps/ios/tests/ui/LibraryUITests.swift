@@ -555,10 +555,13 @@ final class LibraryUITests: XCTestCase {
         jump("WebDAV 文件")
         reveal(subtitle)
         XCTAssertTrue(subtitle.isEnabled)
-        subtitle.tap()
+        // Use the trailing part of the row, not just the icon or filename.
+        subtitle.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.5)).tap()
         let current = app.staticTexts["webdav-caption-current"]
+        let captionError = app.staticTexts["webdav-caption-error"]
         let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "当前字幕：Owned.srt"), object: current)
-        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 15), .completed)
+        let selection = XCTWaiter.wait(for: [selected], timeout: 15)
+        XCTAssertEqual(selection, .completed, "Current subtitle: \(current.exists ? current.label : "none"); WebDAV error: \(captionError.exists ? captionError.label : "none")")
         let invalid = app.buttons["加载字幕：Invalid.srt"]
         reveal(invalid)
         invalid.tap()
