@@ -95,12 +95,41 @@ export function saveDanmakuTiming(timing: DanmakuTiming) {
   })); } catch { /* session only */ }
 }
 
+const lineLimitsKey = "tv-next-danmaku-line-limits-v1";
+export const danmakuLineChoices = [
+  {key: "scroll", max: 20, label: "滚动弹幕行数上限"},
+  {key: "top", max: 10, label: "顶部弹幕行数上限"},
+  {key: "bottom", max: 10, label: "底部弹幕行数上限"},
+] as const;
+export type DanmakuLineLimits = Record<(typeof danmakuLineChoices)[number]["key"], number>;
+
+function normalizeLineLimits(value: unknown): DanmakuLineLimits {
+  const input = value && typeof value === "object" ? value as Partial<DanmakuLineLimits> : {};
+  const limits: DanmakuLineLimits = {scroll: 0, top: 0, bottom: 0};
+  for (const {key, max} of danmakuLineChoices) {
+    const number = input[key];
+    if (typeof number === "number" && Number.isFinite(number)) limits[key] = Math.max(0, Math.min(max, Math.round(number)));
+  }
+  return limits;
+}
+
+export function loadDanmakuLineLimits(): DanmakuLineLimits {
+  try { return normalizeLineLimits(JSON.parse(localStorage.getItem(lineLimitsKey) ?? "null")); }
+  catch { return normalizeLineLimits(null); }
+}
+
+export function saveDanmakuLineLimits(limits: DanmakuLineLimits) {
+  try { localStorage.setItem(lineLimitsKey, JSON.stringify(normalizeLineLimits(limits))); } catch { /* session only */ }
+}
+
 export interface ScheduledComment extends DanmakuComment { lane: number; width: number; end: number }
 /** Lane placement is computed from media timestamps, so pause, seek and speed changes stay synchronized. */
 export function scheduleDanmaku(comments: DanmakuComment[], width: number, lanes: number, duration: number,
-  measure: (text: string) => number, timing?: DanmakuTiming): ScheduledComment[] {
-  const scrolling: (ScheduledComment | undefined)[] = Array(lanes);
-  const fixedTop: number[] = Array(lanes).fill(-Infinity), fixedBottom = [...fixedTop];
+  measure: (text: string) => number, timing?: DanmakuTiming, lineLimits?: DanmakuLineLimits): ScheduledComment[] {
+  const available = (limit?: number) => limit ? Math.min(lanes, limit) : lanes;
+  const scrolling: (ScheduledComment | undefined)[] = Array(available(lineLimits?.scroll));
+  const fixedTop: number[] = Array(available(lineLimits?.top)).fill(-Infinity);
+  const fixedBottom: number[] = Array(available(lineLimits?.bottom)).fill(-Infinity);
   const output: ScheduledComment[] = [];
   // Each duration class expires in start order; the combined active count is
   // independent of lane availability and can be advanced in amortized O(1).

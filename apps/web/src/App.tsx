@@ -20,7 +20,7 @@ import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import DanmakuOverlay, { defaultDanmakuSettings } from "./DanmakuOverlay";
 import DanmakuSearch from "./DanmakuSearch";
-import { boundedDanmakuTiming, combineDanmaku, danmakuModeChoices, danmakuTimingLimits, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuModes, saveDanmakuTiming } from "./danmaku";
+import { boundedDanmakuTiming, combineDanmaku, danmakuLineChoices, danmakuModeChoices, danmakuTimingLimits, loadDanmakuLineLimits, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuLineLimits, saveDanmakuModes, saveDanmakuTiming } from "./danmaku";
 import type { DanmakuComment, DanmakuSource } from "./danmaku";
 import "./media-style.css";
 import EpgGuide from "./EpgGuide";
@@ -67,6 +67,8 @@ function cancelResourceRequests(requests: ResourceRequests) {
 export default function App() {
   const [danmaku, setDanmaku] = useState<DanmakuComment[]>([]);
   const [danmakuSettings, setDanmakuSettings] = useState(defaultDanmakuSettings);
+  const [danmakuLines, setDanmakuLines] = useState(loadDanmakuLineLimits);
+  useEffect(() => saveDanmakuLineLimits(danmakuLines), [danmakuLines]);
   const [danmakuTiming, setDanmakuTiming] = useState(loadDanmakuTiming);
   useEffect(() => saveDanmakuTiming(danmakuTiming), [danmakuTiming]);
   const [danmakuModes, setDanmakuModes] = useState(loadDanmakuModes);
@@ -739,7 +741,7 @@ export default function App() {
           <video ref={videoRef} controls playsInline preload="metadata" aria-label="视频播放器" style={{objectFit: videoFit}}>
             {subtitleUrl && <track key={subtitleUrl} ref={externalSubtitleRef} kind="subtitles" label="外置字幕" srcLang="zh" src={subtitleUrl} default />}
           </video>
-          <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings} modeMask={danmakuModes} timing={danmakuTiming}/>
+          <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings} modeMask={danmakuModes} timing={danmakuTiming} lineLimits={danmakuLines}/>
           </div>
           {playerError && <p className="player-error" role="alert">{playerError}</p>}
           {(selected || localVideo) && <div className="player-actions">
@@ -837,6 +839,12 @@ export default function App() {
               min={danmakuTimingLimits.maxOnScreen.min} max={danmakuTimingLimits.maxOnScreen.max}
               value={danmakuTiming.maxOnScreen} onChange={e=>{const value = Number(e.target.value);
                 setDanmakuTiming(s=>({...s,maxOnScreen:boundedDanmakuTiming("maxOnScreen", value)}));}}/></label>
+            {danmakuLineChoices.map(({key, label, max}) => <label key={key}>{label}
+              <select value={danmakuLines[key]} onChange={e=>{const value = Number(e.target.value);
+                setDanmakuLines(current=>({...current, [key]:value}));}}>
+                <option value="0">自动</option>
+                {Array.from({length:max}, (_, index) => <option key={index+1} value={index+1}>{index+1}</option>)}
+              </select></label>)}
             <label>偏移（秒）<input type="number" min="-120" max="120" value={danmakuSettings.offset} onChange={e=>setDanmakuSettings(s=>({...s,offset:Math.max(-120,Math.min(120,Number(e.target.value)||0))}))}/></label>
             <label>屏蔽词（逗号分隔）<input maxLength={1000} value={danmakuSettings.blocked} onChange={e=>setDanmakuSettings(s=>({...s,blocked:e.target.value}))}/></label>
             <button onClick={() => {

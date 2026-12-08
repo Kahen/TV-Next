@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { combineDanmaku, danmakuModeChoices, filterDanmaku, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuModes, scheduleDanmaku } from "./danmaku";
+import { combineDanmaku, danmakuModeChoices, filterDanmaku, loadDanmakuLineLimits, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuModes, scheduleDanmaku } from "./danmaku";
 describe("upstream danmaku compatibility", () => {
   it("uses seconds, mode, size, integer RGB and XML entity decoding", () => {
     expect(parseDanmaku('<i><d p="1.5,1,25,16711680,0">A &amp; B</d><d p="2,5,25,16777215">顶部</d></i>'))
@@ -33,6 +33,27 @@ describe("upstream danmaku compatibility", () => {
     const scheduled = scheduleDanmaku(comments, 800, 20, 8, () => 120, {fixedDuration:2,maxOnScreen:10});
     expect(scheduled.map(c=>c.text)).not.toContain("Capped");
     expect(scheduled.slice(-3).map(c=>[c.text,c.end])).toEqual([["Scroll",8],["Freed",10],["Bottom",5]]);
+  });
+  it("limits scroll and reverse together and fixed top and bottom independently", () => {
+    const modes = [1,6,5,5,4,4,4];
+    const comments = parseDanmaku("<i>"+modes.map((mode,index)=>`<d p="0,${mode},25,0">${index}</d>`).join("")+"</i>");
+    const timing = {fixedDuration:5,maxOnScreen:150};
+    const normal = scheduleDanmaku(comments, 800, 3, 8, () => 120, timing, {scroll:1,top:1,bottom:2});
+    expect(normal.map(c=>c.text)).toEqual(["0","2","4","5"]);
+    expect(normal.map(c=>c.lane)).toEqual([0,0,0,1]);
+    const automatic = scheduleDanmaku(comments, 800, 3, 8, () => 120, timing, {scroll:0,top:0,bottom:0});
+    expect(automatic).toHaveLength(7);
+    const small = scheduleDanmaku(comments, 800, 1, 8, () => 120, timing, {scroll:20,top:10,bottom:10});
+    expect(small.map(c=>c.lane)).toEqual([0,0,0]);
+  });
+  it("sanitizes stored line limits and preserves zero as automatic", () => {
+    const key = "tv-next-danmaku-line-limits-v1";
+    try {
+      localStorage.setItem(key, '{"scroll":22,"top":"7","bottom":-2}');
+      expect(loadDanmakuLineLimits()).toEqual({scroll:20,top:0,bottom:0});
+      localStorage.setItem(key, '{');
+      expect(loadDanmakuLineLimits()).toEqual({scroll:0,top:0,bottom:0});
+    } finally { localStorage.removeItem(key); }
   });
   it("clamps only supported timing fields and ignores corrupt storage", () => {
     const key = "tv-next-danmaku-timing-v1";
