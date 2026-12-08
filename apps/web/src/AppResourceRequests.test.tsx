@@ -273,6 +273,63 @@ it("does not load a late automatic search match after the opt-in is switched off
   expect(vi.mocked(requestJson).mock.calls.filter(([path])=>path === "/api/v1/resources/text")).toEqual([]);
 });
 
+it.each(["merge", "replace", "cancel", "unavailable"] as const)(
+  "handles attached and searched comments in %s mode regardless of response order", async scenario => {
+    localStorage.setItem("tv-next-provider-danmaku-auto-v1", "on");
+    localStorage.setItem("tv-next-provider-danmaku-search-auto-v1", "on");
+    const pending = new Map<string, {signal?: AbortSignal; resolve: (data: {content: string}) => void}>();
+    const attached = "https://example.org/attached.xml", searched = "https://example.org/match.xml";
+    const title = {id: "owned", name: "Owned title"};
+    vi.mocked(requestJson).mockImplementation(async (path, body, signal) => {
+      switch (path) {
+        case "/api/v1/subscriptions/load":
+          return {content:'{"sites":[]}',sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider",danmakuSearch:true}],depots:[],warnings:[],liveCount:0};
+        case "/api/v1/subscriptions/home":
+          return {categories:[],items:[title],page:1};
+        case "/api/v1/subscriptions/detail":
+          return {item:title,lines:[{name:"Owned",episodes:["One","Two"].map(name=>({name,playable:true}))}]};
+        case "/api/v1/subscriptions/play":
+          return {url:mediaUrl,name:"Provider name",lineName:"Owned",danmaku:[{name:"Attached comments",url:attached}]};
+        case "/api/v1/danmaku/search":
+          expect(body).toEqual({name:"Owned title",episode:"Two"});
+          if (scenario === "unavailable") throw new Error("No endpoint");
+          return [{name:"Match",url:searched}];
+        case "/api/v1/resources/text":
+          return new Promise(resolve=>pending.set((body as {url:string}).url,{signal,resolve}));
+        default: throw Error("Unexpected request " + path);
+      }
+    });
+    const xml = (count:number) => ({content:"<i>"+'<d p="0,1,25,0">Fixture</d>'.repeat(count)+"</i>"});
+    render(<App />);
+    fireEvent.click(screen.getByRole("button",{name:/影视目录/}));
+    fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+    fireEvent.click(screen.getByRole("button",{name:"加载订阅"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Owned site"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Owned title"}));
+    fireEvent.click(await screen.findByRole("button",{name:"One"}));
+    await waitFor(()=>expect(pending.has(attached)).toBe(true));
+    const control = screen.getByLabelText("已有站点弹幕时") as HTMLSelectElement;
+    expect(control.value).toBe("only-attached");
+    expect(vi.mocked(requestJson).mock.calls.some(([path])=>path === "/api/v1/danmaku/search")).toBe(false);
+    await act(async ()=>pending.get(attached)?.resolve(xml(1)));
+    fireEvent.change(control,{target:{value:scenario === "merge" || scenario === "cancel" ? "merge" : "replace"}});
+    pending.clear();
+    fireEvent.click(screen.getByRole("button",{name:"Two"}));
+    await waitFor(()=>expect(pending.has(attached)).toBe(true));
+    if (scenario !== "unavailable") await waitFor(()=>expect(pending.has(searched)).toBe(true));
+
+    if (scenario === "cancel") {
+      fireEvent.click(screen.getByRole("button",{name:"清空弹幕"}));
+      expect(pending.get(attached)?.signal?.aborted).toBe(true);
+      expect(pending.get(searched)?.signal?.aborted).toBe(true);
+    }
+    await act(async ()=>pending.get(searched)?.resolve(xml(2)));
+    await act(async ()=>pending.get(attached)?.resolve(xml(1)));
+    const expected = {merge:3,replace:2,cancel:0,unavailable:1}[scenario];
+    expect(screen.getByText("弹幕 · "+expected+" 条")).toBeTruthy();
+  }
+);
+
 it("searches configured danmaku only when submitted and loads only a chosen result", async () => {
   const danmakuUrl = "https://example.org/owned-search.xml";
   vi.mocked(requestJson).mockImplementation(async (path) => {
