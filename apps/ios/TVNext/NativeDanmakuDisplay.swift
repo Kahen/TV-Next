@@ -27,8 +27,9 @@ extension DanmakuOptions {
                          measure: (String) -> Double) -> [NativeScheduledDanmaku] {
         let visible = renderableComments(comments)
         guard !visible.isEmpty, lanes > 0 else { return [] }
-        var scrolling = [NativeScheduledDanmaku?](repeating: nil, count: lanes)
-        var top = Array(repeating: -Double.infinity, count: lanes), bottom = top
+        var scrolling = [NativeScheduledDanmaku?](repeating: nil, count: availableLanes(lanes, for: .scroll))
+        var top = Array(repeating: -Double.infinity, count: availableLanes(lanes, for: .top))
+        var bottom = Array(repeating: -Double.infinity, count: availableLanes(lanes, for: .bottom))
         var result: [NativeScheduledDanmaku] = []
         // Each lifetime class expires in start order. Advance its head without shifting arrays.
         var fixedEnds: [Double] = [], scrollingEnds: [Double] = []

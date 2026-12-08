@@ -414,6 +414,19 @@ struct ContentView: View {
                            in: Double(DanmakuOptions.onScreenRange.lowerBound)...Double(DanmakuOptions.onScreenRange.upperBound), step: 1)
                         .accessibilityLabel("同屏弹幕上限")
                 }
+                ForEach(NativeDanmakuLaneGroup.allCases) { group in
+                    Picker(group.label, selection: Binding(
+                        get: { danmakuOptions.laneLimit(group) },
+                        set: { danmakuOptions.setLaneLimit($0, for: group) }
+                    )) {
+                        Text("自动").tag(0)
+                        ForEach(1...group.maximum, id: \.self) { limit in
+                            Text("\(limit)").tag(limit)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("danmaku-lane-limit-\(group.rawValue)")
+                }
                 HStack { Text("偏移 \(Int(danmakuOptions.offset)) 秒"); Slider(value: $danmakuOptions.offset, in: -120...120, step: 1) }
                 TextField("屏蔽词，逗号分隔", text: Binding(
                     get: { danmakuOptions.blocked },

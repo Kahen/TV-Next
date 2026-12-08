@@ -28,6 +28,19 @@ enum NativeDanmakuMode: Int, CaseIterable, Identifiable {
     }
 }
 
+enum NativeDanmakuLaneGroup: String, CaseIterable, Hashable, Identifiable {
+    case scroll, top, bottom
+    var id: Self { self }
+    var maximum: Int { self == .scroll ? 20 : 10 }
+    var label: String {
+        switch self {
+        case .scroll: "滚动弹幕行数上限"
+        case .top: "顶部弹幕行数上限"
+        case .bottom: "底部弹幕行数上限"
+        }
+    }
+}
+
 /// Device-local presentation preferences; never stores media URLs or comment payloads.
 struct DanmakuOptions: Equatable, Codable {
     var enabled = true
@@ -41,11 +54,36 @@ struct DanmakuOptions: Equatable, Codable {
     var modeMask: UInt8? = nil
     var fixedDuration: Double? = nil
     var maxOnScreen: Int? = nil
+    var scrollLaneLimit: Int? = nil
+    var topLaneLimit: Int? = nil
+    var bottomLaneLimit: Int? = nil
 
     static let fixedDurationRange = 2.0...10.0
     static let onScreenRange = 10...500
     var effectiveFixedDuration: Double { fixedDuration ?? 5 }
     var effectiveMaxOnScreen: Int { maxOnScreen ?? 150 }
+
+    func laneLimit(_ group: NativeDanmakuLaneGroup) -> Int {
+        switch group {
+        case .scroll: scrollLaneLimit ?? 0
+        case .top: topLaneLimit ?? 0
+        case .bottom: bottomLaneLimit ?? 0
+        }
+    }
+
+    func availableLanes(_ lanes: Int, for group: NativeDanmakuLaneGroup) -> Int {
+        let limit = laneLimit(group)
+        return limit > 0 ? min(lanes, limit) : lanes
+    }
+
+    mutating func setLaneLimit(_ value: Int, for group: NativeDanmakuLaneGroup) {
+        let bounded: Int? = value <= 0 ? nil : min(value, group.maximum)
+        switch group {
+        case .scroll: scrollLaneLimit = bounded
+        case .top: topLaneLimit = bounded
+        case .bottom: bottomLaneLimit = bounded
+        }
+    }
 
     var visibleModeMask: UInt8 { modeMask ?? NativeDanmakuMode.allMask }
 
@@ -70,6 +108,7 @@ enum DanmakuOptionsStore {
         options.duration.isFinite && (3...15).contains(options.duration) &&
         DanmakuOptions.fixedDurationRange.contains(options.effectiveFixedDuration) &&
         DanmakuOptions.onScreenRange.contains(options.effectiveMaxOnScreen) &&
+        NativeDanmakuLaneGroup.allCases.allSatisfy { (0...$0.maximum).contains(options.laneLimit($0)) } &&
         options.offset.isFinite && (-120...120).contains(options.offset) &&
         options.blocked.utf8.count <= 4_096 && options.visibleModeMask <= NativeDanmakuMode.allMask
     }
