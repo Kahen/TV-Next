@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { filterDanmaku, scheduleDanmaku } from "./danmaku";
-import type { DanmakuComment, DanmakuTiming } from "./danmaku";
+import type { DanmakuComment, DanmakuLineLimits, DanmakuTiming } from "./danmaku";
 export interface DanmakuSettings { enabled: boolean; opacity: number; fontSize: number; area: number; duration: number; offset: number; blocked: string }
 export const defaultDanmakuSettings: DanmakuSettings = { enabled: true, opacity: 0.8, fontSize: 24, area: 0.5, duration: 8, offset: 0, blocked: "" };
-export default function DanmakuOverlay({ video, comments, settings, modeMask, timing }: { video: RefObject<HTMLVideoElement | null>; comments: DanmakuComment[]; settings: DanmakuSettings; modeMask: number; timing: DanmakuTiming }) {
+export default function DanmakuOverlay({ video, comments, settings, modeMask, timing, lineLimits }: { video: RefObject<HTMLVideoElement | null>; comments: DanmakuComment[]; settings: DanmakuSettings; modeMask: number; timing: DanmakuTiming; lineLimits: DanmakuLineLimits }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const surface = canvas.current, media = video.current;
@@ -22,7 +22,7 @@ export default function DanmakuOverlay({ video, comments, settings, modeMask, ti
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.font = `${settings.fontSize}px sans-serif`;
       schedule = scheduleDanmaku(visible, width,
-        Math.max(1, Math.floor(height * settings.area / (settings.fontSize + 8))), settings.duration, text => ctx.measureText(text).width, timing);
+        Math.max(1, Math.floor(height * settings.area / (settings.fontSize + 8))), settings.duration, text => ctx.measureText(text).width, timing, lineLimits);
       draw();
     });
     observer.observe(surface);
@@ -52,6 +52,6 @@ export default function DanmakuOverlay({ video, comments, settings, modeMask, ti
     for (const event of ["play","pause","seeked","timeupdate"]) media.addEventListener(event,draw);
     frame = requestAnimationFrame(draw);
     return () => { for (const event of ["play","pause","seeked","timeupdate"]) media.removeEventListener(event,draw); cancelAnimationFrame(frame); observer.disconnect(); ctx.clearRect(0, 0, width, height); };
-  }, [video, comments, settings, modeMask, timing]);
+  }, [video, comments, settings, modeMask, timing, lineLimits]);
   return <canvas ref={canvas} className="danmaku-overlay" aria-hidden="true"/>;
 }

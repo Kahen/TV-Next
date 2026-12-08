@@ -64,6 +64,10 @@ The **弹幕类型** controls independently show or hide regular scrolling, reve
 
 Top and bottom fixed comments can stay for 2–10 seconds (default 5), independently of scrolling duration. The same-screen limit applies across all enabled types (10–500, default 150), matching the [original TV limits and defaults](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/setting/DanmakuSetting.java#L185-L202). Browser- or device-local choices apply to already loaded comments without refetching. The schedule uses media time, so expired fixed comments stop using their lanes when seeking and playing.
 
+### Web: independent danmaku line limits
+
+Set a separate line cap for scrolling (shared by normal and reverse scrolling), top fixed and bottom fixed comments. Zero means automatic, preserving the current available area; explicit caps can only reduce the available lines. The ranges match the [original TV line-limit settings](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/setting/DanmakuSetting.java#L210-L231). The same-screen cap still applies across types, and settings are browser-local. iPhone/iPad line-specific caps are not yet implemented.
+
 ### Web and iPhone/iPad: manually search for danmaku by title
 
 Use **按片名搜索弹幕** while a video is selected, enter a title and optional episode, then explicitly select a result to load it. TV-Next ships no endpoint. An administrator can set `TV_NEXT_DANMAKU_API` on the API service (both Compose files pass through this environment variable), using only an authorized provider:

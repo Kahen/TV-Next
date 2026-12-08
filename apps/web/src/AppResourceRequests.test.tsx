@@ -208,6 +208,24 @@ it("remembers fixed duration and same-screen limit independently of scrolling du
   expect(requestJson).not.toHaveBeenCalled();
 });
 
+it("remembers separate scrolling and fixed line limits without refetching", () => {
+  const first = render(<App />);
+  const play = () => fireEvent.change(screen.getByLabelText("从本机播放视频 / 音频"), {
+    target:{files:[new File(["fixture"], "owned.mp4", {type:"video/mp4"})]}
+  });
+  const scroll = "滚动弹幕行数上限", top = "顶部弹幕行数上限", bottom = "底部弹幕行数上限";
+  const limit = (label:string) => screen.getByLabelText(label) as HTMLSelectElement;
+  play();
+  for (const label of [scroll, top, bottom]) expect(limit(label).value).toBe("0");
+  fireEvent.change(limit(scroll), {target:{value:"5"}});
+  fireEvent.change(limit(bottom), {target:{value:"2"}});
+  first.unmount();
+  render(<App />);
+  play();
+  expect([limit(scroll).value,limit(top).value,limit(bottom).value]).toEqual(["5","0","2"]);
+  expect(requestJson).not.toHaveBeenCalled();
+});
+
 it("only opts in to episode fallback, honors site opt-out, and gives attached results priority", async () => {
   const title = {id:"owned-fallback", name:"Fixture title"};
   const first = "https://example.org/first-match.xml", attached = "https://example.org/attached.xml";
