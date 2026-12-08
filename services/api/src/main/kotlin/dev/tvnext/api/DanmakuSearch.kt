@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.HexFormat
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -13,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 
-data class DanmakuSearchRequest(val name: String = "", val episode: String = "")
+data class DanmakuSearchRequest(val name: String = "", val episode: String = "", val providerId: String? = null)
 data class DanmakuSearchMatch(val name: String, val url: String)
 
 @Service
@@ -21,33 +23,68 @@ class DanmakuSearch(
     private val transport: ProviderTransport,
     mapper: ObjectMapper,
     @Value("\${TV_NEXT_DANMAKU_API:}") configuredEndpoint: String,
+    @Value("\${TV_NEXT_DANMAKU_SUBSCRIPTION_APIS:}") approvedEndpoints: String = "",
 ) {
-    private val template = configuredEndpoint.trim()
-    private val templateGet = "{name}" in template || "{episode}" in template
-    private val fixedEndpoint = if (template.isEmpty()) null else {
+    private data class Endpoint(val template: String, val endpoint: URI) {
+        val templateGet = "{name}" in template || "{episode}" in template
+    }
+
+    private val reader = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+    private val fallback = configuredEndpoint.trim().takeIf { it.isNotEmpty() }?.let(::parseEndpoint)
+    private val approvedById = approved(approvedEndpoints)
+    private val approvedByTemplate = approvedById.entries.associate { (id, endpoint) -> endpoint.template to id }
+
+    // Merely loading a subscription never causes an outbound danmaku request.
+    // Only exact, operator-configured templates can yield a selectable ID.
+    internal fun approvedProviderId(declared: String): String? =
+        if (declared.length <= 4096) approvedByTemplate[declared.trim()] else null
+
+    private fun approved(value: String): Map<String, Endpoint> {
+        if (value.isBlank()) return emptyMap()
+        require(value.length <= 65_536) { "Danmaku allowlist is too large" }
+        val entries = try { reader.readTree(value) } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid danmaku allowlist")
+        }
+        require(entries != null && entries.isArray && entries.size() <= 16) { "Invalid danmaku allowlist" }
+        return entries.associate { entry ->
+            require(entry.isTextual) { "Invalid danmaku allowlist template" }
+            val template = entry.asText().trim()
+            require(template.length in 1..4096) { "Invalid danmaku allowlist template" }
+            val digest = MessageDigest.getInstance("SHA-256").digest(template.toByteArray(Charsets.UTF_8))
+            HexFormat.of().formatHex(digest) to parseEndpoint(template)
+        }
+    }
+
+    private fun parseEndpoint(template: String): Endpoint {
         // Substitution is only allowed in the query. Neither the client nor a
-        // subscription can change the configured authority or route.
+        // subscription can change an operator-configured authority or route.
         val base = template.substringBefore('?')
         require('{' !in base && '}' !in base) { "Danmaku API placeholders must be in the query" }
-        try {
+        val uri = try {
             Subscriptions.httpUri(template.replace("{name}", "name").replace("{episode}", "episode"))
         } catch (_: ResponseStatusException) {
             throw IllegalArgumentException("Invalid configured danmaku API")
         }
+        return Endpoint(template, uri)
     }
-    private val reader = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 
     fun search(request: DanmakuSearchRequest): List<DanmakuSearchMatch> {
-        val endpoint = fixedEndpoint ?: throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "No danmaku API configured")
+        val selected = if (request.providerId == null) fallback else {
+            // A stale or invalid selection must not send title/episode to a different provider.
+            val id = request.providerId
+            if (id.length != 64) unknownProvider()
+            approvedById[id] ?: unknownProvider()
+        }
+        val endpoint = selected ?: throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "No danmaku API configured")
         val name = bounded(request.name, required = true)
         val episode = bounded(request.episode, required = false)
         val encodedName = encode(name)
         val encodedEpisode = encode(episode)
-        val response = if (templateGet) {
-            val uri = Subscriptions.httpUri(template.replace("{name}", encodedName).replace("{episode}", encodedEpisode))
+        val response = if (endpoint.templateGet) {
+            val uri = Subscriptions.httpUri(endpoint.template.replace("{name}", encodedName).replace("{episode}", encodedEpisode))
             transport.requestWithoutRedirects(uri)
         } else {
-            transport.requestWithoutRedirects(endpoint, "name=$encodedName&episode=$encodedEpisode")
+            transport.requestWithoutRedirects(endpoint.endpoint, "name=$encodedName&episode=$encodedEpisode")
         }
         val array = try {
             reader.readTree(response)
@@ -77,6 +114,8 @@ class DanmakuSearch(
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+    private fun unknownProvider(): Nothing =
+        throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown approved danmaku provider")
     private fun invalidResponse(): Nothing =
         throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Invalid danmaku search response")
 }
