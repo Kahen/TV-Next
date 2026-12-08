@@ -186,6 +186,66 @@ final class NativeRemoteDanmakuTests: XCTestCase {
         XCTAssertNil(loader.automaticError)
     }
 
+    func testConfiguredPolicyMergesOrReplacesAfterShowingAttachedAndKeepsItOnFailure() async {
+        for policy in [NativeAttachedDanmakuPolicy.merge, .replace] {
+            for missingProvider in [false, true] {
+                var requests: [String] = []
+                let loader = NativeRemoteDanmakuLoader(search: { [second] _, query in
+                    XCTAssertEqual(query, .init(name: "Owned", episode: "Two"))
+                    if missingProvider { throw NativeRequestError.message("no danmaku api configured") }
+                    return [second]
+                }, fetch: { [first, xml] _, url in
+                    requests.append(url)
+                    return url == first.url ? xml : "<i><d p=\"1,1,25,0\">Match</d></i>"
+                })
+                var rendered: [[String]] = []
+                let task = loader.searchWithAttached(.init(name: "Owned", episode: "Two"), attached: [first],
+                    loadAttached: true, policy: policy, visible: true, api: api, isCurrent: { true }) {
+                    rendered.append($0.map(\.text))
+                }
+                await task?.value
+                let last = policy == .merge ? ["Fixture", "Match"] : ["Match"]
+                XCTAssertEqual(rendered, missingProvider ? [["Fixture"]] : [["Fixture"], last])
+                XCTAssertEqual(requests, missingProvider ? [first.url] : [first.url, second.url])
+            }
+        }
+    }
+
+    func testCombinedRequestRespectsDefaultAndCancellationBetweenPhases() async {
+        var result: CheckedContinuation<[NativePlaybackResource], Error>?
+        let started = expectation(description: "Search started after displaying attached comments")
+        let loader = NativeRemoteDanmakuLoader(search: { _, _ in
+            try await withCheckedThrowingContinuation { continuation in
+                result = continuation
+                started.fulfill()
+            }
+        }, fetch: { [first, xml] _, url in
+            XCTAssertEqual(url, first.url, "Discarded search should not start loading its match")
+            return xml
+        })
+        let query = NativeDanmakuSearchRequest(name: "Owned", episode: "Two")
+        XCTAssertNil(loader.searchWithAttached(query, attached: [first], loadAttached: true, policy: .onlyAttached,
+            visible: true, api: api, isCurrent: { true }) { _ in XCTFail() })
+        var rendered: [[String]] = []
+        let task = loader.searchWithAttached(query, attached: [first], loadAttached: true, policy: .merge,
+            visible: true, api: api, isCurrent: { true }) { rendered.append($0.map(\.text)) }
+        await fulfillment(of: [started], timeout: 3)
+        XCTAssertEqual(rendered, [["Fixture"]])
+        loader.stopAutomatic(.combined)
+        result?.resume(returning: [second])
+        await task?.value
+        XCTAssertEqual(rendered, [["Fixture"]])
+    }
+
+    func testCombineOrdersByTimeAndBoundsTheCount() {
+        let attached = DanmakuComment(time: 2, mode: 1, size: 25, color: 0, text: "Attached")
+        let searched = DanmakuComment(time: 1, mode: 1, size: 25, color: 0, text: "Match")
+        let combined = DanmakuParser.combine([attached], Array(repeating: searched, count: 20_000))
+        XCTAssertEqual(combined.count, 20_000)
+        XCTAssertEqual(combined.first, searched)
+        XCTAssertEqual(combined.last, attached)
+    }
+
     func testAutomaticFailureShowsNonblockingNoticeAndManualRetryRemainsAvailable() async {
         let loader = NativeRemoteDanmakuLoader(fetch: { _, _ in "Not comments" })
         var manualFailed = false

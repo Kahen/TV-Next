@@ -32,6 +32,8 @@ struct ContentView: View {
     @State private var remoteResourceGeneration: Int?
     @AppStorage("tv-next-native-provider-danmaku-auto-v1") private var providerDanmakuAuto = false
     @AppStorage("tv-next-native-provider-danmaku-search-auto-v1") private var providerDanmakuSearch = false
+    @AppStorage("tv-next-native-provider-danmaku-with-attached-v1")
+    private var attachedDanmakuPolicy: NativeAttachedDanmakuPolicy = .onlyAttached
     @State private var episodeDanmakuQuery: NativeDanmakuSearchRequest?
     @State private var choosingDanmaku = false
     @State private var manualURL = ""
@@ -311,6 +313,9 @@ struct ContentView: View {
             .onChange(of: providerDanmakuSearch) { _, enabled in
                 if !enabled { remoteDanmakuLoader.stopAutomatic(.search) }
             }
+            .onChange(of: attachedDanmakuPolicy) { _, _ in
+                remoteDanmakuLoader.stopAutomatic(.combined)
+            }
             .onDisappear {
                 // Presenting fullscreen keeps the same selected item and overlay state.
                 guard !showingFullscreen else { return }
@@ -376,7 +381,14 @@ struct ContentView: View {
                     .font(.caption2).foregroundStyle(.secondary)
                 Toggle("无附带弹幕时自动搜索", isOn: $providerDanmakuSearch)
                     .accessibilityIdentifier("provider-danmaku-search-auto-toggle")
-                Text("下次选集时，把片名和集数发给服务器配置的弹幕接口。")
+                Picker("已有站点弹幕时", selection: $attachedDanmakuPolicy) {
+                    ForEach(NativeAttachedDanmakuPolicy.allCases) { policy in
+                        Text(policy.label).tag(policy)
+                    }
+                }
+                .disabled(!providerDanmakuSearch)
+                .accessibilityIdentifier("provider-danmaku-with-attached")
+                Text("自动搜索会把片名和集数发送到服务器配置的弹幕接口。默认只搜索没有附带弹幕的剧集。")
                     .font(.caption2).foregroundStyle(.secondary)
                 if library.current != nil || library.localFileName != nil {
                     danmakuSearchPanel
@@ -417,6 +429,18 @@ struct ContentView: View {
                                               isCurrent: {
                 library.playbackGeneration == generation && remoteResourceGeneration == generation
                     && serverURL == address && providerDanmakuSearch && danmakuOptions.enabled
+            }) { danmaku = $0 }
+            return
+        }
+        if providerDanmakuSearch, let search, attachedDanmakuPolicy != .onlyAttached {
+            let policy = attachedDanmakuPolicy
+            let loadsAttached = providerDanmakuAuto
+            remoteDanmakuLoader.searchWithAttached(search, attached: remoteDanmaku, loadAttached: loadsAttached,
+                                                   policy: policy, visible: danmakuOptions.enabled,
+                                                   api: TVNextAPI(server: server), isCurrent: {
+                library.playbackGeneration == generation && remoteResourceGeneration == generation
+                    && serverURL == address && providerDanmakuSearch && danmakuOptions.enabled
+                    && attachedDanmakuPolicy == policy && providerDanmakuAuto == loadsAttached
             }) { danmaku = $0 }
             return
         }
