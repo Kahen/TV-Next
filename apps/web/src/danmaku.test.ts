@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { combineDanmaku, danmakuModeChoices, filterDanmaku, loadDanmakuModes, parseDanmaku, saveDanmakuModes, scheduleDanmaku } from "./danmaku";
+import { combineDanmaku, danmakuModeChoices, filterDanmaku, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuModes, scheduleDanmaku } from "./danmaku";
 describe("upstream danmaku compatibility", () => {
   it("uses seconds, mode, size, integer RGB and XML entity decoding", () => {
     expect(parseDanmaku('<i><d p="1.5,1,25,16711680,0">A &amp; B</d><d p="2,5,25,16777215">顶部</d></i>'))
@@ -20,6 +20,30 @@ describe("upstream danmaku compatibility", () => {
     expect(full).toHaveLength(20_000);
     expect(full.at(-1)?.text).toBe("Attached");
     expect(attached).toHaveLength(1);
+  });
+  it("uses separate fixed lifetimes for lane reuse", () => {
+    const comments = parseDanmaku('<i><d p="0,5,25,0">Top</d><d p="0,1,25,0">Scroll</d><d p="1,5,25,0">Pending</d><d p="2,5,25,0">Next</d></i>');
+    const scheduled = scheduleDanmaku(comments, 800, 1, 8, () => 120, {fixedDuration:2,maxOnScreen:150});
+    expect(scheduled.map(c=>[c.text,c.end])).toEqual([["Top",2],["Scroll",8],["Next",4]]);
+  });
+  it("caps all modes together and frees exactly the comments that have expired", () => {
+    const fixed = '<d p="0,5,25,0">Top</d>'.repeat(9);
+    const comments = parseDanmaku('<i>'+fixed+'<d p="0,1,25,0">Scroll</d><d p="1,4,25,0">Capped</d>'+
+      '<d p="2,6,25,0">Freed</d><d p="3,4,25,0">Bottom</d></i>');
+    const scheduled = scheduleDanmaku(comments, 800, 20, 8, () => 120, {fixedDuration:2,maxOnScreen:10});
+    expect(scheduled.map(c=>c.text)).not.toContain("Capped");
+    expect(scheduled.slice(-3).map(c=>[c.text,c.end])).toEqual([["Scroll",8],["Freed",10],["Bottom",5]]);
+  });
+  it("clamps only supported timing fields and ignores corrupt storage", () => {
+    const key = "tv-next-danmaku-timing-v1";
+    try {
+      localStorage.setItem(key, '{"fixedDuration":100,"maxOnScreen":-1}');
+      expect(loadDanmakuTiming()).toEqual({fixedDuration:10,maxOnScreen:10});
+      localStorage.setItem(key, '{"fixedDuration":"2","maxOnScreen":null}');
+      expect(loadDanmakuTiming()).toEqual({fixedDuration:5,maxOnScreen:150});
+      localStorage.setItem(key, '{');
+      expect(loadDanmakuTiming()).toEqual({fixedDuration:5,maxOnScreen:150});
+    } finally { localStorage.removeItem(key); }
   });
   it("filters each supported mode independently before allocating lanes", () => {
     const comments = parseDanmaku('<i><d p="0,1,25,0">right to left</d><d p="0,6,25,0">reverse</d><d p="0,5,25,0">top</d><d p="0,4,25,0">bottom</d></i>');

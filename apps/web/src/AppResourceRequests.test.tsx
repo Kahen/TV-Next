@@ -187,6 +187,27 @@ it("remembers independent danmaku type toggles without changing the display swit
   expect(check("显示弹幕")).toBe(true);
 });
 
+it("remembers fixed duration and same-screen limit independently of scrolling duration", () => {
+  const first = render(<App />);
+  const play = () => fireEvent.change(screen.getByLabelText("从本机播放视频 / 音频"), {
+    target:{files:[new File(["fixture"], "owned.mp4", {type:"video/mp4"})]}
+  });
+  const value = (name:string) => (screen.getByLabelText(name) as HTMLInputElement).value;
+  play();
+  expect(value("滚动弹幕时长")).toBe("8");
+  expect(value("固定弹幕时长（秒）")).toBe("5");
+  expect(value("同屏弹幕上限")).toBe("150");
+  fireEvent.change(screen.getByLabelText("固定弹幕时长（秒）"), {target:{value:"3"}});
+  fireEvent.change(screen.getByLabelText("同屏弹幕上限"), {target:{value:"70"}});
+  expect(value("滚动弹幕时长")).toBe("8");
+  first.unmount();
+  render(<App />);
+  play();
+  expect(value("固定弹幕时长（秒）")).toBe("3");
+  expect(value("同屏弹幕上限")).toBe("70");
+  expect(requestJson).not.toHaveBeenCalled();
+});
+
 it("only opts in to episode fallback, honors site opt-out, and gives attached results priority", async () => {
   const title = {id:"owned-fallback", name:"Fixture title"};
   const first = "https://example.org/first-match.xml", attached = "https://example.org/attached.xml";
