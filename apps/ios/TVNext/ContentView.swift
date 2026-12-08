@@ -399,7 +399,21 @@ struct ContentView: View {
                 HStack { Text("透明度"); Slider(value: $danmakuOptions.opacity, in: 0.1...1) }
                 HStack { Text("字号"); Slider(value: $danmakuOptions.fontSize, in: 12...40, step: 1) }
                 HStack { Text("显示区域"); Slider(value: $danmakuOptions.area, in: 0.25...1, step: 0.25) }
-                HStack { Text("时长"); Slider(value: $danmakuOptions.duration, in: 4...15, step: 1) }
+                HStack { Text("滚动弹幕时长"); Slider(value: $danmakuOptions.duration, in: 3...15, step: 1) }
+                HStack {
+                    Text("固定弹幕时长：\(Int(danmakuOptions.effectiveFixedDuration)) 秒")
+                    Slider(value: Binding(get: { danmakuOptions.effectiveFixedDuration },
+                                          set: { danmakuOptions.fixedDuration = $0 }),
+                           in: DanmakuOptions.fixedDurationRange, step: 1)
+                        .accessibilityLabel("固定弹幕时长")
+                }
+                HStack {
+                    Text("同屏弹幕上限：\(danmakuOptions.effectiveMaxOnScreen)")
+                    Slider(value: Binding(get: { Double(danmakuOptions.effectiveMaxOnScreen) },
+                                          set: { danmakuOptions.maxOnScreen = Int($0) }),
+                           in: Double(DanmakuOptions.onScreenRange.lowerBound)...Double(DanmakuOptions.onScreenRange.upperBound), step: 1)
+                        .accessibilityLabel("同屏弹幕上限")
+                }
                 HStack { Text("偏移 \(Int(danmakuOptions.offset)) 秒"); Slider(value: $danmakuOptions.offset, in: -120...120, step: 1) }
                 TextField("屏蔽词，逗号分隔", text: Binding(
                     get: { danmakuOptions.blocked },

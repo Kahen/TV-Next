@@ -39,6 +39,13 @@ struct DanmakuOptions: Equatable, Codable {
     var blocked = ""
     // The option is absent in existing snapshots. Keep their previous all-visible behavior.
     var modeMask: UInt8? = nil
+    var fixedDuration: Double? = nil
+    var maxOnScreen: Int? = nil
+
+    static let fixedDurationRange = 2.0...10.0
+    static let onScreenRange = 10...500
+    var effectiveFixedDuration: Double { fixedDuration ?? 5 }
+    var effectiveMaxOnScreen: Int { maxOnScreen ?? 150 }
 
     var visibleModeMask: UInt8 { modeMask ?? NativeDanmakuMode.allMask }
 
@@ -60,7 +67,9 @@ enum DanmakuOptionsStore {
         options.opacity.isFinite && (0.1...1).contains(options.opacity) &&
         options.fontSize.isFinite && (12...40).contains(options.fontSize) &&
         options.area.isFinite && (0.25...1).contains(options.area) &&
-        options.duration.isFinite && (4...15).contains(options.duration) &&
+        options.duration.isFinite && (3...15).contains(options.duration) &&
+        DanmakuOptions.fixedDurationRange.contains(options.effectiveFixedDuration) &&
+        DanmakuOptions.onScreenRange.contains(options.effectiveMaxOnScreen) &&
         options.offset.isFinite && (-120...120).contains(options.offset) &&
         options.blocked.utf8.count <= 4_096 && options.visibleModeMask <= NativeDanmakuMode.allMask
     }
