@@ -168,6 +168,41 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         XCTAssertEqual(withoutTop.map { $0.comment.text }, ["Scroll", "Capped", "Freed", "Bottom"])
     }
 
+    func testIndependentLaneCapsRespectGeometryAndShareScrollingPool() throws {
+        let comments = try DanmakuParser.parse("""
+        <i><d p="0,1,25,0">scroll</d><d p="0,6,25,0">reverse</d>
+        <d p="0,5,25,0">T1</d><d p="0,5,25,0">T2</d>
+        <d p="0,4,25,0">B1</d><d p="0,4,25,0">B2</d><d p="0,4,25,0">B3</d></i>
+        """)
+        var options = DanmakuOptions()
+        XCTAssertEqual(options.scheduleDanmaku(comments, width: 800, lanes: 3) { _ in 120 }.count, 7)
+        options.setLaneLimit(1, for: .scroll)
+        options.setLaneLimit(1, for: .top)
+        options.setLaneLimit(2, for: .bottom)
+        let limited = options.scheduleDanmaku(comments, width: 800, lanes: 3) { _ in 120 }
+        XCTAssertEqual(limited.map { $0.comment.text }, ["scroll", "T1", "B1", "B2"])
+        XCTAssertEqual(limited.map(\.lane), [0, 0, 0, 1])
+        XCTAssertEqual(options.scheduleDanmaku(comments, width: 800, lanes: 1) { _ in 120 }.count, 3)
+    }
+
+    func testLaneSettingsRoundTripWithZeroAsAutomaticAndRejectBadSnapshots() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        var options = DanmakuOptions()
+        XCTAssertEqual(NativeDanmakuLaneGroup.allCases.map { options.laneLimit($0) }, [0, 0, 0])
+        options.setLaneLimit(21, for: .scroll)
+        options.setLaneLimit(4, for: .top)
+        options.setLaneLimit(0, for: .top)
+        options.setLaneLimit(4, for: .bottom)
+        XCTAssertTrue(DanmakuOptionsStore.save(options, to: defaults))
+        XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), options)
+        XCTAssertEqual(NativeDanmakuLaneGroup.allCases.map { options.laneLimit($0) }, [20, 0, 4])
+        var invalid = options
+        invalid.bottomLaneLimit = 11
+        XCTAssertFalse(DanmakuOptionsStore.save(invalid, to: defaults))
+        XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), options)
+    }
+
     func testClearAndSuiteIsolation() {
         let (first, firstName) = isolatedDefaults()
         let (second, secondName) = isolatedDefaults()
