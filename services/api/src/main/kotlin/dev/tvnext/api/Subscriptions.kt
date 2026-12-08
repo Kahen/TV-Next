@@ -20,7 +20,7 @@ import org.springframework.web.server.ResponseStatusException
 data class SubscriptionRequest(val content: String = "", val url: String = "")
 data class SubscriptionSite(val key: String, val name: String, val type: Int, val api: String, val ext: String,
     val jar: String, val searchable: Boolean, val quickSearch: Boolean, val changeable: Boolean,
-    val hidden: Boolean, val categories: List<String>, val support: String)
+    val hidden: Boolean, val categories: List<String>, val support: String, val danmakuSearch: Boolean = true)
 data class SubscriptionDepot(val name: String, val url: String)
 data class SubscriptionDocument(val content: String, val url: String, val sites: List<SubscriptionSite>,
     val depots: List<SubscriptionDepot>, val liveCount: Int, val warnings: List<String>)
@@ -61,7 +61,8 @@ class Subscriptions(private val mapper: ObjectMapper, private val transport: Pro
                 node.path("jar").asText("").ifBlank { spider }, node.path("searchable").asInt(1) == 1,
                 node.path("quickSearch").asInt(1) == 1, node.path("changeable").asInt(1) == 1,
                 node.path("hide").asInt(0) == 1, node.path("categories").take(100).map { it.asText().take(150) },
-                when(type) { 0 -> "xml-api"; 1, 2 -> "json-api"; 4 -> "http-spider"; 3 -> if (spiderPolicy.allows(SpiderSpec.from(node,spider,root.path("flags")))) "android-spider" else "requires-spider-runtime"; else -> "unsupported-type" })
+                when(type) { 0 -> "xml-api"; 1, 2 -> "json-api"; 4 -> "http-spider"; 3 -> if (spiderPolicy.allows(SpiderSpec.from(node,spider,root.path("flags")))) "android-spider" else "requires-spider-runtime"; else -> "unsupported-type" },
+                node.path("danmaku").asInt(1) != 0)
         }.orEmpty()
         if (sites.any { it.type == 3 && it.support != "android-spider" }) warnings += "Type 3 requires an administrator-approved server Spider runtime; metadata import does not execute its JAR/JS/Python."
         if (sites.any { it.support == "android-spider" }) warnings += "Approved Spider sites use a separate experimental Android host and require a signed-in device; stateless HTTP(S) results only."

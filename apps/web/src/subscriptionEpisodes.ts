@@ -1,6 +1,9 @@
+export type EpisodeDanmakuQuery = {name: string; episode: string};
+
 export type EpisodeContinuation = {
   startAutomatically: boolean;
   skipSavedPosition?: boolean;
+  danmakuQuery?: EpisodeDanmakuQuery;
   onEnded: (signal: AbortSignal) => void;
 };
 
