@@ -187,6 +187,92 @@ it("remembers independent danmaku type toggles without changing the display swit
   expect(check("显示弹幕")).toBe(true);
 });
 
+it("only opts in to episode fallback, honors site opt-out, and gives attached results priority", async () => {
+  const title = {id:"owned-fallback", name:"Fixture title"};
+  const first = "https://example.org/first-match.xml", attached = "https://example.org/attached.xml";
+  vi.mocked(requestJson).mockImplementation(async (path, body) => {
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content:'{"sites":[]}',sites:[
+          {key:"owned",name:"Owned site",type:4,support:"http-spider",danmakuSearch:true},
+          {key:"disabled",name:"Opt-out site",type:4,support:"http-spider",danmakuSearch:false}
+        ],depots:[],warnings:[],liveCount:0};
+      case "/api/v1/subscriptions/home": return {categories:[],items:[title],page:1};
+      case "/api/v1/subscriptions/detail":
+        return {item:title,lines:[{name:"Line",episodes:["Episode one","Episode two","Episode three"].map(name=>({name,playable:true}))}]};
+      case "/api/v1/subscriptions/play":
+        return {url:mediaUrl,name:"Provider playback name",lineName:"Line",
+          danmaku:(body as {episodeIndex:number}).episodeIndex === 2 ? [{name:"Attached danmaku",url:attached}] : []};
+      case "/api/v1/danmaku/search": return [{name:"First",url:first},{name:"Second",url:"https://example.org/second-match.xml"}];
+      case "/api/v1/resources/text": return {content:'<i><d p="0,1,25,0">Fixture</d></i>'};
+      default: throw Error("Unexpected request " + path);
+    }
+  });
+  const lookup = () => vi.mocked(requestJson).mock.calls.filter(([path])=>path === "/api/v1/danmaku/search" || path === "/api/v1/resources/text")
+    .map(([path, body, , token]) => [path,body,token]);
+  render(<App />);
+  fireEvent.click(screen.getByRole("button",{name:/影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button",{name:"加载订阅"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned site"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Fixture title"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Episode one"}));
+  const fallback = await screen.findByLabelText("无附带弹幕时自动搜索") as HTMLInputElement;
+  expect(fallback.checked).toBe(false);
+  expect(lookup()).toEqual([]);
+  fireEvent.click(fallback);
+  expect(window.localStorage.getItem("tv-next-provider-danmaku-search-auto-v1")).toBe("on");
+  expect(lookup()).toEqual([]);
+  fireEvent.click(screen.getByRole("button",{name:"Episode two"}));
+  await screen.findByText("弹幕 · 1 条");
+  expect(lookup()).toEqual([
+    ["/api/v1/danmaku/search",{name:"Fixture title",episode:"Episode two"},undefined],
+    ["/api/v1/resources/text",{url:first},undefined],
+  ]);
+  fireEvent.click(screen.getByRole("button",{name:"Episode three"}));
+  await screen.findByText("Attached danmaku");
+  expect(lookup()).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button",{name:"Opt-out site"}));
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Episode one"})).toBeNull());
+  fireEvent.click(await screen.findByRole("button",{name:"Fixture title"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Episode one"}));
+  await waitFor(()=>expect(screen.queryByText("Attached danmaku")).toBeNull());
+  expect(lookup()).toHaveLength(2);
+});
+
+it("does not load a late automatic search match after the opt-in is switched off", async () => {
+  localStorage.setItem("tv-next-provider-danmaku-search-auto-v1", "on");
+  let active: AbortSignal | undefined;
+  let resolve: ((items: Array<{name:string;url:string}>) => void) | undefined;
+  const title = {id:"owned-fallback",name:"Fixture title"};
+  vi.mocked(requestJson).mockImplementation(async (path, _body, signal) => {
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content:'{"sites":[]}',sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider",danmakuSearch:true}],depots:[],warnings:[],liveCount:0};
+      case "/api/v1/subscriptions/home": return {categories:[],items:[title],page:1};
+      case "/api/v1/subscriptions/detail":
+        return {item:title,lines:[{name:"Line",episodes:[{name:"Episode one",playable:true}]}]};
+      case "/api/v1/subscriptions/play": return {url:mediaUrl,name:"Episode one",lineName:"Line",danmaku:[]};
+      case "/api/v1/danmaku/search": active = signal; return new Promise(value=>{resolve=value;});
+      default: throw Error("Unexpected request " + path);
+    }
+  });
+  render(<App />);
+  fireEvent.click(screen.getByRole("button",{name:/影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button",{name:"加载订阅"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned site"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Fixture title"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Episode one"}));
+  const fallback = await screen.findByLabelText("无附带弹幕时自动搜索");
+  expect(active?.aborted).toBe(false);
+  fireEvent.click(fallback);
+  expect(active?.aborted).toBe(true);
+  await act(async () => resolve?.([{name:"Late",url:oldDanmakuUrl}]));
+  expect(screen.getByText("弹幕 · 0 条")).toBeTruthy();
+  expect(vi.mocked(requestJson).mock.calls.filter(([path])=>path === "/api/v1/resources/text")).toEqual([]);
+});
+
 it("searches configured danmaku only when submitted and loads only a chosen result", async () => {
   const danmakuUrl = "https://example.org/owned-search.xml";
   vi.mocked(requestJson).mockImplementation(async (path) => {
