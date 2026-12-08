@@ -40,6 +40,12 @@ enum DanmakuParser {
         }
         return comments.sorted { $0.time < $1.time }
     }
+    static func combine(_ attached: [DanmakuComment], _ searched: [DanmakuComment]) -> [DanmakuComment] {
+        let limit = 20_000
+        return (Array(attached.prefix(limit)) + Array(searched.prefix(max(0, limit - attached.count))))
+            .sorted { $0.time < $1.time }
+    }
+
     fileprivate static func comment(_ p: String, _ message: String, dandan: Bool = false) -> DanmakuComment? {
         let parts = p.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= (dandan ? 3 : 4), let time = Double(parts[0]), time.isFinite, time >= 0, time <= 604800,
