@@ -66,28 +66,70 @@ export function filterDanmaku(comments: DanmakuComment[], mask: number, blocked:
   return comments.filter(c => (mask & modeBits[c.mode]) !== 0 && !words.some(word => c.text.includes(word)));
 }
 
+const timingKey = "tv-next-danmaku-timing-v1";
+export const danmakuTimingLimits = {
+  fixedDuration: {min: 2, max: 10, defaultValue: 5},
+  maxOnScreen: {min: 10, max: 500, defaultValue: 150},
+} as const;
+export type DanmakuTiming = {[K in keyof typeof danmakuTimingLimits]: number};
+
+export function boundedDanmakuTiming(key: keyof DanmakuTiming, value: unknown): number {
+  const limits = danmakuTimingLimits[key];
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(limits.min, Math.min(limits.max, Math.round(value))) : limits.defaultValue;
+}
+
+export function loadDanmakuTiming(): DanmakuTiming {
+  let saved: Partial<DanmakuTiming> | null = null;
+  try { saved = JSON.parse(localStorage.getItem(timingKey) ?? "null"); } catch { /* defaults */ }
+  return {
+    fixedDuration: boundedDanmakuTiming("fixedDuration", saved?.fixedDuration),
+    maxOnScreen: boundedDanmakuTiming("maxOnScreen", saved?.maxOnScreen),
+  };
+}
+
+export function saveDanmakuTiming(timing: DanmakuTiming) {
+  try { localStorage.setItem(timingKey, JSON.stringify({
+    fixedDuration: boundedDanmakuTiming("fixedDuration", timing.fixedDuration),
+    maxOnScreen: boundedDanmakuTiming("maxOnScreen", timing.maxOnScreen),
+  })); } catch { /* session only */ }
+}
+
 export interface ScheduledComment extends DanmakuComment { lane: number; width: number; end: number }
 /** Lane placement is computed from media timestamps, so pause, seek and speed changes stay synchronized. */
 export function scheduleDanmaku(comments: DanmakuComment[], width: number, lanes: number, duration: number,
-  measure: (text: string) => number): ScheduledComment[] {
+  measure: (text: string) => number, timing?: DanmakuTiming): ScheduledComment[] {
   const scrolling: (ScheduledComment | undefined)[] = Array(lanes);
   const fixedTop: number[] = Array(lanes).fill(-Infinity), fixedBottom = [...fixedTop];
   const output: ScheduledComment[] = [];
+  // Each duration class expires in start order; the combined active count is
+  // independent of lane availability and can be advanced in amortized O(1).
+  const fixedEnds: number[] = [], scrollingEnds: number[] = [];
+  let fixedHead = 0, scrollingHead = 0;
   for (const item of comments) {
+    const fixed = item.mode === 4 || item.mode === 5;
+    if (timing) {
+      while (fixedHead < fixedEnds.length && fixedEnds[fixedHead] <= item.time) fixedHead++;
+      while (scrollingHead < scrollingEnds.length && scrollingEnds[scrollingHead] <= item.time) scrollingHead++;
+      if (fixedEnds.length - fixedHead + scrollingEnds.length - scrollingHead >= timing.maxOnScreen) continue;
+    }
+    const lifetime = fixed ? (timing?.fixedDuration ?? duration) : duration;
+    const end = item.time + lifetime;
     const textWidth = Math.max(1, measure(item.text));
     let lane = -1;
-    if (item.mode === 4 || item.mode === 5) {
+    if (fixed) {
       const available = item.mode === 4 ? fixedBottom : fixedTop;
       lane = available.findIndex(end => end <= item.time);
-      if (lane >= 0) available[lane] = item.time + duration;
+      if (lane >= 0) available[lane] = end;
     } else {
       lane = scrolling.findIndex(prev => !prev || prev.end <= item.time || prev.mode === item.mode &&
         item.time - prev.time >= Math.max(prev.width / ((width + prev.width) / duration), duration - width / ((width + textWidth) / duration)));
     }
     if (lane < 0) continue;
-    const scheduled = { ...item, width: textWidth, lane, end: item.time + duration };
+    const scheduled = { ...item, width: textWidth, lane, end };
     output.push(scheduled);
-    if (item.mode === 1 || item.mode === 6) scrolling[lane] = scheduled;
+    if (timing) (fixed ? fixedEnds : scrollingEnds).push(end);
+    if (!fixed) scrolling[lane] = scheduled;
   }
   return output;
 }

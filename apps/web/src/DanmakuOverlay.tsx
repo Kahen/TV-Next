@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { filterDanmaku, scheduleDanmaku } from "./danmaku";
-import type { DanmakuComment } from "./danmaku";
+import type { DanmakuComment, DanmakuTiming } from "./danmaku";
 export interface DanmakuSettings { enabled: boolean; opacity: number; fontSize: number; area: number; duration: number; offset: number; blocked: string }
 export const defaultDanmakuSettings: DanmakuSettings = { enabled: true, opacity: 0.8, fontSize: 24, area: 0.5, duration: 8, offset: 0, blocked: "" };
-export default function DanmakuOverlay({ video, comments, settings, modeMask }: { video: RefObject<HTMLVideoElement | null>; comments: DanmakuComment[]; settings: DanmakuSettings; modeMask: number }) {
+export default function DanmakuOverlay({ video, comments, settings, modeMask, timing }: { video: RefObject<HTMLVideoElement | null>; comments: DanmakuComment[]; settings: DanmakuSettings; modeMask: number; timing: DanmakuTiming }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const surface = canvas.current, media = video.current;
@@ -22,7 +22,7 @@ export default function DanmakuOverlay({ video, comments, settings, modeMask }: 
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.font = `${settings.fontSize}px sans-serif`;
       schedule = scheduleDanmaku(visible, width,
-        Math.max(1, Math.floor(height * settings.area / (settings.fontSize + 8))), settings.duration, text => ctx.measureText(text).width);
+        Math.max(1, Math.floor(height * settings.area / (settings.fontSize + 8))), settings.duration, text => ctx.measureText(text).width, timing);
       draw();
     });
     observer.observe(surface);
@@ -36,8 +36,11 @@ export default function DanmakuOverlay({ video, comments, settings, modeMask }: 
         // Binary upper bound avoids walking future comments on every animation frame.
         let low = 0, high = schedule.length;
         while (low < high) { const mid = (low + high) >>> 1; if (schedule[mid].time <= now) low = mid + 1; else high = mid; }
-        for (let i = low - 1; i >= 0 && schedule[i].time > now - settings.duration; i--) {
-          const c = schedule[i], progress = (now - c.time) / settings.duration;
+        const longestDuration = Math.max(settings.duration, timing.fixedDuration);
+        for (let i = low - 1; i >= 0 && schedule[i].time > now - longestDuration; i--) {
+          const c = schedule[i];
+          if (now >= c.end) continue;
+          const progress = (now - c.time) / (c.end - c.time);
           const x = c.mode === 4 || c.mode === 5 ? (width - c.width) / 2 : c.mode === 6 ? -c.width + progress * (width + c.width) : width - progress * (width + c.width);
           const y = c.mode === 4 ? height - (c.lane + 1) * (settings.fontSize + 8) : c.lane * (settings.fontSize + 8);
           ctx.strokeStyle = c.color === "#000000" ? "#fff" : "#000";
@@ -49,6 +52,6 @@ export default function DanmakuOverlay({ video, comments, settings, modeMask }: 
     for (const event of ["play","pause","seeked","timeupdate"]) media.addEventListener(event,draw);
     frame = requestAnimationFrame(draw);
     return () => { for (const event of ["play","pause","seeked","timeupdate"]) media.removeEventListener(event,draw); cancelAnimationFrame(frame); observer.disconnect(); ctx.clearRect(0, 0, width, height); };
-  }, [video, comments, settings, modeMask]);
+  }, [video, comments, settings, modeMask, timing]);
   return <canvas ref={canvas} className="danmaku-overlay" aria-hidden="true"/>;
 }

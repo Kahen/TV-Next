@@ -20,7 +20,7 @@ import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import DanmakuOverlay, { defaultDanmakuSettings } from "./DanmakuOverlay";
 import DanmakuSearch from "./DanmakuSearch";
-import { combineDanmaku, danmakuModeChoices, loadDanmakuModes, parseDanmaku, saveDanmakuModes } from "./danmaku";
+import { boundedDanmakuTiming, combineDanmaku, danmakuModeChoices, danmakuTimingLimits, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuModes, saveDanmakuTiming } from "./danmaku";
 import type { DanmakuComment, DanmakuSource } from "./danmaku";
 import "./media-style.css";
 import EpgGuide from "./EpgGuide";
@@ -67,6 +67,8 @@ function cancelResourceRequests(requests: ResourceRequests) {
 export default function App() {
   const [danmaku, setDanmaku] = useState<DanmakuComment[]>([]);
   const [danmakuSettings, setDanmakuSettings] = useState(defaultDanmakuSettings);
+  const [danmakuTiming, setDanmakuTiming] = useState(loadDanmakuTiming);
+  useEffect(() => saveDanmakuTiming(danmakuTiming), [danmakuTiming]);
   const [danmakuModes, setDanmakuModes] = useState(loadDanmakuModes);
   useEffect(() => saveDanmakuModes(danmakuModes), [danmakuModes]);
   const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(() => loadDanmakuPreference(providerDanmakuAutoKey));
@@ -737,7 +739,7 @@ export default function App() {
           <video ref={videoRef} controls playsInline preload="metadata" aria-label="视频播放器" style={{objectFit: videoFit}}>
             {subtitleUrl && <track key={subtitleUrl} ref={externalSubtitleRef} kind="subtitles" label="外置字幕" srcLang="zh" src={subtitleUrl} default />}
           </video>
-          <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings} modeMask={danmakuModes}/>
+          <DanmakuOverlay video={videoRef} comments={danmaku} settings={danmakuSettings} modeMask={danmakuModes} timing={danmakuTiming}/>
           </div>
           {playerError && <p className="player-error" role="alert">{playerError}</p>}
           {(selected || localVideo) && <div className="player-actions">
@@ -826,7 +828,15 @@ export default function App() {
             <label>透明度<input type="range" min="0.1" max="1" step="0.1" value={danmakuSettings.opacity} onChange={e=>setDanmakuSettings(s=>({...s,opacity:Number(e.target.value)}))}/></label>
             <label>字号<input type="range" min="12" max="40" value={danmakuSettings.fontSize} onChange={e=>setDanmakuSettings(s=>({...s,fontSize:Number(e.target.value)}))}/></label>
             <label>显示区域<select value={danmakuSettings.area} onChange={e=>setDanmakuSettings(s=>({...s,area:Number(e.target.value)}))}><option value="0.25">1/4 屏</option><option value="0.5">半屏</option><option value="1">全屏</option></select></label>
-            <label>弹幕时长<input type="range" min="4" max="15" value={danmakuSettings.duration} onChange={e=>setDanmakuSettings(s=>({...s,duration:Number(e.target.value)}))}/></label>
+            <label>滚动弹幕时长<input type="range" min="3" max="15" value={danmakuSettings.duration} onChange={e=>setDanmakuSettings(s=>({...s,duration:Number(e.target.value)}))}/></label>
+            <label>固定弹幕时长（秒）<input type="range" step="1"
+              min={danmakuTimingLimits.fixedDuration.min} max={danmakuTimingLimits.fixedDuration.max}
+              value={danmakuTiming.fixedDuration} onChange={e=>{const value = Number(e.target.value);
+                setDanmakuTiming(s=>({...s,fixedDuration:boundedDanmakuTiming("fixedDuration", value)}));}}/></label>
+            <label>同屏弹幕上限<input type="range" step="1"
+              min={danmakuTimingLimits.maxOnScreen.min} max={danmakuTimingLimits.maxOnScreen.max}
+              value={danmakuTiming.maxOnScreen} onChange={e=>{const value = Number(e.target.value);
+                setDanmakuTiming(s=>({...s,maxOnScreen:boundedDanmakuTiming("maxOnScreen", value)}));}}/></label>
             <label>偏移（秒）<input type="number" min="-120" max="120" value={danmakuSettings.offset} onChange={e=>setDanmakuSettings(s=>({...s,offset:Math.max(-120,Math.min(120,Number(e.target.value)||0))}))}/></label>
             <label>屏蔽词（逗号分隔）<input maxLength={1000} value={danmakuSettings.blocked} onChange={e=>setDanmakuSettings(s=>({...s,blocked:e.target.value}))}/></label>
             <button onClick={() => {
