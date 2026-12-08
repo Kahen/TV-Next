@@ -279,6 +279,52 @@ it("only opts in to episode fallback, honors site opt-out, and gives attached re
   expect(lookup()).toHaveLength(2);
 });
 
+it.each(["approved", "stale", "invalid"] as const)(
+  "selects a %s subscription provider only for opted-in automatic search", async scenario => {
+    localStorage.setItem("tv-next-provider-danmaku-search-auto-v1", "on");
+    const id = scenario === "invalid" ? "https://unapproved.invalid/comment-search" : "1".repeat(64);
+    const queries: unknown[] = [];
+    const title = {id:"owned-provider",name:"Owned title"};
+    vi.mocked(requestJson).mockImplementation(async (path, body) => {
+      switch (path) {
+        case "/api/v1/subscriptions/load":
+          return {content:'{"danmaku":"https://ignored.invalid/route"}',danmakuProviderId:id,
+            sites:[{key:"owned",name:"Owned site",type:4,support:"http-spider",danmakuSearch:true}],depots:[],warnings:[],liveCount:0};
+        case "/api/v1/subscriptions/home":
+          return {categories:[],items:[title],page:1};
+        case "/api/v1/subscriptions/detail":
+          return {item:title,lines:[{name:"Line",episodes:["One","Two"].map(name=>({name,playable:true}))}]};
+        case "/api/v1/subscriptions/play": return {url:mediaUrl,name:"Provider title",lineName:"Line",danmaku:[]};
+        case "/api/v1/danmaku/search":
+          queries.push(body);
+          if (scenario === "stale" && (body as {providerId?:string}).providerId)
+            throw new Error("Unknown approved danmaku provider");
+          return [];
+        default: throw Error("Unexpected request " + path);
+      }
+    });
+    render(<App />);
+    fireEvent.click(screen.getByRole("button",{name:/影视目录/}));
+    fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
+    fireEvent.click(screen.getByRole("button",{name:"加载订阅"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Owned site"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Owned title"}));
+    fireEvent.click(await screen.findByRole("button",{name:"One"}));
+    const provider = await screen.findByLabelText("优先使用获准的订阅弹幕接口") as HTMLInputElement;
+    expect(provider.checked).toBe(false);
+    expect(queries).toEqual([{name:"Owned title",episode:"One"}]);
+    fireEvent.click(provider);
+    expect(queries).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button",{name:"Two"}));
+    await waitFor(()=>expect(queries).toHaveLength(2));
+    expect(queries[1]).toEqual({name:"Owned title",episode:"Two",...(scenario === "invalid" ? {} : {providerId:id})});
+    if (scenario === "stale") await screen.findByText("未能自动搜索弹幕，可检查服务器配置或手动搜索。");
+    expect(queries).toHaveLength(2);
+    expect(localStorage.getItem("tv-next-danmaku-use-approved-provider-v1")).toBe("on");
+    expect(Object.values(localStorage).join(" ")).not.toContain(id);
+  }
+);
+
 it("does not load a late automatic search match after the opt-in is switched off", async () => {
   localStorage.setItem("tv-next-provider-danmaku-search-auto-v1", "on");
   let active: AbortSignal | undefined;
