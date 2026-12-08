@@ -60,9 +60,9 @@ Turn on **自动加载站点附带弹幕** in the player (Web or iPhone/iPad) to
 
 The **弹幕类型** controls independently show or hide regular scrolling, reverse scrolling, fixed top, and fixed bottom comments, corresponding to the four supported modes in the [original TV display panel](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/ui/dialog/DanmakuSettingPanel.java#L99-L107). The choices are remembered on each device or browser and apply immediately to loaded comments without downloading them again. Hidden comments do not use display lanes. Positioned, subtitle-style and special/script modes are not implemented.
 
-### Web: fixed-comment duration and simultaneous-comment cap
+### Web and iPhone/iPad: fixed-comment duration and simultaneous-comment cap
 
-Top and bottom fixed comments can stay for 2–10 seconds (default 5), independently of scrolling duration. The same-screen limit applies across all enabled types (10–500, default 150), matching the [original TV limits and defaults](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/setting/DanmakuSetting.java#L185-L202). Browser-local choices apply to already loaded comments without refetching. The schedule uses media time, so expired fixed comments stop using their lanes when seeking and playing. iPhone/iPad still share a single duration and have no configurable same-screen cap.
+Top and bottom fixed comments can stay for 2–10 seconds (default 5), independently of scrolling duration. The same-screen limit applies across all enabled types (10–500, default 150), matching the [original TV limits and defaults](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/setting/DanmakuSetting.java#L185-L202). Browser- or device-local choices apply to already loaded comments without refetching. The schedule uses media time, so expired fixed comments stop using their lanes when seeking and playing.
 
 ### Web and iPhone/iPad: manually search for danmaku by title
 

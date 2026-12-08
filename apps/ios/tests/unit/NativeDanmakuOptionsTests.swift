@@ -17,6 +17,8 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         options.fontSize = 30
         options.area = 0.25
         options.duration = 12
+        options.fixedDuration = 3
+        options.maxOnScreen = 90
         options.offset = -45
         options.blocked = "spoiler,剧透"
         XCTAssertTrue(DanmakuOptionsStore.save(options, to: defaults))
@@ -103,6 +105,9 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         XCTAssertEqual(options.opacity, 0.4)
         XCTAssertEqual(options.offset, 10)
         XCTAssertNil(options.modeMask)
+        XCTAssertEqual(options.effectiveFixedDuration, 5)
+        XCTAssertEqual(options.effectiveMaxOnScreen, 150)
+        XCTAssertEqual(options.duration, 6)
         XCTAssertTrue(NativeDanmakuMode.allCases.allSatisfy { options.shows($0) })
 
         for mode in NativeDanmakuMode.allCases { options.setVisible(false, for: mode) }
@@ -116,6 +121,51 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), options)
         defaults.set(try JSONEncoder().encode(invalid), forKey: DanmakuOptionsStore.key)
         XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), DanmakuOptions())
+    }
+
+    func testInvalidTimingDoesNotOverwriteSavedPreferences() {
+        let (defaults, name) = isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+        var valid = DanmakuOptions()
+        valid.fixedDuration = 2
+        valid.maxOnScreen = 500
+        XCTAssertTrue(DanmakuOptionsStore.save(valid, to: defaults))
+        var invalid = valid
+        invalid.fixedDuration = .nan
+        XCTAssertFalse(DanmakuOptionsStore.save(invalid, to: defaults))
+        invalid.fixedDuration = 10
+        invalid.maxOnScreen = 501
+        XCTAssertFalse(DanmakuOptionsStore.save(invalid, to: defaults))
+        XCTAssertEqual(DanmakuOptionsStore.load(from: defaults), valid)
+    }
+
+    func testFixedCommentsExpireIndependentlyAndFreeTheLaneOnTheBoundary() throws {
+        let comments = try DanmakuParser.parse("""
+        <i><d p="0,5,25,0">Top</d><d p="0,1,25,0">Scroll</d>
+        <d p="1,5,25,0">Pending</d><d p="2,5,25,0">Next</d></i>
+        """)
+        var options = DanmakuOptions()
+        options.fixedDuration = 2
+        let schedule = options.scheduleDanmaku(comments, width: 800, lanes: 1) { _ in 120 }
+        XCTAssertEqual(schedule.map { $0.comment.text }, ["Top", "Scroll", "Next"])
+        XCTAssertEqual(schedule.map(\.end), [2, 8, 4])
+    }
+
+    func testSimultaneousLimitIsSharedAndHiddenCommentsDoNotCount() throws {
+        let fixed = String(repeating: #"<d p="0,5,25,0">Top</d>"#, count: 9)
+        let comments = try DanmakuParser.parse("<i>" + fixed + """
+        <d p="0,1,25,0">Scroll</d><d p="1,4,25,0">Capped</d>
+        <d p="2,6,25,0">Freed</d><d p="3,4,25,0">Bottom</d></i>
+        """)
+        var options = DanmakuOptions()
+        options.fixedDuration = 2
+        options.maxOnScreen = 10
+        let schedule = options.scheduleDanmaku(comments, width: 800, lanes: 20) { _ in 120 }
+        XCTAssertFalse(schedule.contains { $0.comment.text == "Capped" })
+        XCTAssertEqual(schedule.suffix(3).map(\.end), [8, 10, 5])
+        options.setVisible(false, for: .fixedTop)
+        let withoutTop = options.scheduleDanmaku(comments, width: 800, lanes: 20) { _ in 120 }
+        XCTAssertEqual(withoutTop.map { $0.comment.text }, ["Scroll", "Capped", "Freed", "Bottom"])
     }
 
     func testClearAndSuiteIsolation() {

@@ -2,16 +2,11 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-private struct PositionedDanmaku {
-    let comment: DanmakuComment
-    let lane: Int
-    let width: Double
-}
 struct DanmakuOverlay: View {
     let player: AVPlayer
     let comments: [DanmakuComment]
     let options: DanmakuOptions
-    @State private var positioned: [PositionedDanmaku] = []
+    @State private var positioned: [NativeScheduledDanmaku] = []
 
     var body: some View {
         GeometryReader { geometry in
@@ -26,9 +21,12 @@ struct DanmakuOverlay: View {
                             if positioned[middle].comment.time <= now { low = middle + 1 } else { high = middle }
                         }
                         var index = low - 1
-                        while index >= 0 && positioned[index].comment.time > now - options.duration {
+                        let longestDuration = max(options.duration, options.effectiveFixedDuration)
+                        while index >= 0 && positioned[index].comment.time > now - longestDuration {
                             let item = positioned[index], c = item.comment
-                            let progress = (now - c.time) / options.duration
+                            index -= 1
+                            guard now < item.end else { continue }
+                            let progress = (now - c.time) / (item.end - c.time)
                             let x = c.mode == 4 || c.mode == 5 ? (size.width - item.width) / 2 :
                                 c.mode == 6 ? -item.width + progress * (size.width + item.width) : size.width - progress * (size.width + item.width)
                             let y = c.mode == 4 ? size.height - Double(item.lane + 1) * (options.fontSize + 8) : Double(item.lane) * (options.fontSize + 8)
@@ -37,7 +35,6 @@ struct DanmakuOverlay: View {
                             var layer = context
                             layer.addFilter(.shadow(color: c.color == 0 ? .white : .black, radius: 1))
                             layer.draw(text, at: CGPoint(x: x, y: y), anchor: .topLeading)
-                            index -= 1
                         }
                     }
                 }
@@ -51,30 +48,10 @@ struct DanmakuOverlay: View {
         .accessibilityHidden(true)
     }
     private func layout(_ size: CGSize) {
-        let visible = options.renderableComments(comments)
-        guard !visible.isEmpty else { positioned = []; return }
         let count = max(1, Int(size.height * options.area / (options.fontSize + 8)))
-        var scrolling: [PositionedDanmaku?] = Array(repeating: nil, count: count)
-        var top = Array(repeating: -Double.infinity, count: count), bottom = top
-        var result: [PositionedDanmaku] = []
-        for c in visible {
-            let width = (c.text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: options.fontSize)]).width
-            var lane: Int?
-            if c.mode == 4 { lane = bottom.firstIndex { $0 <= c.time }; if let lane { bottom[lane] = c.time + options.duration } }
-            else if c.mode == 5 { lane = top.firstIndex { $0 <= c.time }; if let lane { top[lane] = c.time + options.duration } }
-            else {
-                lane = scrolling.firstIndex { previous in
-                    guard let p = previous else { return true }
-                    let gap = max(p.width / ((size.width + p.width) / options.duration), options.duration - size.width / ((size.width + width) / options.duration))
-                    return p.comment.time + options.duration <= c.time || p.comment.mode == c.mode && c.time - p.comment.time >= gap
-                }
-            }
-            if let lane {
-                let item = PositionedDanmaku(comment: c, lane: lane, width: width)
-                result.append(item)
-                if c.mode == 1 || c.mode == 6 { scrolling[lane] = item }
-            }
+        let font = UIFont.systemFont(ofSize: options.fontSize)
+        positioned = options.scheduleDanmaku(comments, width: size.width, lanes: count) { text in
+            (text as NSString).size(withAttributes: [.font: font]).width
         }
-        positioned = result
     }
 }
