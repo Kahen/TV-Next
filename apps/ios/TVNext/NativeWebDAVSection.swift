@@ -97,7 +97,10 @@ struct NativeWebDAVSection: View {
                             } label: {
                                 Label(NativeWebDAVCaptionReader.supported(entry) ? "加载字幕：" + entry.name : entry.name,
                                       systemImage: entry.isDirectory ? "folder" : NativeWebDAVCaptionReader.supported(entry) ? "captions.bubble" : "play.circle")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    // The row expands beyond the label on iPad. Make that
+                                    // entire area tappable, including the accessibility center.
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                             }
                             .disabled(busy || (!entry.isDirectory && !NativeWebDAV.playable(entry) &&
                                 !(canLoadCaption && NativeWebDAVCaptionReader.supported(entry))))
