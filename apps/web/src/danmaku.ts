@@ -32,6 +32,11 @@ export function parseDanmaku(text: string): DanmakuComment[] {
   }
   return output.sort((a, b) => a.time - b.time);
 }
+/** Keep the attached source first when the combined count hits the display budget. */
+export function combineDanmaku(attached: DanmakuComment[], searched: DanmakuComment[]): DanmakuComment[] {
+  return [...attached, ...searched.slice(0, Math.max(0, LIMIT - attached.length))]
+    .sort((a, b) => a.time - b.time);
+}
 export const danmakuModeChoices = [
   {mode: 1, bit: 1, label: "普通滚动弹幕"},
   {mode: 5, bit: 2, label: "顶部固定弹幕"},

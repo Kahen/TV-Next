@@ -20,7 +20,7 @@ import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import DanmakuOverlay, { defaultDanmakuSettings } from "./DanmakuOverlay";
 import DanmakuSearch from "./DanmakuSearch";
-import { danmakuModeChoices, loadDanmakuModes, parseDanmaku, saveDanmakuModes } from "./danmaku";
+import { combineDanmaku, danmakuModeChoices, loadDanmakuModes, parseDanmaku, saveDanmakuModes } from "./danmaku";
 import type { DanmakuComment, DanmakuSource } from "./danmaku";
 import "./media-style.css";
 import EpgGuide from "./EpgGuide";
@@ -38,10 +38,18 @@ type Tab = "playlist" | "config" | "media" | "epg" | "home";
 type Collection = "all" | "favorites" | "recent";
 type ResourceKind = "subtitle" | "danmaku";
 type ResourceRequests = Partial<Record<ResourceKind, AbortController>>;
-type AutomaticDanmakuKind = "attached" | "search";
+type AutomaticDanmakuKind = "attached" | "search" | "combined";
+type DanmakuWithAttached = "only-attached" | "merge" | "replace";
 const pictureFitKey = "tv-next-picture-fit-v1";
 const providerDanmakuAutoKey = "tv-next-provider-danmaku-auto-v1";
 const providerDanmakuSearchKey = "tv-next-provider-danmaku-search-auto-v1";
+const danmakuWithAttachedKey = "tv-next-provider-danmaku-with-attached-v1";
+function withAttached(value: unknown): DanmakuWithAttached {
+  return value === "merge" || value === "replace" ? value : "only-attached";
+}
+function loadWithAttached() {
+  try { return withAttached(localStorage.getItem(danmakuWithAttachedKey)); } catch { return "only-attached"; }
+}
 function loadDanmakuPreference(key: string) {
   try { return localStorage.getItem(key) === "on"; } catch { return false; }
 }
@@ -63,8 +71,9 @@ export default function App() {
   useEffect(() => saveDanmakuModes(danmakuModes), [danmakuModes]);
   const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(() => loadDanmakuPreference(providerDanmakuAutoKey));
   const [providerDanmakuSearch, setProviderDanmakuSearch] = useState(() => loadDanmakuPreference(providerDanmakuSearchKey));
+  const [danmakuWithAttached, setDanmakuWithAttached] = useState<DanmakuWithAttached>(loadWithAttached);
   // An auto-next callback can outlive the render that started playback.
-  const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, search: providerDanmakuSearch, display: danmakuSettings.enabled});
+  const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, search: providerDanmakuSearch, withAttached: danmakuWithAttached, display: danmakuSettings.enabled});
   const [providerDanmakuNotice, setProviderDanmakuNotice] = useState<{kind: AutomaticDanmakuKind; message: string} | null>(null);
   const automaticDanmakuRequest = useRef<{kind: AutomaticDanmakuKind; signal: AbortSignal} | null>(null);
   const [homeSession, setHomeSession] = useState(loadHomeSession);
@@ -211,10 +220,14 @@ export default function App() {
     const source = continuation && !channel.replay && Array.isArray(channel.danmaku) ? channel.danmaku[0] : undefined;
     const preferences = providerDanmakuPreferences.current;
     if (preferences.display && !channel.replay) {
-      if (source && preferences.auto && validMediaUrl(source.url)) {
-        void loadDanmakuSource(source.url, "attached");
-      } else if (!source && !channel.timeshift && preferences.search && continuation?.danmakuQuery) {
-        void loadDanmakuSource(continuation.danmakuQuery, "search");
+      const query = !channel.timeshift && preferences.search ? continuation?.danmakuQuery : undefined;
+      const attachedURL = source && preferences.auto && validMediaUrl(source.url) ? source.url : undefined;
+      if (source && query && preferences.withAttached !== "only-attached") {
+        void loadCombinedDanmaku(attachedURL, query, preferences.withAttached);
+      } else if (attachedURL) {
+        void loadDanmakuSource(attachedURL, "attached");
+      } else if (!source && query) {
+        void loadDanmakuSource(query, "search");
       }
     }
     setLibrary((state) => addRecent(state, channel));
@@ -492,22 +505,56 @@ export default function App() {
     }
   }
 
+  async function automaticMatch(query: EpisodeDanmakuQuery, signal: AbortSignal) {
+    const {name, episode} = query;
+    if (!name.trim() || [name, episode].some(value => value.length > 160 || /[\x00-\x1f\x7f-\x9f]/.test(value))) return;
+    const first = (await requestJson<DanmakuSource[]>("/api/v1/danmaku/search",
+      {name: name.trim(), episode: episode.trim()}, signal))[0];
+    return !signal.aborted && first && validMediaUrl(first.url) ? first.url : undefined;
+  }
+
+  async function loadComments(url: string, signal: AbortSignal) {
+    const result = await requestJson<{content: string}>("/api/v1/resources/text", {url}, signal);
+    return signal.aborted ? [] : parseDanmaku(result.content);
+  }
+
+  async function loadCombinedDanmaku(attachedURL: string | undefined, query: EpisodeDanmakuQuery,
+                                      mode: "merge" | "replace") {
+    const signal = beginResourceRequest("danmaku");
+    automaticDanmakuRequest.current = {kind: "combined", signal};
+    let attached: DanmakuComment[] = [], searched: DanmakuComment[] = [];
+    function update() {
+      if (signal.aborted) return;
+      setDanmaku(mode === "replace" ? (searched.length ? searched : attached) : combineDanmaku(attached, searched));
+    }
+    const results = await Promise.allSettled([
+      (async () => {
+        if (!attachedURL) return;
+        attached = await loadComments(attachedURL, signal);
+        update();
+      })(),
+      (async () => {
+        const url = await automaticMatch(query, signal);
+        if (!url || url === attachedURL || signal.aborted) return;
+        searched = await loadComments(url, signal);
+        update();
+      })()
+    ]);
+    if (!signal.aborted && results.some(result => result.status === "rejected")) {
+      setProviderDanmakuNotice({kind: "combined", message: "部分自动弹幕未能加载，可手动选择来源重试。"});
+    }
+    if (automaticDanmakuRequest.current?.signal === signal) automaticDanmakuRequest.current = null;
+  }
+
   async function loadDanmakuSource(source: string | EpisodeDanmakuQuery, automatic?: AutomaticDanmakuKind) {
     const signal = beginResourceRequest("danmaku");
     if (automatic) automaticDanmakuRequest.current = {kind: automatic, signal};
     setProviderDanmakuNotice(null);
     try {
-      let url: string;
-      if (typeof source === "string") url = source;
-      else {
-        const {name, episode} = source;
-        if (!name.trim() || [name, episode].some(value => value.length > 160 || /[\x00-\x1f\x7f-\x9f]/.test(value))) return;
-        const first = (await requestJson<DanmakuSource[]>("/api/v1/danmaku/search", {name: name.trim(), episode: episode.trim()}, signal))[0];
-        if (signal.aborted || !first || !validMediaUrl(first.url)) return;
-        url = first.url;
-      }
-      const result = await requestJson<{content: string}>("/api/v1/resources/text", {url}, signal);
-      if (!signal.aborted) setDanmaku(parseDanmaku(result.content));
+      const url = typeof source === "string" ? source : await automaticMatch(source, signal);
+      if (!url || signal.aborted) return;
+      const comments = await loadComments(url, signal);
+      if (!signal.aborted) setDanmaku(comments);
     } catch (err) {
       if (signal.aborted) return;
       if (automatic) setProviderDanmakuNotice({kind: automatic, message: automatic === "attached"
@@ -521,15 +568,24 @@ export default function App() {
 
   function stopAutomaticDanmaku(kind?: AutomaticDanmakuKind) {
     const pending = automaticDanmakuRequest.current;
-    if (pending && (!kind || pending.kind === kind)) {
+    if (pending && (!kind || pending.kind === kind || pending.kind === "combined")) {
       const request = resourceRequests.current.danmaku;
       if (request?.signal === pending.signal) request.abort();
       automaticDanmakuRequest.current = null;
     }
-    setProviderDanmakuNotice(current => !kind || current?.kind === kind ? null : current);
+    setProviderDanmakuNotice(current => !kind || current?.kind === kind ||
+      (current?.kind === "combined" && kind !== "combined") ? null : current);
   }
 
-  function changeAutomaticDanmaku(kind: AutomaticDanmakuKind, enabled: boolean) {
+  function changeDanmakuWithAttached(value: string) {
+    const mode = withAttached(value);
+    providerDanmakuPreferences.current.withAttached = mode;
+    setDanmakuWithAttached(mode);
+    stopAutomaticDanmaku("combined");
+    try { localStorage.setItem(danmakuWithAttachedKey, mode); } catch { /* session only */ }
+  }
+
+  function changeAutomaticDanmaku(kind: "attached" | "search", enabled: boolean) {
     if (kind === "attached") {
       providerDanmakuPreferences.current.auto = enabled;
       setProviderDanmakuAuto(enabled);
@@ -759,7 +815,11 @@ export default function App() {
             <label><input type="checkbox" checked={providerDanmakuAuto} onChange={e=>changeAutomaticDanmaku("attached", e.target.checked)}/>自动加载站点附带弹幕</label>
             <p className="hint">下次选集时，通过服务器加载该集附带的第一个弹幕源。</p>
             <label><input type="checkbox" checked={providerDanmakuSearch} onChange={e=>changeAutomaticDanmaku("search", e.target.checked)}/>无附带弹幕时自动搜索</label>
-            <p className="hint">开启后，播放没有附带弹幕的订阅剧集时，片名和集数会发送到服务器配置的弹幕接口。</p>
+            <label>已有站点弹幕时<select value={danmakuWithAttached} disabled={!providerDanmakuSearch}
+              onChange={e=>changeDanmakuWithAttached(e.target.value)}>
+              <option value="only-attached">不自动搜索</option><option value="merge">搜索并合并</option><option value="replace">搜索并优先显示结果</option>
+            </select></label>
+            <p className="hint">自动搜索会把片名和集数发送到服务器配置的弹幕接口。默认只搜索没有附带弹幕的剧集。</p>
             <DanmakuSearch key={playbackGeneration} playback={playbackSelection.current.signal}
               onSelect={url => void loadDanmakuSource(url)}/>
             {providerDanmakuNotice && <p className="hint" role="status">{providerDanmakuNotice.message}</p>}
