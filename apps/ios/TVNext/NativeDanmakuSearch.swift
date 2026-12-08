@@ -4,6 +4,21 @@ import Foundation
 struct NativeDanmakuSearchRequest: Encodable, Equatable {
     let name: String
     let episode: String
+
+    static func validated(name: String, episode: String) -> Self? {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, [name, episode].allSatisfy({ text in
+            text.utf16.count <= 160 && !text.unicodeScalars.contains { scalar in
+                scalar.value <= 31 || (127...159).contains(scalar.value)
+            }
+        }) else { return nil }
+        return Self(name: title, episode: episode.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    static func forEpisode(siteAllowsSearch: Bool?, name: String, episode: String) -> Self? {
+        guard siteAllowsSearch == true else { return nil }
+        return validated(name: name, episode: episode)
+    }
 }
 
 struct NativeDanmakuSearchContext: Hashable {
@@ -30,12 +45,7 @@ final class NativeDanmakuSearch: ObservableObject {
                 isCurrent: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
         cancel()
         guard isCurrent() else { return nil }
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, [name, episode].allSatisfy({ text in
-            text.utf16.count <= 160 && !text.unicodeScalars.contains { scalar in
-                scalar.value <= 31 || (127...159).contains(scalar.value)
-            }
-        }) else {
+        guard let body = NativeDanmakuSearchRequest.validated(name: name, episode: episode) else {
             notice = "请输入片名，片名和集数各不超过 160 个字符。"
             return nil
         }
@@ -43,7 +53,6 @@ final class NativeDanmakuSearch: ObservableObject {
             notice = "请先设置有效的 TV-Next 服务器地址。"
             return nil
         }
-        let body = NativeDanmakuSearchRequest(name: title, episode: episode.trimmingCharacters(in: .whitespacesAndNewlines))
         let fetch = self.fetch
         let id = request
         busy = true
@@ -84,7 +93,7 @@ final class NativeDanmakuSearch: ObservableObject {
         busy = false
     }
 
-    private static func httpURL(_ text: String) -> URL? {
+    static func httpURL(_ text: String) -> URL? {
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme), url.host?.isEmpty == false,
               url.user == nil, url.password == nil, url.fragment == nil else { return nil }

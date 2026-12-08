@@ -31,6 +31,8 @@ struct ContentView: View {
     @State private var remoteSubtitles: [NativePlaybackResource] = []
     @State private var remoteResourceGeneration: Int?
     @AppStorage("tv-next-native-provider-danmaku-auto-v1") private var providerDanmakuAuto = false
+    @AppStorage("tv-next-native-provider-danmaku-search-auto-v1") private var providerDanmakuSearch = false
+    @State private var episodeDanmakuQuery: NativeDanmakuSearchRequest?
     @State private var choosingDanmaku = false
     @State private var manualURL = ""
     @State private var quickPlayError: String?
@@ -105,12 +107,13 @@ struct ContentView: View {
                                         onCaption: loadWebDAVCaption).id("webdav")
                     NativeDLNASection(library: library, navigationRequest: navigationRequest,
                                       navigationDestination: scrollDestination).id("dlna")
-                    SubscriptionSection(serverURL: serverURL, session:homeSession, onPlay: { playback, title in
+                    SubscriptionSection(serverURL: serverURL, session:homeSession, onPlay: { playback, title, danmakuQuery in
                         let previousGeneration = library.playbackGeneration
                         library.play(TVChannel(name: title.isEmpty ? "订阅剧集" : title, url: playback.url, group: playback.lineName, logo: nil, tvgId: nil, headers:playback.headers, timeshift:playback.timeshift), providerSkipSegments: playback.skipSegments?.values ?? [])
                         guard library.playbackGeneration != previousGeneration else { return nil }
                         remoteResourceKey = playback.url
                         remoteDanmaku = playback.danmaku
+                        episodeDanmakuQuery = playback.timeshift == nil ? danmakuQuery : nil
                         remoteSubtitles = playback.subtitles
                         remoteResourceGeneration = library.playbackGeneration
                         return library.playbackGeneration
@@ -282,13 +285,15 @@ struct ContentView: View {
                 captionFileName = nil
                 captionOffsetSeconds = 0
                 danmaku = []
+                let search = episodeDanmakuQuery
+                episodeDanmakuQuery = nil
                 if generation != remoteResourceGeneration {
                     remoteDanmaku = []
                     remoteSubtitles = []
                     remoteResourceKey = nil
                     remoteResourceGeneration = nil
                 } else {
-                    autoLoadProviderDanmaku(generation: generation)
+                    autoLoadProviderDanmaku(generation: generation, search: search)
                 }
             }
             .onChange(of: serverURL) { _, _ in
@@ -296,9 +301,15 @@ struct ContentView: View {
                 remoteDanmakuLoader.cancel()
                 remoteSubtitles = []
                 remoteDanmaku = []
+                episodeDanmakuQuery = nil
+                remoteResourceKey = nil
+                remoteResourceGeneration = nil
             }
             .onChange(of: providerDanmakuAuto) { _, enabled in
-                if !enabled { remoteDanmakuLoader.stopAutomatic() }
+                if !enabled { remoteDanmakuLoader.stopAutomatic(.attached) }
+            }
+            .onChange(of: providerDanmakuSearch) { _, enabled in
+                if !enabled { remoteDanmakuLoader.stopAutomatic(.search) }
             }
             .onDisappear {
                 // Presenting fullscreen keeps the same selected item and overlay state.
@@ -363,6 +374,10 @@ struct ContentView: View {
                     .accessibilityIdentifier("provider-danmaku-auto-toggle")
                 Text("下次选集时，通过服务器加载该集附带的第一个弹幕源。")
                     .font(.caption2).foregroundStyle(.secondary)
+                Toggle("无附带弹幕时自动搜索", isOn: $providerDanmakuSearch)
+                    .accessibilityIdentifier("provider-danmaku-search-auto-toggle")
+                Text("下次选集时，把片名和集数发给服务器配置的弹幕接口。")
+                    .font(.caption2).foregroundStyle(.secondary)
                 if library.current != nil || library.localFileName != nil {
                     danmakuSearchPanel
                 }
@@ -393,9 +408,18 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func autoLoadProviderDanmaku(generation: Int) {
+    private func autoLoadProviderDanmaku(generation: Int, search: NativeDanmakuSearchRequest?) {
         let address = serverURL
-        guard let server = URL(string: address) else { return }
+        guard let server = NativeDanmakuSearch.httpURL(address) else { return }
+        if remoteDanmaku.isEmpty {
+            remoteDanmakuLoader.searchIfMissing(search, attached: remoteDanmaku, enabled: providerDanmakuSearch,
+                                              visible: danmakuOptions.enabled, api: TVNextAPI(server: server),
+                                              isCurrent: {
+                library.playbackGeneration == generation && remoteResourceGeneration == generation
+                    && serverURL == address && providerDanmakuSearch && danmakuOptions.enabled
+            }) { danmaku = $0 }
+            return
+        }
         remoteDanmakuLoader.loadFirst(remoteDanmaku, enabled: providerDanmakuAuto, visible: danmakuOptions.enabled,
                                      api: TVNextAPI(server: server), isCurrent: {
             library.playbackGeneration == generation && remoteResourceGeneration == generation
