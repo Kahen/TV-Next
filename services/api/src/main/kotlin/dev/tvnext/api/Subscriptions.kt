@@ -1,5 +1,6 @@
 package dev.tvnext.api
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
@@ -23,11 +24,13 @@ data class SubscriptionSite(val key: String, val name: String, val type: Int, va
     val hidden: Boolean, val categories: List<String>, val support: String, val danmakuSearch: Boolean = true)
 data class SubscriptionDepot(val name: String, val url: String)
 data class SubscriptionDocument(val content: String, val url: String, val sites: List<SubscriptionSite>,
-    val depots: List<SubscriptionDepot>, val liveCount: Int, val warnings: List<String>)
+    val depots: List<SubscriptionDepot>, val liveCount: Int, val warnings: List<String>,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val danmakuProviderId: String? = null)
 
 /** Port of Decoder/VodConfig/Site/ExtAdapter semantics from Kahen/TV release 0af3b31 (GPL-3.0). */
 @Service
-class Subscriptions(private val mapper: ObjectMapper, private val transport: ProviderTransport, private val spiderPolicy: SpiderPolicy = SpiderPolicy()) {
+class Subscriptions(private val mapper: ObjectMapper, private val transport: ProviderTransport,
+    private val spiderPolicy: SpiderPolicy = SpiderPolicy(), private val danmakuSearch: DanmakuSearch? = null) {
     // Upstream Gson accepts comments. Keep this compatibility local to subscription
     // documents: authentication, RPC and other JSON endpoints remain strict.
     private val configReader = mapper.reader()
@@ -71,8 +74,10 @@ class Subscriptions(private val mapper: ObjectMapper, private val transport: Pro
             val url = it.path("url").asText("")
             if (runCatching { httpUri(url) }.isFailure) null else SubscriptionDepot(it.path("name").asText(url).take(200), url)
         }.orEmpty()
+        val danmakuProviderId = root.path("danmaku").takeIf { it.isTextual }
+            ?.asText()?.let { danmakuSearch?.approvedProviderId(it) }
         val document = SubscriptionDocument(root.toString(), base?.toString().orEmpty(), sites, depots,
-            root.path("lives").takeIf { it.isArray }?.size() ?: 0, warnings)
+            root.path("lives").takeIf { it.isArray }?.size() ?: 0, warnings, danmakuProviderId)
         if (mapper.writeValueAsBytes(document).size > 3_145_728) bad("Normalized subscription response exceeds 3 MiB")
         return document
     }
@@ -114,6 +119,8 @@ class Subscriptions(private val mapper: ObjectMapper, private val transport: Pro
         if (depth > 40) bad("Subscription nesting limit")
         when {
             node.isObject -> (node as ObjectNode).fields().asSequence().toList().forEach { (key, value) ->
+                // Search endpoints are exact absolute declarations, not resolved media URLs.
+                if (depth == 0 && key == "danmaku") return@forEach
                 if (value.isTextual && base != null && value.asText().let { it.startsWith("./") || it.startsWith("../") || it.startsWith("//") })
                     node.put(key, base.resolve(value.asText()).toString())
                 else resolveNode(value, base, depth + 1)

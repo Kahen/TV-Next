@@ -71,6 +71,59 @@ class DanmakuSearchTest {
         assertTrue(fixture.requests.isEmpty())
     }
 
+    @Test fun subscriptionCanSelectOnlyAnExactlyApprovedTemplateAndLoadingNeverSearches() {
+        val transport = Fixture()
+        val approved = "https://approved.invalid/find?title={name}&ep={episode}"
+        val fallback = "https://default.invalid/search"
+        val search = DanmakuSearch(transport, mapper, fallback, mapper.writeValueAsString(listOf(approved)))
+        val subscriptions = Subscriptions(mapper, transport, danmakuSearch = search)
+        fun load(declaration: Any) = subscriptions.load(SubscriptionRequest(
+            content = mapper.writeValueAsString(mapOf("danmaku" to declaration)),
+            url = "https://approved.invalid/subscription.json",
+        ))
+        val selected = load(approved)
+        val id = assertNotNull(selected.danmakuProviderId)
+        assertEquals(64, id.length)
+        assertEquals(id, mapper.readTree(mapper.writeValueAsString(selected)).path("danmakuProviderId").asText())
+        for (unapproved in listOf(approved + "&extra=1", "./find?title={name}&ep={episode}",
+            "https://approved.invalid/other?title={name}", fallback, mapOf("url" to approved))) {
+            val rejected = load(unapproved)
+            assertNull(rejected.danmakuProviderId)
+            assertFalse(mapper.readTree(mapper.writeValueAsString(rejected)).has("danmakuProviderId"))
+        }
+        assertTrue(transport.requests.isEmpty())
+        search.search(DanmakuSearchRequest("Fixture", "02", id))
+        search.search(DanmakuSearchRequest("Legacy"))
+        assertEquals(listOf(
+            URI("https://approved.invalid/find?title=Fixture&ep=02") to null,
+            URI(fallback) to "name=Legacy&episode=",
+        ), transport.requests)
+        for (unknown in listOf("", "0".repeat(64), approved)) {
+            assertEquals(HttpStatus.BAD_REQUEST, assertFailsWith<ResponseStatusException> {
+                search.search(DanmakuSearchRequest("Do not send", providerId = unknown))
+            }.statusCode)
+        }
+        assertEquals(2, transport.requests.size, "Invalid selections must not fall back or send a title")
+    }
+
+    @Test fun allowlistIsOptionalAndValidatesAllEntriesWithoutNetworkCalls() {
+        val transport = Fixture()
+        val allowed = "https://approved.invalid/search"
+        val registry = mapper.writeValueAsString(listOf(allowed))
+        val operator = DanmakuSearch(transport, mapper, "", registry)
+        val id = assertNotNull(operator.approvedProviderId(allowed))
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, assertFailsWith<ResponseStatusException> {
+            operator.search(DanmakuSearchRequest("No selection"))
+        }.statusCode)
+        assertEquals(emptyList(), operator.search(DanmakuSearchRequest("Explicit", providerId = id)))
+        assertEquals(URI(allowed) to "name=Explicit&episode=", transport.requests.single())
+        for (invalid in listOf("null", "{}", "[1]", "[] []", mapper.writeValueAsString(List(17) { allowed }),
+            mapper.writeValueAsString(listOf("https://{name}.invalid/search")))) {
+            assertFailsWith<IllegalArgumentException> { DanmakuSearch(transport, mapper, "", invalid) }
+        }
+        assertEquals(1, transport.requests.size)
+    }
+
     @Test fun malformedOrOversizedResponseIsRejected() {
         val fixture = Fixture()
         val provider = DanmakuSearch(fixture, mapper, "https://provider.invalid/search")
