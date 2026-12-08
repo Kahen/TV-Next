@@ -4,6 +4,23 @@ import Foundation
 struct NativeDanmakuSearchRequest: Encodable, Equatable {
     let name: String
     let episode: String
+    let providerId: String?
+
+    init(name: String, episode: String, providerId: String? = nil) {
+        self.name = name
+        self.episode = episode
+        self.providerId = Self.approvedID(providerId)
+    }
+
+    func preferringApprovedProvider(_ enabled: Bool) -> Self {
+        Self(name: name, episode: episode, providerId: enabled ? providerId : nil)
+    }
+
+    private static func approvedID(_ value: String?) -> String? {
+        guard let value, value.utf8.count == 64,
+              value.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        return value
+    }
 
     static func validated(name: String, episode: String) -> Self? {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -15,9 +32,10 @@ struct NativeDanmakuSearchRequest: Encodable, Equatable {
         return Self(name: title, episode: episode.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    static func forEpisode(siteAllowsSearch: Bool?, name: String, episode: String) -> Self? {
-        guard siteAllowsSearch == true else { return nil }
-        return validated(name: name, episode: episode)
+    static func forEpisode(siteAllowsSearch: Bool?, name: String, episode: String,
+                           approvedProviderId: String? = nil) -> Self? {
+        guard siteAllowsSearch == true, let query = validated(name: name, episode: episode) else { return nil }
+        return Self(name: query.name, episode: query.episode, providerId: approvedProviderId)
     }
 }
 

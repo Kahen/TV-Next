@@ -9,6 +9,7 @@ struct NativeSubscription: Decodable {
     }
     struct Depot: Decodable, Identifiable { let name: String; let url: String; var id: String { url } }
     let content: String; let url: String; let sites: [Site]; let depots: [Depot]; let liveCount: Int; let warnings: [String]
+    let danmakuProviderId: String?
 }
 struct NativeMediaItem: Decodable, Identifiable {
     let id: String; let name: String; let remarks: String?; let folder: Bool?; let action: String?

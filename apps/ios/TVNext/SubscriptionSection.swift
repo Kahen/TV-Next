@@ -407,7 +407,7 @@ struct SubscriptionSection: View {
         var r = request(); r.vodId = detail.item.id; r.lineIndex = selectedLine; r.episodeIndex = index
         let search = NativeDanmakuSearchRequest.forEpisode(
             siteAllowsSearch: document?.sites.first(where: { $0.key == r.siteKey })?.danmakuSearch,
-            name: detail.item.name, episode: selectedEpisode.name)
+            name: detail.item.name, episode: selectedEpisode.name, approvedProviderId: document?.danmakuProviderId)
         run { api, id in
             let result: NativeMediaPlayback = try await api.request("subscriptions/play",body:r)
             guard generation == id, !Task.isCancelled, line == selectedLine else { return }

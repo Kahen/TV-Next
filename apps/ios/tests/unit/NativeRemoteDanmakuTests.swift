@@ -246,6 +246,42 @@ final class NativeRemoteDanmakuTests: XCTestCase {
         XCTAssertEqual(combined.last, attached)
     }
 
+    func testApprovedProviderIsOptInAndLegacyDocumentNeedsNoSelector() throws {
+        let id = String(repeating: "a", count: 64)
+        let legacy = #"{"content":"{}","url":"","sites":[],"depots":[],"liveCount":0,"warnings":[]}"#
+        let withID = String(legacy.dropLast()) + ",\"danmakuProviderId\":\"\(id)\"}"
+        let decoder = JSONDecoder()
+        XCTAssertNil(try decoder.decode(NativeSubscription.self, from: Data(legacy.utf8)).danmakuProviderId)
+        let document = try decoder.decode(NativeSubscription.self, from: Data(withID.utf8))
+        let episode = try XCTUnwrap(NativeDanmakuSearchRequest.forEpisode(
+            siteAllowsSearch: true, name: "Owned", episode: "Two", approvedProviderId: document.danmakuProviderId))
+        XCTAssertNil(episode.preferringApprovedProvider(false).providerId)
+        XCTAssertEqual(episode.preferringApprovedProvider(true).providerId, id)
+        let body = try JSONEncoder().encode(episode.preferringApprovedProvider(true))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: String])
+        XCTAssertEqual(fields, ["name":"Owned","episode":"Two","providerId":id])
+        for bad in ["https://unapproved.invalid/comments", id + "\n", String(repeating: "A", count: 64)] {
+            XCTAssertNil(NativeDanmakuSearchRequest.forEpisode(siteAllowsSearch: true,
+                name: "Owned", episode: "Two", approvedProviderId: bad)?.preferringApprovedProvider(true).providerId)
+        }
+        XCTAssertNil(NativeDanmakuSearchRequest.forEpisode(siteAllowsSearch: false,
+            name: "Owned", episode: "Two", approvedProviderId: id))
+    }
+
+    func testRefusedProviderIsNotRetriedAgainstDefault() async {
+        let id = String(repeating: "a", count: 64)
+        var requested: [NativeDanmakuSearchRequest] = []
+        let loader = NativeRemoteDanmakuLoader(search: { _, query in
+            requested.append(query)
+            throw NativeRequestError.message("Unknown approved danmaku provider")
+        }, fetch: { _, _ in XCTFail("Refused search must not load a resource"); return "" })
+        let task = loader.searchIfMissing(.init(name: "Owned", episode: "Two", providerId: id), attached: [],
+            enabled: true, visible: true, api: api, isCurrent: { true }) { _ in XCTFail() }
+        await task?.value
+        XCTAssertEqual(requested, [.init(name: "Owned", episode: "Two", providerId: id)])
+        XCTAssertNotNil(loader.automaticError)
+    }
+
     func testAutomaticFailureShowsNonblockingNoticeAndManualRetryRemainsAvailable() async {
         let loader = NativeRemoteDanmakuLoader(fetch: { _, _ in "Not comments" })
         var manualFailed = false
