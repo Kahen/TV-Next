@@ -93,3 +93,7 @@ On iPhone/iPad, **优先使用获准的订阅弹幕接口** is a separate defaul
 ### Web: remember subscription playback speed per title
 
 Selecting an existing browser playback speed keeps it for that subscription title across episodes, including a media reload. Choosing 1× clears the saved choice. Another title, a direct or local file, live playback and replay start at 1×. As with Web audio/subtitle track preferences, only a bounded browser-local map keyed by the subscription/site/title SHA-256 digest is saved, not stream URLs or titles. This matches [the original TV's per-title history behavior](https://github.com/FongMi/TV/blob/cdc311120b03c310f8b475ae89108b6e178a052d/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java#L578-L583), not its full range of speeds or long-press controls.
+
+### iPhone/iPad: remember subscription playback speed per title
+
+The app and system playback controls save supported rates for the selected subscription title; episode/line changes and subscription retry restore that rate before playback. Choosing 1× clears the choice. Other titles, local files, direct channels, live time-shift, and replay do not inherit it. The device stores at most 100 title digests and rates, not media URLs, subscription text, or title names. This matches [the original TV's per-title history behavior](https://github.com/FongMi/TV/blob/cdc311120b03c310f8b475ae89108b6e178a052d/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java#L578-L583) for TV-Next's existing speed choices.

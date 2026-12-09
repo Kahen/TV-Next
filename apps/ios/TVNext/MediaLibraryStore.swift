@@ -12,6 +12,22 @@ private struct SavedLibrary: Codable {
     let recentTimes: [String:Double]?
 }
 
+/// A subscription title is independent from any episode, line, or playback URL.
+struct NativePlaybackSpeedTitle {
+    fileprivate let digest: String
+
+    init?(subscription: String, site: String, title: String) {
+        guard !subscription.isEmpty, !site.isEmpty, !title.isEmpty,
+              let bytes = try? JSONEncoder().encode([subscription, site, title]) else { return nil }
+        digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+private struct NativePlaybackSpeedChoice: Codable {
+    let digest: String
+    let speed: Float
+}
+
 private struct NativeAudioPreference: Codable {
     let urlDigest: String
     let displayName: String
@@ -460,13 +476,44 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     @Published private(set) var playbackSpeed: Float = 1.0
+    private let playbackSpeedStorageKey = "tv-next-native-playback-speed-v1"
+    private var playbackSpeedTitle: NativePlaybackSpeedTitle?
+
+    private func savedPlaybackSpeeds() -> [NativePlaybackSpeedChoice] {
+        guard let data = defaults.data(forKey: playbackSpeedStorageKey), data.count <= 16_384,
+              let entries = try? JSONDecoder().decode([NativePlaybackSpeedChoice].self, from: data)
+        else { return [] }
+        return entries.suffix(100).filter {
+            $0.digest.utf8.count == 64 && $0.digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } &&
+            $0.speed != 1 && NativePlaybackCommand.acceptsRemoteRate($0.speed)
+        }
+    }
+
+    private func applyPlaybackSpeed(_ speed: Float) {
+        playbackSpeed = speed
+        player.defaultRate = speed
+        if player.timeControlStatus == .playing { player.rate = speed }
+    }
+
+    private func beginPlaybackSpeedScope(_ title: NativePlaybackSpeedTitle?) {
+        playbackSpeedTitle = title
+        let saved = title.flatMap { key in savedPlaybackSpeeds().last { $0.digest == key.digest } }
+        applyPlaybackSpeed(saved?.speed ?? 1)
+    }
 
     func setPlaybackSpeed(_ speed: Float) {
         guard speed.isFinite else { return }
         let accepted = min(2, max(0.75, speed))
-        playbackSpeed = accepted
-        player.defaultRate = accepted
-        if player.timeControlStatus == .playing { player.rate = accepted }
+        applyPlaybackSpeed(accepted)
+        if let title = playbackSpeedTitle, NativePlaybackCommand.acceptsRemoteRate(accepted) {
+            var choices = savedPlaybackSpeeds().filter { $0.digest != title.digest }
+            if accepted != 1 { choices.append(.init(digest: title.digest, speed: accepted)) }
+            if choices.isEmpty {
+                defaults.removeObject(forKey: playbackSpeedStorageKey)
+            } else if let data = try? JSONEncoder().encode(Array(choices.suffix(100))) {
+                defaults.set(data, forKey: playbackSpeedStorageKey)
+            }
+        }
         updateSystemMetadata()
     }
     private let storageKey = "tv-next-library-v1"
@@ -600,7 +647,8 @@ final class MediaLibraryStore: ObservableObject {
         favorites.contains(channel.url)
     }
 
-    func play(_ channel: TVChannel, providerSkipSegments: [NativeProviderSkipSegment] = []) {
+    func play(_ channel: TVChannel, providerSkipSegments: [NativeProviderSkipSegment] = [],
+              speedTitle: NativePlaybackSpeedTitle? = nil) {
         playbackError = nil
         guard MediaAddress.valid(channel.url), let url = URL(string: channel.url) else { return }
         playbackGeneration += 1
@@ -617,6 +665,7 @@ final class MediaLibraryStore: ObservableObject {
                 guard replay.expiresAt > Int64(Date().timeIntervalSince1970*1000) else { throw NativeRequestError.message("回放会话已过期，请重新选择时间。") }
                 savePosition();cancelRelay()
                 activeRelay=(api,address.ticket);requestedChannel=channel
+                beginPlaybackSpeedScope(nil)
                 playResolved(channel,address.url)
             } catch { playbackError=error.localizedDescription }
             return
@@ -628,6 +677,7 @@ final class MediaLibraryStore: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         resetMediaSelections()
+        beginPlaybackSpeedScope(channel.timeshift == nil ? speedTitle : nil)
         requestedChannel = channel
         if channel.headersRequired == true {
             playbackError = "媒体库未保存此来源的私密请求头，请重新加载订阅后播放。"
@@ -729,6 +779,7 @@ final class MediaLibraryStore: ObservableObject {
         player.replaceCurrentItem(with: nil)
         LocalMediaStager.discard(currentLocalFile)
         currentLocalFile = file
+        beginPlaybackSpeedScope(nil)
         localFileName = name
         current = nil
         introOutroMarkers = nil
@@ -916,7 +967,7 @@ final class MediaLibraryStore: ObservableObject {
         else if let requestedChannel {
             let segments = providerSkipGeneration == playbackGeneration && providerSkipURL == requestedChannel.url
                 ? providerSkipData : []
-            play(requestedChannel, providerSkipSegments: segments)
+            play(requestedChannel, providerSkipSegments: segments, speedTitle: playbackSpeedTitle)
         }
         else if let file = currentLocalFile, let name = localFileName {
             // Reuse the staged file; playLocalFile would discard it before reopening.
@@ -1124,6 +1175,8 @@ final class MediaLibraryStore: ObservableObject {
         defaults.removeObject(forKey: audioPreferenceStorageKey)
         subtitlePreferences = []
         defaults.removeObject(forKey: subtitlePreferenceStorageKey)
+        defaults.removeObject(forKey: playbackSpeedStorageKey)
+        beginPlaybackSpeedScope(nil)
     }
 
     private func restore() {
