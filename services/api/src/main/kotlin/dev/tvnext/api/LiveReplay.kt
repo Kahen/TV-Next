@@ -88,11 +88,14 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
         private const val DAY = 86_400_000L
         // Catchup.java uses Java time patterns. Compile only our bounded, URL-safe
         // subset rather than passing provider-supplied format strings to the formatter.
-        private val catchupDateFormats = setOf(
+        private val catchupOffsetFormats = setOf("XX", "XXX", "xx", "xxx").flatMap { offset ->
+            listOf("yyyy-MM-dd'T'HH:mm:ss$offset", "yyyy-MM-dd'T'HH:mm:ss.SSS$offset")
+        }.toSet()
+        private val catchupDateFormats = (setOf(
             "yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmmss", "HH:mm:ss",
             "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS",
             "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
-        ).associateWith { DateTimeFormatter.ofPattern(it, Locale.ROOT) }
+        ) + catchupOffsetFormats).associateWith { DateTimeFormatter.ofPattern(it, Locale.ROOT) }
         private val pltv = LiveCatchup(
             source = "?playseek=${'$'}{(b)yyyyMMddHHmmss}-${'$'}{(e)yyyyMMddHHmmss}",
             regex = "/PLTV/",
@@ -156,7 +159,9 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
                             val formatZone = if (utc) ZoneId.of("UTC") else zone
                             if (pattern.endsWith("'Z'") && formatZone.rules.getOffset(instant).totalSeconds != 0)
                                 fail("Catchup time marked Z must use UTC", HttpStatus.UNPROCESSABLE_ENTITY)
-                            formatter.withZone(formatZone).format(instant)
+                            val formatted = formatter.withZone(formatZone).format(instant)
+                            // Preserve positive offsets through form-style query decoding.
+                            if (pattern in catchupOffsetFormats) formatted.replace("+", "%2B") else formatted
                         }
                     }
                     else -> fail("Unsupported catchup token", HttpStatus.UNPROCESSABLE_ENTITY)
