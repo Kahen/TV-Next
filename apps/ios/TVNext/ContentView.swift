@@ -34,6 +34,8 @@ struct ContentView: View {
     @AppStorage("tv-next-native-provider-danmaku-search-auto-v1") private var providerDanmakuSearch = false
     @AppStorage("tv-next-native-provider-danmaku-with-attached-v1")
     private var attachedDanmakuPolicy: NativeAttachedDanmakuPolicy = .onlyAttached
+    @AppStorage("tv-next-native-danmaku-use-approved-provider-v1")
+    private var useApprovedDanmakuProvider = false
     @State private var episodeDanmakuQuery: NativeDanmakuSearchRequest?
     @State private var choosingDanmaku = false
     @State private var manualURL = ""
@@ -313,6 +315,9 @@ struct ContentView: View {
             .onChange(of: providerDanmakuSearch) { _, enabled in
                 if !enabled { remoteDanmakuLoader.stopAutomatic(.search) }
             }
+            .onChange(of: useApprovedDanmakuProvider) { _, _ in
+                remoteDanmakuLoader.stopAutomatic(.search)
+            }
             .onChange(of: attachedDanmakuPolicy) { _, _ in
                 remoteDanmakuLoader.stopAutomatic(.combined)
             }
@@ -381,6 +386,11 @@ struct ContentView: View {
                     .font(.caption2).foregroundStyle(.secondary)
                 Toggle("无附带弹幕时自动搜索", isOn: $providerDanmakuSearch)
                     .accessibilityIdentifier("provider-danmaku-search-auto-toggle")
+                Toggle("优先使用获准的订阅弹幕接口", isOn: $useApprovedDanmakuProvider)
+                    .disabled(!providerDanmakuSearch)
+                    .accessibilityIdentifier("use-approved-danmaku-provider")
+                Text("开启后，下次自动搜索会把片名和集数发给管理员批准的订阅接口；没有获准接口时仍使用服务器默认接口。")
+                    .font(.caption2).foregroundStyle(.secondary)
                 Picker("已有站点弹幕时", selection: $attachedDanmakuPolicy) {
                     ForEach(NativeAttachedDanmakuPolicy.allCases) { policy in
                         Text(policy.label).tag(policy)
@@ -450,24 +460,28 @@ struct ContentView: View {
     private func autoLoadProviderDanmaku(generation: Int, search: NativeDanmakuSearchRequest?) {
         let address = serverURL
         guard let server = NativeDanmakuSearch.httpURL(address) else { return }
+        let preferApproved = useApprovedDanmakuProvider
+        let routed = search?.preferringApprovedProvider(preferApproved)
         if remoteDanmaku.isEmpty {
-            remoteDanmakuLoader.searchIfMissing(search, attached: remoteDanmaku, enabled: providerDanmakuSearch,
+            remoteDanmakuLoader.searchIfMissing(routed, attached: remoteDanmaku, enabled: providerDanmakuSearch,
                                               visible: danmakuOptions.enabled, api: TVNextAPI(server: server),
                                               isCurrent: {
                 library.playbackGeneration == generation && remoteResourceGeneration == generation
                     && serverURL == address && providerDanmakuSearch && danmakuOptions.enabled
+                    && useApprovedDanmakuProvider == preferApproved
             }) { danmaku = $0 }
             return
         }
-        if providerDanmakuSearch, let search, attachedDanmakuPolicy != .onlyAttached {
+        if providerDanmakuSearch, let routed, attachedDanmakuPolicy != .onlyAttached {
             let policy = attachedDanmakuPolicy
             let loadsAttached = providerDanmakuAuto
-            remoteDanmakuLoader.searchWithAttached(search, attached: remoteDanmaku, loadAttached: loadsAttached,
+            remoteDanmakuLoader.searchWithAttached(routed, attached: remoteDanmaku, loadAttached: loadsAttached,
                                                    policy: policy, visible: danmakuOptions.enabled,
                                                    api: TVNextAPI(server: server), isCurrent: {
                 library.playbackGeneration == generation && remoteResourceGeneration == generation
                     && serverURL == address && providerDanmakuSearch && danmakuOptions.enabled
                     && attachedDanmakuPolicy == policy && providerDanmakuAuto == loadsAttached
+                    && useApprovedDanmakuProvider == preferApproved
             }) { danmaku = $0 }
             return
         }
