@@ -89,6 +89,59 @@ class SubscriptionJsonParserTest {
         assertEquals(2, transport.parserCalls.size)
     }
 
+    @Test fun defaultJxParserRequiresOptInAndPreservesExplicitSelection() {
+        val transport = Transport(fixture)
+        val second = "https://parser.example/another?url="
+        val allowed = """["$prefix","$second"]"""
+        val first = declarations().removeSurrounding("[", "]")
+        val next = declarations(second).removeSurrounding("[", "]").replace("owned", "another")
+        val config = """{"sites":[{"key":"test","type":4,"api":"https://video.example/api","header":{"Cookie":"site-private"}}],"parses":[$first,$next]}"""
+        val request = SiteRequest(content = config, siteKey = "test", vodId = "v1")
+        fun service(enabled: Boolean) = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper),
+            transport, XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, allowed, enabled))
+
+        transport.resolved = """{"url":"$media","header":{"Cookie":"parser-private"}}"""
+        transport.player = """{"url":"$page","jx":1,"header":{"Cookie":"player-private"},"danmaku":"https://video.example/comments.xml"}"""
+        assertEquals(422, assertFailsWith<ResponseStatusException> { service(false).play(request) }.statusCode.value())
+        assertTrue(transport.parserCalls.isEmpty())
+        val enabled = service(true)
+        val playback = enabled.play(request)
+        assertEquals(media, playback.url)
+        assertTrue(playback.headers.isEmpty())
+        assertEquals("https://video.example/comments.xml", playback.danmaku.single().url)
+        assertEquals("/resolve", transport.parserCalls.single().path)
+
+        transport.player = """{"url":"$page","jx":1,"playUrl":"parse:another"}"""
+        assertEquals(media, enabled.play(request).url)
+        assertEquals("/another", transport.parserCalls.last().path)
+        transport.player = """{"url":"$page","jx":1,"playUrl":"json:$second"}"""
+        assertEquals(media, enabled.play(request).url)
+        assertEquals(listOf("/resolve","/another","/another"), transport.parserCalls.map(URI::getPath))
+    }
+
+    @Test fun defaultJxParserCannotSkipEntriesOrGuessFromMalformedResults() {
+        val transport = Transport(fixture)
+        val service = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper),
+            transport, XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, """["$prefix"]""", true))
+        fun request(parses: String) = SiteRequest(content =
+            """{"sites":[{"key":"test","type":4,"api":"https://video.example/api"}],"parses":$parses}""",
+            siteKey = "test", vodId = "v1")
+        val approved = declarations().removeSurrounding("[", "]")
+        transport.player = """{"url":"$page","jx":1,"playUrl":""}"""
+        for (first in listOf(declarations(type = 0), declarations(type = 3), declarations(prefix + "unapproved"))) {
+            val invalidFirst = request("[${first.removeSurrounding("[", "]")},$approved]")
+            assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(invalidFirst) }.statusCode.value())
+        }
+        assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request("[]")) }.statusCode.value())
+        for (result in listOf("""{"url":"$page","parse":1}""", """{"url":"$page","jx":1,"playUrl":{}}""",
+            """{"url":"$page","jx":1,"playUrl":"parse:unknown"}""", """{"url":"$page","jx":1,"drm":{}}""",
+            """{"url":"https://another.example/video","jx":1}""")) {
+            transport.player = result
+            assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request(declarations())) }.statusCode.value())
+        }
+        assertTrue(transport.parserCalls.isEmpty())
+    }
+
     @Test fun unapprovedAndAmbiguousParsersNeverIssueRequests() {
         val transport = Transport(fixture)
         val adapter = SubscriptionJsonParser(mapper, transport, """["$prefix"]""")
