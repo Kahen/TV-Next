@@ -56,6 +56,35 @@ describe("text subtitle conversion", () => {
     expect(vtt).not.toContain("\\t(");
     expect(shiftWebVtt(vtt, 1)).toContain("00:00:02.000 --> 00:00:04.000\n<b>Base</b>");
   });
+  it("maps all nine ASS alignments and preserves cue settings across timing offsets", () => {
+    const rows = ["95%,end", "50%,center", "5%,start"];
+    const columns = ["5%,line-left align:left", "50%,center align:center", "95%,line-right align:right"];
+    const styles = Array.from({length: 9}, (_, i) => "Style: At" + i + "," + (i + 1));
+    const cues = styles.map((_, i) => "Dialogue: 0:00:01.00,0:00:02.00,At" + i + ",Cue " + i);
+    const source = ["[V4+ Styles]", "Format: Name,Alignment", ...styles,
+      "[Events]", "Format: Start,End,Style,Text", ...cues].join("\n");
+    const vtt = shiftWebVtt(toWebVtt(source, "aligned.ass"), 0.5);
+    for (let i = 0; i < 9; i++) {
+      expect(vtt).toContain("00:00:01.500 --> 00:00:02.500 line:" + rows[Math.floor(i / 3)] +
+        " position:" + columns[i % 3] + "\nCue " + i);
+    }
+  });
+  it("accepts bounded cue-wide alignment overrides but not coordinates, animations or malformed values", () => {
+    const source = [
+      "[V4 Styles]", "Format: Name,Alignment", "Style: Legacy,5",
+      "[V4+ Styles]", "Format: Name,Alignment,Bold", "Style: Own,7,-1", "Style: Invalid,50,0",
+      "[Events]", "Format: Start,End,Style,Text",
+      "Dialogue: 0:00:01.00,0:00:02.00,Own,{\\an2}{\\an6\\i1}Text{\\r}Reset",
+      "Dialogue: 0:00:03.00,0:00:04.00,Own,{\\t(0,5,\\an3)}{\\pos(1,2)\\an4}{\\an99}Unchanged",
+      "Dialogue: 0:00:05.00,0:00:06.00,Invalid,Invalid style",
+      "Dialogue: 0:00:07.00,0:00:08.00,Legacy,Legacy alignment",
+    ].join("\n");
+    const vtt = toWebVtt(source, "aligned.ass");
+    expect(vtt).toContain("00:00:02.000 line:50%,center position:95%,line-right align:right\n<b><i>Text</i></b><b>Reset</b>");
+    expect(vtt).toContain("00:00:04.000 line:5%,start position:5%,line-left align:left\n<b>Unchanged</b>");
+    expect(vtt).toContain("00:00:06.000\nInvalid style");
+    expect(vtt).toContain("00:00:08.000\nLegacy alignment");
+  });
   it("keeps converted blank lines inside one cue and caps visible text across inline runs", () => {
     const source = "[Events]\nFormat: Start,End,Text\nDialogue: 0:00:01.00,0:00:03.00," +
       "A".repeat(1994) + "\\N\\Nnext{\\b1}unreachable";
