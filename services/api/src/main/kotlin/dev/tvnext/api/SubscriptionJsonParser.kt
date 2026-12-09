@@ -10,12 +10,13 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
 
-/** One explicit FongMi type-1 step; no default, guessing, or WebView. */
+/** One approved FongMi type-1 step; no fallback or WebView. */
 @Component
 class SubscriptionJsonParser(
     private val mapper: ObjectMapper,
     private val transport: ProviderTransport,
-    @Value("\${TV_NEXT_SUBSCRIPTION_JSON_PARSERS:}") allowlist: String = ""
+    @Value("\${TV_NEXT_SUBSCRIPTION_JSON_PARSERS:}") allowlist: String = "",
+    @Value("\${TV_NEXT_SUBSCRIPTION_JSON_DEFAULT:false}") private val allowDefault: Boolean = false
 ) {
     private val prefixes: Set<String> = if (allowlist.isBlank()) emptySet() else {
         require(allowlist.length <= 16_384) { "JSON parser allowlist too large" }
@@ -37,9 +38,18 @@ class SubscriptionJsonParser(
     fun resolve(name: String, parsers: JsonNode, target: String, deadline: Long): String {
         if (name.isBlank() || name.length > 100 || prefixes.isEmpty() || !parsers.isArray || parsers.size() > 64) unsupported()
         val matching = parsers.filter { it.isObject && it.path("name").textValue() == name }
-        val parse = matching.singleOrNull()?.takeIf {
-            it.path("type").isIntegralNumber && it.path("type").canConvertToInt() && it.path("type").intValue() == 1
-        } ?: unsupported()
+        return resolveEntry(matching.singleOrNull() ?: unsupported(), target, deadline)
+    }
+
+    fun resolveDefault(parsers: JsonNode, target: String, deadline: Long): String {
+        if (!allowDefault || !parsers.isArray || parsers.size() !in 1..64) unsupported()
+        // FongMi's initial selection is the first declaration. Never scan later entries.
+        return resolveEntry(parsers[0], target, deadline)
+    }
+
+    private fun resolveEntry(parse: JsonNode, target: String, deadline: Long): String {
+        val type = parse.path("type")
+        if (!type.isIntegralNumber || !type.canConvertToInt() || type.intValue() != 1) unsupported()
         val prefix = parse.path("url").textValue() ?: unsupported()
         return resolvePrefix(prefix, target, deadline)
     }
