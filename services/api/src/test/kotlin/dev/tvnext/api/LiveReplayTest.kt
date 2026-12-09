@@ -120,6 +120,28 @@ class LiveReplayTest {
             LiveReplay.catchupUrl(live, withoutOverride, begin, end, "Asia/Hong_Kong", end)
         }
     }
+    @Test fun catchupFormatsIsoOffsetsWithoutLosingThePositiveSignInQueries() {
+        val begin = java.time.Instant.parse("2026-10-25T15:00:01.125Z").toEpochMilli()
+        val end = begin + 1_800_000
+        val base = "https://example.org/live?signature=a%2Bb"
+        val c = LiveCatchup(source = "?from={(b)yyyy-MM-dd'T'HH:mm:ss.SSSXXX}&to={(e)yyyy-MM-dd'T'HH:mm:ssxx|UTC}")
+        val result = LiveReplay.catchupUrl(base, c, begin, end, "Asia/Kolkata", end)
+        assertEquals("$base&from=2026-10-25T20:30:01.125%2B05:30&to=2026-10-25T15:30:01%2B0000", result)
+        val decoded = java.net.URLDecoder.decode(URI(result).rawQuery, Charsets.UTF_8)
+        assertEquals("signature=a+b&from=2026-10-25T20:30:01.125+05:30&to=2026-10-25T15:30:01+0000", decoded)
+    }
+
+    @Test fun catchupOffsetDistinguishesTheTwoLocalTimesDuringDstFallback() {
+        val begin = java.time.Instant.parse("2026-11-01T05:30:00Z").toEpochMilli()
+        val end = begin + 3_600_000
+        val c = LiveCatchup(type = "default", source = "https://example.org/archive/{(b)yyyy-MM-dd'T'HH:mm:ssXXX}/{(e)yyyy-MM-dd'T'HH:mm:ssXXX}.m3u8")
+        assertEquals("https://example.org/archive/2026-11-01T01:30:00-04:00/2026-11-01T01:30:00-05:00.m3u8",
+            LiveReplay.catchupUrl(live, c, begin, end, "America/New_York", end))
+        val utc = c.copy(source = c.source.replace("XXX}", "XXX|UTC}"))
+        assertEquals("https://example.org/archive/2026-11-01T05:30:00Z/2026-11-01T06:30:00Z.m3u8",
+            LiveReplay.catchupUrl(live, utc, begin, end, "America/New_York", end))
+    }
+
     @Test fun rejectsUnsupportedTemplatesCrossOriginAndUnboundedPrograms() {
         listOf(catchup.copy(type="shift"),catchup.copy(days="0"),catchup.copy(days="999999999999"),catchup.copy(regex="(a+)+"),
             catchup.copy(source="?begin={unknown}"),catchup.copy(source="?begin=%7Btime%7D"),catchup.copy(source="?begin=${'$'}{(b)invalid}"),
