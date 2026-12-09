@@ -50,11 +50,42 @@ class SubscriptionJsonParserTest {
             assertEquals(page, URLDecoder.decode(parts.last().removePrefix("url="), Charsets.UTF_8))
             assertEquals("parser.example", it.host)
         }
-        for (response in listOf("""{"url":"$page","playUrl":"json:$prefix","parse":1}""",
+        for (response in listOf("""{"url":"$page","playUrl":"json:${prefix}unapproved","parse":1}""",
             """{"url":"$page","playUrl":"parse:owned"}""", """{"url":"$page","playUrl":"parse:owned","parse":1,"drm":{}}""")) {
             transport.player = response
             assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request) }.statusCode.value())
         }
+        assertEquals(2, transport.parserCalls.size)
+    }
+
+    @Test fun approvedInlineSelectorWorksWithoutNamedParsersAndCannotWidenPolicy() {
+        val transport = Transport(fixture)
+        val service = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper), transport,
+            XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, """["$prefix"]"""))
+        val config = """{"sites":[{"key":"test","type":4,"api":"https://video.example/api","header":{"Cookie":"private"}}]}"""
+        val request = SiteRequest(content = config, siteKey = "test", vodId = "v1")
+        transport.player = """{"url":"$page","playUrl":"json:$prefix","jx":1,"header":{"Cookie":"private"}}"""
+        transport.resolved = """{"data":{"url":"$media"}}"""
+        val result = service.play(request)
+        assertEquals(media, result.url)
+        assertTrue(result.headers.isEmpty())
+        assertEquals(page, URLDecoder.decode(transport.parserCalls.single().rawQuery.substringAfter("&url="), Charsets.UTF_8))
+
+        val unsupported = listOf(
+            """{"url":"$page","playUrl":"json:$prefix"}""",
+            """{"url":"https://video.example/page","playUrl":"json:$prefix","parse":1}""",
+            """{"url":"$page","playUrl":"json:${prefix}changed","parse":1}""",
+            """{"url":"$page","playUrl":"json:$prefix","parse":1,"drm":{}}"""
+        )
+        for (response in unsupported) {
+            transport.player = response
+            assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request) }.statusCode.value())
+        }
+        assertEquals(1, transport.parserCalls.size)
+
+        transport.player = """{"url":"$page","playUrl":"json:$prefix","parse":1}"""
+        transport.resolved = """{"data":{"url":"$media","jx":1}}"""
+        assertEquals(502, assertFailsWith<ResponseStatusException> { service.play(request) }.statusCode.value())
         assertEquals(2, transport.parserCalls.size)
     }
 
