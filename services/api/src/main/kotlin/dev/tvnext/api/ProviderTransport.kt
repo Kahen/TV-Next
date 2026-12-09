@@ -34,6 +34,8 @@ open class ProviderTransport(@Value("\${TV_NEXT_LAN_ORIGINS:}") allowedPrivate: 
     open fun getDocument(uri: URI, headers: Map<String,String> = emptyMap()): FetchedText = perform(uri,headers,null,"application/x-www-form-urlencoded",true)
     internal open fun requestWithoutRedirects(uri: URI, form: String? = null): String =
         perform(uri, emptyMap(), form, "application/x-www-form-urlencoded", followRedirects = false).content
+    internal open fun getParserJson(uri: URI, deadline: Long): String =
+        perform(uri, emptyMap(), null, "application/x-www-form-urlencoded", requestDeadline = deadline, followRedirects = false).content
     internal open fun bridgeRequest(uri: URI, headers: Map<String,String>, body: String?, method: String, deadline: Long): String {
         require(method in setOf("GET", "POST", "DELETE"))
         return perform(uri,headers,body,"application/json",httpMethod=method,requestDeadline=deadline,followRedirects=false).content

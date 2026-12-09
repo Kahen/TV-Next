@@ -43,9 +43,18 @@ final class LibraryUITests: XCTestCase {
         menu.tap()
         let destination = app.buttons[name]
         XCTAssertTrue(destination.waitForExistence(timeout: 5), "Navigation destination did not appear")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: destination)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "Navigation destination is not tappable")
-        destination.tap()
+        // A SwiftUI popover row can lack an XCTest accessibility activation
+        // point even when AVKit is playing and its visible frame is valid.
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard destination.exists && destination.isEnabled else { return false }
+            let frame = destination.frame
+            return !frame.isEmpty && !frame.isInfinite &&
+                self.app.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }, object: destination)
+        let ready = XCTWaiter.wait(for: [visible], timeout: 10)
+        XCTAssertEqual(ready, .completed, "Navigation destination has no visible enabled row")
+        guard ready == .completed else { return }
+        destination.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: destination)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, "Navigation menu did not dismiss")
         currentSection = name

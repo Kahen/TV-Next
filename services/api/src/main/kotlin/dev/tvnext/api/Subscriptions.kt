@@ -69,7 +69,7 @@ class Subscriptions(private val mapper: ObjectMapper, private val transport: Pro
         }.orEmpty()
         if (sites.any { it.type == 3 && it.support != "android-spider" }) warnings += "Type 3 requires an administrator-approved server Spider runtime; metadata import does not execute its JAR/JS/Python."
         if (sites.any { it.support == "android-spider" }) warnings += "Approved Spider sites use a separate experimental Android host and require a signed-in device; stateless HTTP(S) results only."
-        if (root.has("parses")) warnings += "Parser definitions preserved; Android WebView sniffing needs an adapter."
+        if (root.has("parses")) warnings += "Only explicitly named, administrator-approved JSON parsers are supported; Android WebView sniffing needs an adapter."
         val depots = root.path("urls").takeIf { it.isArray }?.mapNotNull {
             val url = it.path("url").asText("")
             if (runCatching { httpUri(url) }.isFailure) null else SubscriptionDepot(it.path("name").asText(url).take(200), url)
@@ -89,6 +89,7 @@ class Subscriptions(private val mapper: ObjectMapper, private val transport: Pro
         return site.deepCopy<ObjectNode>().apply {
             if (path("jar").asText("").isBlank()) put("jar",root.path("spider").asText(""))
             set<JsonNode>("__spiderFlags",root.path("flags"))
+            set<JsonNode>("__subscriptionParses",root.path("parses"))
         }
     }
     internal fun decode(raw: String): String {
