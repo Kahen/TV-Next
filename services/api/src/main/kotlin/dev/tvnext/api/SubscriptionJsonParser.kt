@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.server.ResponseStatusException
 
-/** One explicit FongMi parse:name type-1 step; no default, guessing, or WebView. */
+/** One explicit FongMi type-1 step; no default, guessing, or WebView. */
 @Component
 class SubscriptionJsonParser(
     private val mapper: ObjectMapper,
@@ -40,7 +40,17 @@ class SubscriptionJsonParser(
         val parse = matching.singleOrNull()?.takeIf {
             it.path("type").isIntegralNumber && it.path("type").canConvertToInt() && it.path("type").intValue() == 1
         } ?: unsupported()
-        val prefix = parse.path("url").textValue()?.takeIf(prefixes::contains) ?: unsupported()
+        val prefix = parse.path("url").textValue() ?: unsupported()
+        return resolvePrefix(prefix, target, deadline)
+    }
+
+    // FongMi allows a direct prefix in Result.playUrl, not just a named entry.
+    // It has exactly the same approval, origin and transport rules.
+    fun resolveInline(prefix: String, target: String, deadline: Long): String =
+        resolvePrefix(prefix, target, deadline)
+
+    private fun resolvePrefix(prefix: String, target: String, deadline: Long): String {
+        if (prefix !in prefixes) unsupported()
         val destination = Subscriptions.httpUri(prefix)
         val page = Subscriptions.httpUri(target)
         // An approved parser may see only its own origin's page URLs.

@@ -60,6 +60,7 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val root = fetch(site, "play", r, mapOf("play" to target, "flag" to line.name),deadline)
         val parseSelector = root.path("playUrl").asText("")
         val namedParser = parseSelector.startsWith("parse:")
+        val explicitParser = namedParser || parseSelector.startsWith("json:")
         val resultUrl = root.path("url").let { node ->
             when {
                 node.isTextual -> node.asText()
@@ -68,19 +69,23 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
                 else -> ""
             }
         }
-        val activeUrl = if (namedParser) {
+        val activeUrl = if (explicitParser) {
             if (root.path("parse").asText() != "1" && root.path("jx").asText() != "1")
-                reject("Named parser requires an explicit parse flag", HttpStatus.UNPROCESSABLE_ENTITY)
+                reject("JSON parser requires an explicit parse flag", HttpStatus.UNPROCESSABLE_ENTITY)
             if (root.hasNonNull("drm")) reject("Parser cannot resolve protected playback", HttpStatus.UNPROCESSABLE_ENTITY)
-            jsonParser?.resolve(parseSelector.removePrefix("parse:"), site.path("__subscriptionParses"), resultUrl, deadline)
+            val resolver = jsonParser
                 ?: reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)
+            if (namedParser)
+                resolver.resolve(parseSelector.removePrefix("parse:"), site.path("__subscriptionParses"), resultUrl, deadline)
+            else
+                resolver.resolveInline(parseSelector.removePrefix("json:"), resultUrl, deadline)
         } else {
             if (root.path("parse").asInt(0) != 0 || root.path("jx").asInt(0) == 1 || parseSelector.isNotBlank())
                 reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)
             Subscriptions.httpUri(resultUrl)
             resultUrl
         }
-        val resultHeaders = if (!namedParser) header(root.path("header")).ifEmpty { headers } else emptyMap()
+        val resultHeaders = if (!explicitParser) header(root.path("header")).ifEmpty { headers } else emptyMap()
         return MediaPlayback(activeUrl, episode.name, line.name, r.siteKey, resultHeaders,
             resources(root.path("subs")), resources(root.path("danmaku")), LiveReplay.timeshift(root.path("timeshift"), mapper),
             ProviderSkipSegments.normalize(root.path("skips")))
