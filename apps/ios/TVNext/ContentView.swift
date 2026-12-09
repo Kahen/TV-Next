@@ -533,38 +533,53 @@ struct ContentView: View {
     private var playbackSurface: some View {
         NativePlayerView(library: library, pictureFit: pictureFit) { showingFullscreen = false; navigate(to: "player") }
                     .background(Color.black)
-                    .overlay(alignment: .bottom) { externalCaptionOverlay }
+                    .overlay { externalCaptionOverlay }
                     .overlay { DanmakuOverlay(player: library.player, comments: danmaku, options: danmakuOptions).padding(.bottom, 44) }
                     .clipShape(RoundedRectangle(cornerRadius: 12))
 
     }
 
     @ViewBuilder private var externalCaptionOverlay: some View {
-        let lines = library.captionLines
-        if !lines.isEmpty {
-            VStack(spacing: 0) {
-                ForEach(lines.indices, id: \.self) { index in
-                    let line = lines[index]
-                    line.runs.reduce(Text(verbatim: "")) { text, run in
-                        text + Text(verbatim: run.text)
-                            .bold(run.style.bold)
-                            .italic(run.style.italic)
-                            .underline(run.style.underline)
+        let groups = Dictionary(grouping: library.captionLines) { $0.alignment ?? .bottomCenter }
+        if !groups.isEmpty {
+            ZStack {
+                ForEach(CaptionAlignment.allCases, id: \.rawValue) { anchor in
+                    if let lines = groups[anchor] {
+                        captionStack(lines, anchor: anchor)
                     }
                 }
             }
-            .font(.headline)
-            .multilineTextAlignment(.center)
-            .foregroundStyle(.white)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: lines.map(\.text).joined(separator: "\n")))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 32)
             .allowsHitTesting(false)
         }
+    }
+
+    private func captionStack(_ lines: [CaptionDisplayLine], anchor: CaptionAlignment) -> some View {
+        let horizontal: HorizontalAlignment = [.leading, .center, .trailing][anchor.column]
+        let vertical: VerticalAlignment = [.bottom, .center, .top][anchor.row]
+        let textAlignment: TextAlignment = [.leading, .center, .trailing][anchor.column]
+        return VStack(alignment: horizontal, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { index in
+                lines[index].runs.reduce(Text(verbatim: "")) { text, run in
+                    text + Text(verbatim: run.text)
+                        .bold(run.style.bold)
+                        .italic(run.style.italic)
+                        .underline(run.style.underline)
+                }
+            }
+        }
+        .font(.headline)
+        .multilineTextAlignment(textAlignment)
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: lines.map(\.text).joined(separator: "\n")))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, 12)
+        .padding(.top, anchor.row == 2 ? 12 : 0)
+        .padding(.bottom, anchor.row == 0 ? 32 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: Alignment(horizontal: horizontal, vertical: vertical))
     }
 
     private var playerSection: some View {

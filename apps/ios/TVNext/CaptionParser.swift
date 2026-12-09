@@ -21,11 +21,25 @@ struct CaptionRun: Equatable {
     let style: CaptionStyle
 }
 
+enum CaptionAlignment: Int, CaseIterable {
+    case bottomLeft = 1, bottomCenter, bottomRight
+    case middleLeft, middleCenter, middleRight
+    case topLeft, topCenter, topRight
+
+    var row: Int { (rawValue - 1) / 3 }
+    var column: Int { (rawValue - 1) % 3 }
+}
+
 struct CaptionDisplayLine: Equatable {
     let runs: [CaptionRun]
     var text: String { runs.map(\.text).joined() }
 
-    init(runs: [CaptionRun]) { self.runs = runs }
+    let alignment: CaptionAlignment?
+
+    init(runs: [CaptionRun], alignment: CaptionAlignment? = nil) {
+        self.runs = runs
+        self.alignment = alignment
+    }
     init(text: String, style: CaptionStyle) {
         self.init(runs: [CaptionRun(text: text, style: style)])
     }
@@ -37,16 +51,19 @@ struct CaptionCue: Equatable {
     let runs: [CaptionRun]
     var text: String { runs.map(\.text).joined() }
     let style: CaptionStyle
+    let alignment: CaptionAlignment?
 
     init(start: TimeInterval, end: TimeInterval, text: String, style: CaptionStyle = CaptionStyle()) {
         self.init(start: start, end: end, runs: [CaptionRun(text: text, style: style)], style: style)
     }
 
-    init(start: TimeInterval, end: TimeInterval, runs: [CaptionRun], style: CaptionStyle) {
+    init(start: TimeInterval, end: TimeInterval, runs: [CaptionRun], style: CaptionStyle,
+         alignment: CaptionAlignment? = nil) {
         self.start = start
         self.end = end
         self.runs = runs
         self.style = style
+        self.alignment = alignment
     }
 }
 
@@ -69,7 +86,7 @@ enum CaptionError: LocalizedError {
 }
 
 /// Bounded SRT / WebVTT / ASS / SSA / TTML parser. Never executes markup or loads URLs.
-/// Only bounded ASS bold/italic/underline are retained; positioning is out of scope.
+/// ASS retains basic text styling and keypad alignment, not absolute coordinates.
 enum CaptionParser {
     static let supportedExtensions: Set<String> = ["srt", "vtt", "ass", "ssa", "ttml", "dfxp", "xml"]
 
@@ -78,7 +95,7 @@ enum CaptionParser {
     )
     private static let tags = try! NSRegularExpression(pattern: #"<[^>]*>"#)
     private static let assBlock = try! NSRegularExpression(pattern: #"\{(\\[^{}]*)\}"#)
-    private static let assSimpleStyle = try! NSRegularExpression(pattern: #"^(?:\\(?:[biu][01]|r)){1,12}$"#)
+    private static let assSimpleStyle = try! NSRegularExpression(pattern: #"^(?:\\(?:[biu][01]|r|an[1-9])){1,12}$"#)
     private static let cueEntity = try! NSRegularExpression(
         pattern: #"&(amp|lt|gt|quot|apos|nbsp|#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7});"#
     )
@@ -220,15 +237,22 @@ enum CaptionParser {
     }
 
 
-    private static func namedAssStyles(_ lines: [Substring]) -> [String: CaptionStyle] {
-        var styles: [String: CaptionStyle] = [:]
+    private struct AssStyle {
+        var text = CaptionStyle()
+        var alignment: CaptionAlignment?
+    }
+
+    private static func namedAssStyles(_ lines: [Substring]) -> [String: AssStyle] {
+        var styles: [String: AssStyle] = [:]
         var inStyles = false
+        var modernStyles = false
         var fields: [String] = []
         for raw in lines {
             let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             let lower = line.lowercased()
             if line.first == "[", line.last == "]" {
-                inStyles = lower == "[v4 styles]" || lower == "[v4+ styles]"
+                modernStyles = lower == "[v4+ styles]"
+                inStyles = lower == "[v4 styles]" || modernStyles
                 fields = []
                 continue
             }
@@ -250,10 +274,17 @@ enum CaptionParser {
                 guard let index = fields.firstIndex(of: key) else { return false }
                 return values[index] == "-1" || values[index] == "1"
             }
-            styles[name] = CaptionStyle(bold: enabled("bold"), italic: enabled("italic"),
-                                        underline: enabled("underline"))
+            let value = fields.firstIndex(of: "alignment").map { values[$0] }
+            styles[name] = AssStyle(text: CaptionStyle(bold: enabled("bold"), italic: enabled("italic"),
+                                                     underline: enabled("underline")),
+                                    alignment: modernStyles ? value.flatMap(assAlignment) : nil)
         }
         return styles
+    }
+
+    private static func assAlignment(_ value: String) -> CaptionAlignment? {
+        guard value.utf8.count == 1, let number = Int(value) else { return nil }
+        return CaptionAlignment(rawValue: number)
     }
 
     /// ASS/SSA Dialogue records use the declared [Events] Format fields.
@@ -288,20 +319,21 @@ enum CaptionParser {
                   let end = assSeconds(String(columns[endIndex]).trimmingCharacters(in: .whitespaces)),
                   end > start else { continue }
             let style = fields.firstIndex(of: "style")
-                .flatMap { styles[columns[$0].trimmingCharacters(in: .whitespaces)] } ?? CaptionStyle()
-            let runs = assRuns(String(columns[fields.count - 1]), style: style)
+                .flatMap { styles[columns[$0].trimmingCharacters(in: .whitespaces)] } ?? AssStyle()
+            let (runs, alignment) = assRuns(String(columns[fields.count - 1]), style: style)
             guard !runs.isEmpty else { continue }
-            cues.append(CaptionCue(start: start, end: end, runs: runs, style: style))
+            cues.append(CaptionCue(start: start, end: end, runs: runs, style: style.text, alignment: alignment))
             if cues.count >= 5_000 { break }
         }
         guard !cues.isEmpty else { throw CaptionError.invalidTimeline }
         return cues.sorted { $0.start < $1.start }
     }
 
-    private static func assRuns(_ value: String, style: CaptionStyle) -> [CaptionRun] {
+    private static func assRuns(_ value: String, style: AssStyle) -> ([CaptionRun], CaptionAlignment?) {
         let source = value as NSString
         var runs: [CaptionRun] = []
-        var active = style
+        var active = style.text
+        var alignment = style.alignment
         var cursor = 0
         var remaining = 2_000
         var changes = 0
@@ -331,19 +363,25 @@ enum CaptionParser {
                 stop.pointee = true
                 return
             }
-            guard changes < 128, block.range(at: 1).length <= 36 else { return }
+            guard changes < 128, block.range(at: 1).length <= 48 else { return }
             let command = source.substring(with: block.range(at: 1))
-            // Ignore whole blocks with animations, drawing, fonts or positioning.
+            // Ignore whole blocks with animations, drawing, fonts or coordinates.
             guard assSimpleStyle.firstMatch(in: command, range: NSRange(location: 0, length: command.utf16.count)) != nil
             else { return }
             changes += 1
+            var blockAlignmentSeen = false
             for token in command.split(separator: "\\") {
                 switch token {
                 case "b0", "b1": active.bold = token.last == "1"
                 case "i0", "i1": active.italic = token.last == "1"
                 case "u0", "u1": active.underline = token.last == "1"
-                case "r": active = style
-                default: break
+                case "r": active = style.text
+                default:
+                    if !blockAlignmentSeen, token.hasPrefix("an"),
+                       let parsed = assAlignment(String(token.dropFirst(2))) {
+                        alignment = parsed
+                        blockAlignmentSeen = true
+                    }
                 }
             }
         }
@@ -357,7 +395,7 @@ enum CaptionParser {
                 break
             }
         }
-        return runs
+        return (runs, alignment)
     }
 
     private static func assSeconds(_ value: String) -> TimeInterval? {
@@ -390,7 +428,7 @@ enum CaptionParser {
                 runs.append(CaptionRun(text: text, style: run.style))
                 remaining -= text.count
             }
-            lines.append(CaptionDisplayLine(runs: runs))
+            lines.append(CaptionDisplayLine(runs: runs, alignment: cue.alignment))
         }
         return lines
     }
