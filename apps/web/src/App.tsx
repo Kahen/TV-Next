@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
-import {matchingTrack, readTrackPreferences, saveTrackPreference, trackIdentity} from "./hlsTrackPreferences";
+import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
 import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
@@ -96,6 +96,7 @@ export default function App() {
   const [playbackGeneration, setPlaybackGeneration] = useState(0);
   const [selected, setSelected] = useState<Channel | null>(null);
   const [videoFit, setVideoFit] = useState(loadPictureFit);
+  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [manualUrl, setManualUrl] = useState("");
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
@@ -209,6 +210,17 @@ export default function App() {
     } : null;
   }
 
+  function applyPlaybackSpeed(speed: PlaybackSpeed) {
+    const video = videoRef.current;
+    if (video) {
+      // load() restores the default rate; set both so a relay or episode reload
+      // retains this title's choice without changing the media source.
+      video.defaultPlaybackRate = speed;
+      video.playbackRate = speed;
+    }
+    setPlaybackSpeed(speed);
+  }
+
   function playChannel(channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) {
     if (!validMediaUrl(channel.url)) {
       setError("媒体 URL 无效或包含不允许的凭据。");
@@ -219,6 +231,7 @@ export default function App() {
     setLocalVideo(null);
     replaceEpisodeOwner(continuation);
     setTitleTrackKey(titleKey);
+    applyPlaybackSpeed(continuation && !channel.replay && !channel.timeshift ? readTrackPreferences(titleKey).speed ?? 1 : 1);
     setPlaybackGeneration(value=>value+1);
     setSelected(channel);
     clearPlaybackResources();
@@ -455,6 +468,7 @@ export default function App() {
       setSelected(null);
       replaceEpisodeOwner();
       setTitleTrackKey(undefined);
+      applyPlaybackSpeed(1);
       clearPlaybackResources();
       setLocalVideo({url, name: media.name, subtitles});
     } catch (err) {
@@ -879,8 +893,15 @@ export default function App() {
             <button className="secondary" onClick={() => setLibrary((state) => toggleFavorite(state, selected.url))}>
               {library.favorites.includes(selected.url) ? "★ 取消收藏" : "☆ 收藏此频道"}
             </button>
-            <label>播放速度 <select defaultValue="1" onChange={(event) => { if (videoRef.current) videoRef.current.playbackRate = Number(event.target.value); }}>
-              <option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+            <label>播放速度 <select value={playbackSpeed} onChange={(event) => {
+              const speed = Number(event.target.value);
+              if (!isPlaybackSpeed(speed)) return;
+              applyPlaybackSpeed(speed);
+              if (episodeOwner.current && !selected.replay && !selected.timeshift) {
+                saveTrackPreference(titleTrackKey, "speed", speed === 1 ? undefined : speed);
+              }
+            }}>
+              {playbackSpeeds.map(speed => <option key={speed} value={speed}>{speed}×</option>)}
             </select></label>
             {library.positions[selected.url] && <span className="resume-note">已保存进度 {Math.floor(library.positions[selected.url] / 60)} 分钟</span>}
           </div>}
