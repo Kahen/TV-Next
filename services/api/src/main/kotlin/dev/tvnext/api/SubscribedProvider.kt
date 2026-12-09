@@ -69,6 +69,8 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
             }
         }
         val activeUrl = if (namedParser) {
+            if (root.path("parse").asText() != "1" && root.path("jx").asText() != "1")
+                reject("Named parser requires an explicit parse flag", HttpStatus.UNPROCESSABLE_ENTITY)
             if (root.hasNonNull("drm")) reject("Parser cannot resolve protected playback", HttpStatus.UNPROCESSABLE_ENTITY)
             jsonParser?.resolve(parseSelector.removePrefix("parse:"), site.path("__subscriptionParses"), resultUrl, deadline)
                 ?: reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)

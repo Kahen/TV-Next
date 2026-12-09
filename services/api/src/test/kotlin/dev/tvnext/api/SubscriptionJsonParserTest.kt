@@ -50,8 +50,11 @@ class SubscriptionJsonParserTest {
             assertEquals(page, URLDecoder.decode(parts.last().removePrefix("url="), Charsets.UTF_8))
             assertEquals("parser.example", it.host)
         }
-        transport.player = """{"url":"$page","playUrl":"json:$prefix","parse":1}"""
-        assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request) }.statusCode.value())
+        for (response in listOf("""{"url":"$page","playUrl":"json:$prefix","parse":1}""",
+            """{"url":"$page","playUrl":"parse:owned"}""", """{"url":"$page","playUrl":"parse:owned","parse":1,"drm":{}}""")) {
+            transport.player = response
+            assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request) }.statusCode.value())
+        }
         assertEquals(2, transport.parserCalls.size)
     }
 
