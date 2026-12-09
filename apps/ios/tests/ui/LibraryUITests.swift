@@ -794,7 +794,9 @@ final class LibraryUITests: XCTestCase {
             }, object: toggle)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
                            "Background audio switch never became interactable")
-            toggle.tap()
+            // SwiftUI can report the accessible row as the switch frame on
+            // iPad. Hit the trailing control rather than the row's center.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         }
         if toggle.value as? String == "1" { tapSettledToggle() }
         expectValue("0")
