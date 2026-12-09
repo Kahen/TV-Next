@@ -5,7 +5,7 @@ import AVFoundation
 struct SubscriptionSection: View {
     let serverURL: String
     var session: NativeHomeSession? = nil
-    let onPlay: (NativeMediaPlayback, String, NativeDanmakuSearchRequest?) -> Int?
+    let onPlay: (NativeMediaPlayback, String, NativeDanmakuSearchRequest?, NativePlaybackSpeedTitle?) -> Int?
     /// Track ownership before a relayed player item is ready.
     let activePlaybackGeneration: () -> Int
     let activePlayerItem: () -> AVPlayerItem?
@@ -412,7 +412,9 @@ struct SubscriptionSection: View {
             let result: NativeMediaPlayback = try await api.request("subscriptions/play",body:r)
             guard generation == id, !Task.isCancelled, line == selectedLine else { return }
             lastPlayedEpisode = index
-            ownedPlaybackGeneration = onPlay(result, playbackTitle, search)
+            let speedTitle = NativePlaybackSpeedTitle(subscription: r.content.isEmpty ? r.url : r.content,
+                                                     site: r.siteKey, title: detail.item.id)
+            ownedPlaybackGeneration = onPlay(result, playbackTitle, search, speedTitle)
         }
     }
     @ViewBuilder private func actionView(_ result: NativeSubscriptionAction) -> some View {

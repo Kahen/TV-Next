@@ -819,6 +819,56 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(store.playbackSpeed, 0.75)
     }
 
+    func testSubscriptionPlaybackSpeedPersistsByTitleAndDoesNotLeakToOtherMedia() throws {
+        let config = "https://example.invalid/config?private=example"
+        let first = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: config, site: "owned", title: "private-series"))
+        let other = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: config, site: "owned", title: "other"))
+        let otherSite = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: config, site: "other", title: "private-series"))
+        let storageKey = "tv-next-native-playback-speed-v1"
+        var episode = channel("Episode 1", url: "https://example.invalid/video.m3u8?token=private")
+        // Exercise the production request/relay lifecycle without external I/O.
+        episode.headersRequired = true
+        store.play(episode, speedTitle: first)
+        XCTAssertEqual(store.playbackSpeed, 1)
+        store.setPlaybackSpeed(1.5)
+        XCTAssertEqual(store.player.defaultRate, 1.5)
+        let data = try XCTUnwrap(defaults.data(forKey: storageKey))
+        let stored = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(stored.contains(config))
+        XCTAssertFalse(stored.contains(episode.url))
+        XCTAssertFalse(stored.contains("private-series"))
+
+        store = MediaLibraryStore(defaults: defaults)
+        var next = channel("Episode 2", url: "https://example.invalid/another.m3u8")
+        next.headersRequired = true
+        store.play(next, speedTitle: first)
+        XCTAssertEqual(store.playbackSpeed, 1.5)
+        XCTAssertEqual(store.player.defaultRate, 1.5)
+        store.retryPlayback()
+        XCTAssertEqual(store.playbackSpeed, 1.5)
+        store.play(next, speedTitle: other)
+        XCTAssertEqual(store.playbackSpeed, 1)
+        store.play(next, speedTitle: otherSite)
+        XCTAssertEqual(store.playbackSpeed, 1)
+        var timeshift = next
+        timeshift.timeshift = NativeTimeshift(url: "https://example.invalid/replay?t={time}", start: 1, window: 5)
+        store.play(timeshift, speedTitle: first)
+        XCTAssertEqual(store.playbackSpeed, 1)
+        store.play(next)
+        store.setPlaybackSpeed(2)
+        XCTAssertEqual(defaults.data(forKey: storageKey), data)
+
+        store.play(next, speedTitle: first)
+        XCTAssertEqual(store.playbackSpeed, 1.5)
+        store.playLocalFile(try fixture(), name: "local")
+        XCTAssertEqual(store.playbackSpeed, 1)
+        store.play(next, speedTitle: first)
+        store.setPlaybackSpeed(1)
+        XCTAssertNil(defaults.data(forKey: storageKey))
+        store.play(episode, speedTitle: first)
+        XCTAssertEqual(store.playbackSpeed, 1)
+    }
+
     func testLocalPlaybackAndFailureRecoveryNeverPersistFileURLs() async throws {
         let bad = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
         try Data("not a video".utf8).write(to: bad)
