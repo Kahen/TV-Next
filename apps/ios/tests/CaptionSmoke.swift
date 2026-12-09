@@ -151,6 +151,38 @@ struct CaptionSmoke {
         ])
         precondition(inlineLines.last?.runs == [CaptionRun(text: "Other cue", style: CaptionStyle(bold: true))])
         precondition(CaptionParser.activeText(inlineCues, at: 2) == "BaseEmphasis <literal>Restored\nOther cue")
+        // Alignment belongs to the cue, even when text styling resets within it.
+        let positionedAss = #"""
+        [V4 Styles]
+        Format: Name,Alignment
+        Style: Legacy,5
+        [V4+ Styles]
+        Format: Name,Alignment,Bold
+        Style: Top,7,-1
+        Style: Invalid,99,0
+        [Events]
+        Format: Start,End,Style,Text
+        Dialogue: 0:00:01.00,0:00:04.00,Top,Top left
+        Dialogue: 0:00:01.50,0:00:04.00,Top,{\an2}{\an6\i1}Middle right{\r} still
+        Dialogue: 0:00:02.00,0:00:04.00,Top,{\t(0,5,\an3)}{\pos(1,2)\an4}{\an99}Top unchanged
+        Dialogue: 0:00:02.10,0:00:04.00,Invalid,Unpositioned
+        Dialogue: 0:00:03.00,0:00:04.00,Legacy,Legacy
+        """#
+        let positioned = try CaptionParser.parse(Data(positionedAss.utf8))
+        precondition(positioned.map(\.alignment) == [.topLeft, .middleRight, .topLeft, nil, nil])
+        let positionedLines = CaptionParser.activeLines(positioned, at: 3, offset: 0.5)
+        precondition(positionedLines.map(\.alignment) == [.topLeft, .middleRight, .topLeft, nil])
+        precondition(positionedLines[1].runs == [
+            CaptionRun(text: "Middle right", style: CaptionStyle(bold: true, italic: true)),
+            CaptionRun(text: " still", style: CaptionStyle(bold: true))
+        ])
+        for (index, anchor) in CaptionAlignment.allCases.enumerated() {
+            precondition(anchor.rawValue == index + 1 && anchor.row == index / 3 && anchor.column == index % 3)
+        }
+        let allAnchors = (1...9).map { "Dialogue: 0:00:01.00,0:00:02.00,{\\an\($0)}Align" }
+        let allAnchorsSource = (["[Events]", "Format: Start,End,Text"] + allAnchors).joined(separator: "\n")
+        let anchorCues = try CaptionParser.parse(Data(allAnchorsSource.utf8))
+        precondition(Set(anchorCues.compactMap(\.alignment)) == Set(CaptionAlignment.allCases))
         let longInline = inlineAss.replacingOccurrences(of: "Base", with: String(repeating: "字", count: 1_996))
         let limited = try CaptionParser.parse(Data(longInline.utf8))
         precondition(limited[0].text.count == 2_000 && limited[0].runs.last?.text == "Emph")
