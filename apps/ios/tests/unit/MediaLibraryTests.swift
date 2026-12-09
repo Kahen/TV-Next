@@ -493,7 +493,12 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertLessThanOrEqual(bytes.count, 64_000)
         XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(mediaURL),
                        "Only a URL digest, never the media URL, may be stored")
+        // Model a relaunch: retire the old player item without clearing persisted preferences.
+        // Otherwise both AVPlayers can compete for the same HLS fixture and audio session.
+        store.player.pause()
+        store.player.replaceCurrentItem(with: nil)
         let restored = MediaLibraryStore(defaults: defaults)
+        store = restored
         restored.play(channel("Synthetic HLS", url: mediaURL))
         try await waitUntil({ restored.audioTracks.count == 2 && restored.selectedAudioTrack == 1 },
                             timeout: 15)
