@@ -639,3 +639,59 @@ it("switches a subscription line only for a uniquely matched, still-owned episod
   expect(requests).toEqual([[0,1],[1,2],[0,1]]);
   expect(video.src).toBe("https://example.org/manual.mp4");
 });
+
+it("remembers a subscription title's speed across episodes but not for another title using the same URL", async () => {
+  const {webcrypto} = await import("node:crypto");
+  vi.stubGlobal("crypto", webcrypto);
+  const titles = [{id: "one", name: "Owned first title"}, {id: "two", name: "Owned second title"}];
+  vi.mocked(requestJson).mockImplementation(async (path, body) => {
+    const data = body as {vodId?: string; episodeIndex?: number};
+    switch (path) {
+      case "/api/v1/subscriptions/load":
+        return {content: '{"sites":[]}', sites: [{key: "owned", name: "Owned site", type: 4, support: "http-spider"}],
+          depots: [], warnings: [], liveCount: 0};
+      case "/api/v1/subscriptions/home":
+        return {categories: [], items: titles, total: 2, page: 1, hasMore: false};
+      case "/api/v1/subscriptions/detail":
+        return {item: titles.find(title => title.id === data.vodId), lines: [{name: "Owned", episodes: [
+          {name: "Episode 1", playable: true}, {name: "Episode 2", playable: true}
+        ]}]};
+      case "/api/v1/subscriptions/play":
+        return {url: mediaUrl, name: "Episode " + ((data.episodeIndex ?? 0) + 1), lineName: "Owned"};
+      default:
+        throw new Error("Unexpected request " + path);
+    }
+  });
+  render(<App />);
+  fireEvent.click(screen.getByRole("button", {name: /影视目录/}));
+  fireEvent.change(screen.getByLabelText("订阅配置"), {target: {value: '{"sites":[]}'}});
+  fireEvent.click(screen.getByRole("button", {name: "加载订阅"}));
+  fireEvent.click(await screen.findByRole("button", {name: "Owned site"}));
+  const video = screen.getByLabelText("视频播放器") as HTMLVideoElement;
+  const speed = () => screen.getByLabelText("播放速度") as HTMLSelectElement;
+  const open = async (title: string, episode: number) => {
+    fireEvent.click(await screen.findByRole("button", {name: title}));
+    fireEvent.click(await screen.findByRole("button", {name: "Episode " + episode}));
+    await screen.findByText(title + " · Episode " + episode);
+  };
+  await open(titles[0].name, 1);
+  fireEvent.change(speed(), {target: {value: "1.5"}});
+  expect(video.playbackRate).toBe(1.5);
+  expect(video.defaultPlaybackRate).toBe(1.5);
+  const persisted = localStorage.getItem("tv-next-hls-track-preferences-v1");
+  expect(JSON.parse(persisted ?? "null")).toEqual([[expect.stringMatching(/^[a-f0-9]{64}$/), {speed: 1.5}]]);
+  fireEvent.click(screen.getByRole("button", {name: "Episode 2"}));
+  await screen.findByText(titles[0].name + " · Episode 2");
+  expect(speed().value).toBe("1.5");
+  expect(video.playbackRate).toBe(1.5);
+  await open(titles[1].name, 1);
+  expect(speed().value).toBe("1");
+  expect(video.defaultPlaybackRate).toBe(1);
+  await open(titles[0].name, 1);
+  expect(speed().value).toBe("1.5");
+  fireEvent.change(speed(), {target: {value: "1"}});
+  fireEvent.click(screen.getByRole("button", {name: "Episode 2"}));
+  await screen.findByText(titles[0].name + " · Episode 2");
+  expect(speed().value).toBe("1");
+  expect(video.playbackRate).toBe(1);
+});

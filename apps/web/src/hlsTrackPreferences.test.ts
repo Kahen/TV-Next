@@ -25,3 +25,19 @@ it("keeps audio and subtitle preferences independent and bounds the number of ti
   expect(readTrackPreferences(key(1))).toEqual({});
   expect(readTrackPreferences(key(101)).subtitle).toBe("off");
 });
+
+it("rejects corrupt stored speeds and preserves audio/subtitles on rate changes", () => {
+  const id = "a".repeat(64);
+  for (const speed of [0, -1, 4, "1.5", null, {}, 1.1]) {
+    localStorage.setItem("tv-next-hls-track-preferences-v1", JSON.stringify([[id, {subtitle: "off", speed}]]));
+    expect(readTrackPreferences(id).speed).toBeUndefined();
+    expect(readTrackPreferences(id).subtitle).toBe("off");
+  }
+  const audio = trackIdentity({name: "English", lang: "en"});
+  saveTrackPreference(id, "audio", audio);
+  saveTrackPreference(id, "speed", 2);
+  expect(readTrackPreferences(id)).toMatchObject({audio, subtitle: "off", speed: 2});
+  saveTrackPreference(id, "speed", undefined);
+  expect(readTrackPreferences(id)).toMatchObject({audio, subtitle: "off"});
+  expect(readTrackPreferences(id).speed).toBeUndefined();
+});
