@@ -130,7 +130,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
           startAutomatically,
           skipSavedPosition,
           danmakuQuery: doc?.sites.find(site => site.key === siteKey)?.danmakuSearch === true
-            ? {name: detail.item.name, episode: lineEpisodes[index].name} : undefined,
+            ? {name: detail.item.name, episode: lineEpisodes[index].name, providerId: doc?.danmakuProviderId} : undefined,
           onEnded: ownerSignal => {
             if (id !== requestId.current || controller.signal.aborted || ownerSignal.aborted) return;
             const next = adjacentSubscriptionEpisode(lineEpisodes, index, reversePlaybackRef.current ? -1 : 1);

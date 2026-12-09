@@ -1,4 +1,4 @@
-export type EpisodeDanmakuQuery = {name: string; episode: string};
+export type EpisodeDanmakuQuery = {name: string; episode: string; providerId?: string};
 
 export type EpisodeContinuation = {
   startAutomatically: boolean;

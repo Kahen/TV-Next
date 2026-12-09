@@ -43,6 +43,7 @@ type DanmakuWithAttached = "only-attached" | "merge" | "replace";
 const pictureFitKey = "tv-next-picture-fit-v1";
 const providerDanmakuAutoKey = "tv-next-provider-danmaku-auto-v1";
 const providerDanmakuSearchKey = "tv-next-provider-danmaku-search-auto-v1";
+const approvedDanmakuProviderKey = "tv-next-danmaku-use-approved-provider-v1";
 const danmakuWithAttachedKey = "tv-next-provider-danmaku-with-attached-v1";
 function withAttached(value: unknown): DanmakuWithAttached {
   return value === "merge" || value === "replace" ? value : "only-attached";
@@ -75,9 +76,11 @@ export default function App() {
   useEffect(() => saveDanmakuModes(danmakuModes), [danmakuModes]);
   const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(() => loadDanmakuPreference(providerDanmakuAutoKey));
   const [providerDanmakuSearch, setProviderDanmakuSearch] = useState(() => loadDanmakuPreference(providerDanmakuSearchKey));
+  const [useApprovedDanmakuProvider, setUseApprovedDanmakuProvider] =
+    useState(() => loadDanmakuPreference(approvedDanmakuProviderKey));
   const [danmakuWithAttached, setDanmakuWithAttached] = useState<DanmakuWithAttached>(loadWithAttached);
   // An auto-next callback can outlive the render that started playback.
-  const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, search: providerDanmakuSearch, withAttached: danmakuWithAttached, display: danmakuSettings.enabled});
+  const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, search: providerDanmakuSearch, withAttached: danmakuWithAttached, useApproved: useApprovedDanmakuProvider, display: danmakuSettings.enabled});
   const [providerDanmakuNotice, setProviderDanmakuNotice] = useState<{kind: AutomaticDanmakuKind; message: string} | null>(null);
   const automaticDanmakuRequest = useRef<{kind: AutomaticDanmakuKind; signal: AbortSignal} | null>(null);
   const [homeSession, setHomeSession] = useState(loadHomeSession);
@@ -512,8 +515,11 @@ export default function App() {
   async function automaticMatch(query: EpisodeDanmakuQuery, signal: AbortSignal) {
     const {name, episode} = query;
     if (!name.trim() || [name, episode].some(value => value.length > 160 || /[\x00-\x1f\x7f-\x9f]/.test(value))) return;
+    const {providerId} = query;
+    const approved = providerDanmakuPreferences.current.useApproved &&
+      typeof providerId === "string" && providerId.length === 64 && /^[a-f0-9]+$/.test(providerId);
     const first = (await requestJson<DanmakuSource[]>("/api/v1/danmaku/search",
-      {name: name.trim(), episode: episode.trim()}, signal))[0];
+      {name: name.trim(), episode: episode.trim(), ...(approved ? {providerId} : {})}, signal))[0];
     return !signal.aborted && first && validMediaUrl(first.url) ? first.url : undefined;
   }
 
@@ -579,6 +585,13 @@ export default function App() {
     }
     setProviderDanmakuNotice(current => !kind || current?.kind === kind ||
       (current?.kind === "combined" && kind !== "combined") ? null : current);
+  }
+
+  function changeApprovedDanmakuProvider(enabled: boolean) {
+    providerDanmakuPreferences.current.useApproved = enabled;
+    setUseApprovedDanmakuProvider(enabled);
+    stopAutomaticDanmaku("search");
+    try { localStorage.setItem(approvedDanmakuProviderKey, enabled ? "on" : "off"); } catch { /* session only */ }
   }
 
   function changeDanmakuWithAttached(value: string) {
@@ -819,6 +832,9 @@ export default function App() {
             <label><input type="checkbox" checked={providerDanmakuAuto} onChange={e=>changeAutomaticDanmaku("attached", e.target.checked)}/>自动加载站点附带弹幕</label>
             <p className="hint">下次选集时，通过服务器加载该集附带的第一个弹幕源。</p>
             <label><input type="checkbox" checked={providerDanmakuSearch} onChange={e=>changeAutomaticDanmaku("search", e.target.checked)}/>无附带弹幕时自动搜索</label>
+            <label><input type="checkbox" checked={useApprovedDanmakuProvider} disabled={!providerDanmakuSearch}
+              onChange={e=>changeApprovedDanmakuProvider(e.target.checked)}/>优先使用获准的订阅弹幕接口</label>
+            <p className="hint">开启后，下次自动搜索会把片名和集数发给管理员批准的订阅接口；没有获准接口时仍使用服务器默认接口。</p>
             <label>已有站点弹幕时<select value={danmakuWithAttached} disabled={!providerDanmakuSearch}
               onChange={e=>changeDanmakuWithAttached(e.target.value)}>
               <option value="only-attached">不自动搜索</option><option value="merge">搜索并合并</option><option value="replace">搜索并优先显示结果</option>
