@@ -207,6 +207,24 @@ test("external ASS honors named and inline text styles in the browser cue", asyn
   })).toEqual(["Owned caption", "Restored", "<literal>"]);
 });
 
+test("external ASS alignment sets cue positions in a real browser", async ({page}) => {
+  await page.getByLabel("快速播放", {exact: true}).fill(media);
+  await page.getByRole("button", {name: "播放 URL →", exact: true}).click();
+  const source = [
+    "[V4+ Styles]", "Format: Name,Alignment", "Style: Owned,7",
+    "[Events]", "Format: Start,End,Style,Text",
+    "Dialogue: 0:00:00.00,0:00:02.00,Owned,Top left",
+    "Dialogue: 0:00:02.00,0:00:10.00,Owned,{\\an6}Middle right",
+  ].join("\n");
+  await page.getByLabel("加载 SRT / VTT").setInputFiles({
+    name: "aligned.ass", mimeType: "text/plain", buffer: Buffer.from(source)
+  });
+  await expect.poll(() => page.locator("video track").evaluate(node => {
+    const cues = Array.from((node as HTMLTrackElement).track.cues ?? []) as VTTCue[];
+    return cues.map(cue => [cue.getCueAsHTML().textContent, cue.snapToLines, cue.line, cue.position, cue.align]);
+  })).toEqual([["Top left", false, 5, 5, "left"], ["Middle right", false, 50, 95, "right"]]);
+});
+
 test("external TTML is loaded as literal text in the browser cue", async ({page}) => {
   await importPlaylist(page);
   await select(page, "Fixture MP4");
