@@ -615,8 +615,12 @@ it("switches a subscription line only for a uniquely matched, still-owned episod
   Object.defineProperty(video,"duration",{value:90,configurable:true});
   video.currentTime = 28;
   fireEvent.timeUpdate(video);
+  // With the same URL, the old element already reports the right source and
+  // the episode button does not guarantee the new media effect has attached.
+  const setSource = vi.spyOn(video, "src", "set");
   fireEvent.click(screen.getByRole("button",{name:"Reordered line"}));
   await screen.findByRole("button",{name:"Episode B",pressed:true});
+  await waitFor(() => expect(setSource).toHaveBeenCalledWith("https://example.org/same.mp4"));
   expect(JSON.parse(localStorage.getItem("tv-next-library-v1")!).positions["https://example.org/same.mp4"]).toBe(28);
   video.currentTime = 0; // Model the newly attached element starting at zero.
   fireEvent.loadedMetadata(video);
