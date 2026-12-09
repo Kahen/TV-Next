@@ -1,0 +1,90 @@
+package dev.tvnext.api
+
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import java.net.URI
+import java.net.URLDecoder
+import kotlin.test.*
+import org.springframework.web.server.ResponseStatusException
+
+class SubscriptionJsonParserTest {
+    private val mapper = jacksonObjectMapper()
+    private val prefix = "https://parser.example/resolve?fixed=1&url="
+    private val page = "https://parser.example/item/one?a=1&b=x%2By"
+    private val media = "https://cdn.example/movie.m3u8"
+    private val fixture = """{"list":[{"vod_id":"v1","vod_name":"Owned","vod_play_from":"line","vod_play_url":"E1${'$'}opaque-id"}]}"""
+    private class Transport(private val detail: String) : ProviderTransport() {
+        var player = "{}"
+        var resolved = "{}"
+        var parserCalls = mutableListOf<URI>()
+        override fun get(uri: URI, headers: Map<String, String>, form: String?): String =
+            if (uri.rawQuery.orEmpty().contains("play=")) player else detail
+        override fun getParserJson(uri: URI, deadline: Long): String {
+            assertTrue(deadline > System.nanoTime())
+            parserCalls.add(uri)
+            return resolved
+        }
+    }
+
+    private fun declarations(endpoint: String = prefix, type: Int = 1) =
+        """[{"name":"owned","type":$type,"url":"$endpoint","ext":{"header":{"Cookie":"never-forward"}}}]"""
+
+    @Test fun explicitApprovedParserHandlesTopLevelAndNestedResultsThroughPlayback() {
+        val transport = Transport(fixture)
+        val service = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper), transport,
+            XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, """["$prefix"]"""))
+        val config = """{"sites":[{"key":"test","type":4,"api":"https://video.example/api","header":{"Cookie":"site-private"}}],"parses":${declarations()}}"""
+        val request = SiteRequest(content = config, siteKey = "test", vodId = "v1")
+        transport.player = """{"url":"$page","playUrl":"parse:owned","parse":1,"header":{"Cookie":"play-private"},"danmaku":"https://video.example/comments.xml"}"""
+        for (response in listOf("""{"url":"$media","Cookie":"not-a-media-header"}""", """{"data":{"url":"$media"}}""")) {
+            transport.resolved = response
+            val result = service.play(request)
+            assertEquals(media, result.url)
+            assertTrue(result.headers.isEmpty())
+            assertEquals("https://video.example/comments.xml", result.danmaku.single().url)
+        }
+        assertEquals(2, transport.parserCalls.size)
+        transport.parserCalls.forEach {
+            val parts = it.rawQuery.split('&')
+            assertEquals(2, parts.size)
+            assertEquals("fixed=1", parts.first())
+            assertEquals(page, URLDecoder.decode(parts.last().removePrefix("url="), Charsets.UTF_8))
+            assertEquals("parser.example", it.host)
+        }
+        transport.player = """{"url":"$page","playUrl":"json:$prefix","parse":1}"""
+        assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request) }.statusCode.value())
+        assertEquals(2, transport.parserCalls.size)
+    }
+
+    @Test fun unapprovedAndAmbiguousParsersNeverIssueRequests() {
+        val transport = Transport(fixture)
+        val adapter = SubscriptionJsonParser(mapper, transport, """["$prefix"]""")
+        val rejected = listOf(declarations(type = 0), declarations(type = 2), declarations(prefix + "extra"),
+            "[${declarations().removeSurrounding("[", "]")},${declarations().removeSurrounding("[", "]")}]")
+        rejected.forEach {
+            assertEquals(422, assertFailsWith<ResponseStatusException> {
+                adapter.resolve("owned", mapper.readTree(it), page, System.nanoTime() + 10_000_000_000L)
+            }.statusCode.value())
+        }
+        val list = mapper.readTree(declarations())
+        for (target in listOf("http://parser.example/v", "https://video.example/v", "https://video.example/v?signature=private")) {
+            assertEquals(422, assertFailsWith<ResponseStatusException> {
+                adapter.resolve("owned", list, target, System.nanoTime() + 10_000_000_000L)
+            }.statusCode.value())
+        }
+        assertFailsWith<ResponseStatusException> { SubscriptionJsonParser(mapper, transport).resolve("owned", list, page, Long.MAX_VALUE) }
+        assertTrue(transport.parserCalls.isEmpty())
+    }
+
+    @Test fun parserCannotChainOrReturnNonHttpAddresses() {
+        val transport = Transport(fixture)
+        val adapter = SubscriptionJsonParser(mapper, transport, """["$prefix"]""")
+        val list = mapper.readTree(declarations())
+        for (response in listOf("null", """{"url":"$media"}{}""", """{"url":"$media","parse":1}""",
+            """{"data":{"url":"$media","playUrl":"parse:again"}}""", """{"url":"$media","drm":{}}""",
+            """{"url":"file:///owned-fixture.mp4"}""", """{"url":{"value":"$media"}}""")) {
+            transport.resolved = response
+            assertFailsWith<ResponseStatusException> { adapter.resolve("owned", list, page, Long.MAX_VALUE) }
+        }
+        assertEquals(7, transport.parserCalls.size)
+    }
+}
