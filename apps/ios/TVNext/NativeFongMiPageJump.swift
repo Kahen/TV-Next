@@ -2,7 +2,8 @@ import Foundation
 
 /// Strictly bounded explicit page selection for FongMi browsing.
 enum NativeFongMiPageJump {
-    static let maximumPage = 10_000
+    // Match the subscription API page limit.
+    static let maximumPage = 1_000
 
     static func parse(_ input: String) -> Int? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
