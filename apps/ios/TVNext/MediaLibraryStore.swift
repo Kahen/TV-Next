@@ -1,3 +1,4 @@
+import CoreGraphics
 import AVFoundation
 import Combine
 import CryptoKit
@@ -149,6 +150,7 @@ final class MediaLibraryStore: ObservableObject {
     private var mediaTimeObserver: Any?
     private var audioObservers: [NSObjectProtocol] = []
     @Published private(set) var captionLines: [CaptionDisplayLine] = []
+    @Published private(set) var videoPresentationSize: CGSize = .zero
     @Published private(set) var captionOffset: TimeInterval = 0
 
     private var recentTimes: [String:Double] = [:]
@@ -417,6 +419,9 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     private func resetMediaSelections() {
+        presentationSizeObservation?.invalidate()
+        presentationSizeObservation = nil
+        if videoPresentationSize != .zero { videoPresentationSize = .zero }
         subtitleTrackTask?.cancel()
         subtitleTrackTask = nil
         subtitleTrackItem = nil
@@ -524,6 +529,7 @@ final class MediaLibraryStore: ObservableObject {
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
+    private var presentationSizeObservation: NSKeyValueObservation?
     private var requestedChannel: TVChannel?
     private let createRelay: @MainActor (TVNextAPI, NativeRelayRequest) async throws -> NativeRelayResponse
     private let resolveReplay: @MainActor (TVNextAPI, NativeReplayRequest) async throws -> NativeReplaySession
@@ -613,6 +619,7 @@ final class MediaLibraryStore: ObservableObject {
         rateObservation?.invalidate()
         statusObservation?.invalidate()
         durationObservation?.invalidate()
+        presentationSizeObservation?.invalidate()
         relayTask?.cancel()
         audioTrackTask?.cancel()
         subtitleTrackTask?.cancel()
@@ -837,6 +844,15 @@ final class MediaLibraryStore: ObservableObject {
                         self.player.seek(to: CMTime(seconds: resume, preferredTimescale: 600))
                     }
                 }
+            }
+        }
+        presentationSizeObservation = item.observe(\.presentationSize, options: [.initial, .new]) { [weak self] observed, _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.player.currentItem === observed else { return }
+                let size = observed.presentationSize
+                let valid = size.width.isFinite && size.height.isFinite && size.width > 0 && size.height > 0
+                let nextSize = valid ? size : .zero
+                if self.videoPresentationSize != nextSize { self.videoPresentationSize = nextSize }
             }
         }
         durationObservation = item.observe(\.duration, options: [.initial, .new]) { [weak self] observed, _ in

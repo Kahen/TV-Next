@@ -1,3 +1,4 @@
+import CoreGraphics
 import SwiftUI
 import AVKit
 import UniformTypeIdentifiers
@@ -9,6 +10,40 @@ private enum LibraryView: String, CaseIterable, Identifiable {
     case recent = "最近播放"
 
     var id: String { rawValue }
+}
+
+private struct ExternalCaptionPlacement: Hashable {
+    let anchor: CaptionAlignment
+    let position: CaptionPosition?
+
+    init(_ line: CaptionDisplayLine) {
+        anchor = line.alignment ?? .bottomCenter
+        position = line.position
+    }
+}
+
+/// Positions an ASS stack on the video image, not in any letterbox area.
+private struct ExternalCaptionPositionLayout: Layout {
+    let point: CaptionPosition
+    let anchor: CaptionAlignment
+    let fit: CaptionVideoFit
+    let presentationSize: CGSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let stack = subviews.first else { return }
+        let video = fit.videoRect(in: bounds, presentationSize: presentationSize)
+        let x = CGFloat(point.x)
+        let widthFraction: CGFloat = [1 - x, 2 * min(x, 1 - x), x][anchor.column]
+        let horizontal: CGFloat = [0, 0.5, 1][anchor.column]
+        let vertical: CGFloat = [1, 0.5, 0][anchor.row]
+        stack.place(at: point.projected(in: video),
+                    anchor: UnitPoint(x: horizontal, y: vertical),
+                    proposal: ProposedViewSize(width: max(1, widthFraction * video.width), height: nil))
+    }
 }
 
 struct ContentView: View {
@@ -540,12 +575,22 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var externalCaptionOverlay: some View {
-        let groups = Dictionary(grouping: library.captionLines) { $0.alignment ?? .bottomCenter }
+        let active = library.captionLines
+        let groups = Dictionary(grouping: active, by: ExternalCaptionPlacement.init)
         if !groups.isEmpty {
+            let placements = orderedCaptionPlacements(active)
             ZStack {
-                ForEach(CaptionAlignment.allCases, id: \.rawValue) { anchor in
-                    if let lines = groups[anchor] {
-                        captionStack(lines, anchor: anchor)
+                ForEach(placements, id: \.self) { placement in
+                    if let lines = groups[placement] {
+                        if let position = placement.position {
+                            ExternalCaptionPositionLayout(point: position, anchor: placement.anchor,
+                                                          fit: pictureFit.captionFit,
+                                                          presentationSize: library.videoPresentationSize) {
+                                captionStack(lines, anchor: placement.anchor)
+                            }
+                        } else {
+                            defaultCaptionStack(lines, anchor: placement.anchor)
+                        }
                     }
                 }
             }
@@ -553,9 +598,24 @@ struct ContentView: View {
         }
     }
 
-    private func captionStack(_ lines: [CaptionDisplayLine], anchor: CaptionAlignment) -> some View {
+    private func orderedCaptionPlacements(_ lines: [CaptionDisplayLine]) -> [ExternalCaptionPlacement] {
+        var seen = Set<ExternalCaptionPlacement>()
+        return lines.map(ExternalCaptionPlacement.init).filter { seen.insert($0).inserted }
+    }
+
+    private func defaultCaptionStack(_ lines: [CaptionDisplayLine], anchor: CaptionAlignment) -> some View {
         let horizontal: HorizontalAlignment = [.leading, .center, .trailing][anchor.column]
         let vertical: VerticalAlignment = [.bottom, .center, .top][anchor.row]
+        return captionStack(lines, anchor: anchor)
+            .padding(.horizontal, 12)
+            .padding(.top, anchor.row == 2 ? 12 : 0)
+            .padding(.bottom, anchor.row == 0 ? 32 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: Alignment(horizontal: horizontal, vertical: vertical))
+    }
+
+    private func captionStack(_ lines: [CaptionDisplayLine], anchor: CaptionAlignment) -> some View {
+        let horizontal: HorizontalAlignment = [.leading, .center, .trailing][anchor.column]
         let textAlignment: TextAlignment = [.leading, .center, .trailing][anchor.column]
         return VStack(alignment: horizontal, spacing: 0) {
             ForEach(lines.indices, id: \.self) { index in
@@ -575,11 +635,6 @@ struct ContentView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 6))
-        .padding(.horizontal, 12)
-        .padding(.top, anchor.row == 2 ? 12 : 0)
-        .padding(.bottom, anchor.row == 0 ? 32 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity,
-               alignment: Alignment(horizontal: horizontal, vertical: vertical))
     }
 
     private var playerSection: some View {
