@@ -286,3 +286,24 @@ it("remembers audio by identity and subtitle Off across episodes, but not across
   expect(manual.audioTrack).toBe(1);
   expect(manual.subtitleTrack).toBe(-1);
 });
+
+it("shows the native browser's audio tracks for native HLS without starting hls.js", () => {
+  vi.mocked(HTMLMediaElement.prototype.canPlayType).mockReturnValue("maybe");
+  const view = render(<App />);
+  const video = view.container.querySelector("video")!;
+  const list = Object.assign(new EventTarget(), {
+    length:2, 0:{label:"普通话",language:"cmn",enabled:true}, 1:{label:"粤语",language:"yue",enabled:false}
+  });
+  Object.defineProperties(video, {audioTracks:{value:list}, currentSrc:{get:()=>video.src}, readyState:{value:1}});
+  play();
+  expect(hls.instances).toHaveLength(0);
+  expect(screen.queryByRole("combobox",{name:"音轨"})).toBeNull();
+  fireEvent(video,new Event("loadedmetadata"));
+  const menu = screen.getByRole<HTMLSelectElement>("combobox",{name:"音轨"});
+  expect(menu.value).toBe("0");
+  fireEvent.change(menu,{target:{value:"1"}});
+  expect(menu.value).toBe("1");
+  expect([list[0].enabled,list[1].enabled]).toEqual([false,true]);
+  play("https://example.org/next.mp4");
+  expect(screen.queryByRole("combobox",{name:"音轨"})).toBeNull();
+});

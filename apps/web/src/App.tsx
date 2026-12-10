@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
 import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
+import { observeNativeAudio, type NativeAudioMenu } from "./nativeAudioTracks";
 import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
@@ -118,6 +119,7 @@ export default function App() {
   const hlsOwner = useRef<Hls | null>(null);
   const hlsTrackOverride = useRef({audio: false, subtitle: false});
   const [hlsAudio, setHlsAudio] = useState<HlsTrackState | null>(null);
+  const [nativeAudio, setNativeAudio] = useState<NativeAudioMenu | null>(null);
   const [hlsSubtitles, setHlsSubtitles] = useState<HlsTrackState | null>(null);
   const hlsSkipSource = useRef<HlsSkipSource | null>(null);
   const resourceRequests = useRef<ResourceRequests>({});
@@ -261,6 +263,7 @@ export default function App() {
     video.load();
     setPlayerError("");
     setHlsAudio(null);
+    setNativeAudio(null);
     setHlsSubtitles(null);
     if (!selected && !localVideo) return;
     const isLocal = !!localVideo;
@@ -271,6 +274,7 @@ export default function App() {
     // A replay can use MP4 even when the live source was HLS.
     const isHls = !isLocal && mediaUsesHls(selected!.url, relay.hls);
     let hls: Hls | null = null;
+    let disposeNativeAudio: (() => void) | undefined;
     let lastSavedAt = 0;
     const ownerAtLoad = episodeOwner.current;
 
@@ -329,12 +333,16 @@ export default function App() {
     video.addEventListener("pause", onPause);
     video.addEventListener("ended", onEnded);
 
+    const loadNative = () => {
+      disposeNativeAudio = observeNativeAudio(video, url, titleTrackKey, setNativeAudio);
+      video.src = url;
+      startContinuation();
+    };
     const playbackHeaders=relay.url?{}:selected?.headers||{};
     if (Object.keys(playbackHeaders).length && !(isHls && Hls.isSupported())) {
       setPlayerError("此来源要求额外请求头；请先登录家庭服务器，启用当前浏览器的媒体中转适配。");
     } else if (isHls && !Object.keys(playbackHeaders).length && video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = url;
-      startContinuation();
+      loadNative();
     } else if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, xhrSetup: (xhr) => { for (const [key, value] of Object.entries(playbackHeaders)) xhr.setRequestHeader(key, value); } });
       const owner = hls;
@@ -404,11 +412,11 @@ export default function App() {
     } else if (isHls) {
       setPlayerError("当前浏览器不支持该 HLS 视频。");
     } else {
-      video.src = url;
-      startContinuation();
+      loadNative();
     }
 
     return () => {
+      disposeNativeAudio?.();
       remember(true);
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -790,6 +798,15 @@ export default function App() {
                 onChange={event => selectHlsAudio(event.target.value)}>
                 <option value="" disabled>等待音轨</option>
                 {hlsAudio.tracks.map((track, index) => <option key={index} value={index}>
+                  {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
+                </option>)}
+              </select>
+            </label>}
+            {nativeAudio && <label>音轨
+              <select value={nativeAudio.selected >= 0 ? String(nativeAudio.selected) : ""}
+                onChange={event => { if (event.target.value !== "") nativeAudio.choose(Number(event.target.value)); }}>
+                <option value="" disabled>等待音轨</option>
+                {nativeAudio.tracks.map((track, index) => <option key={index} value={index}>
                   {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
                 </option>)}
               </select>
