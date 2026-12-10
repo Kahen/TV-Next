@@ -131,6 +131,25 @@ class LiveReplayTest {
         assertEquals("signature=a+b&from=2026-10-25T20:30:01.125+05:30&to=2026-10-25T15:30:01+0000", decoded)
     }
 
+    @Test fun catchupFormatsSpaceSeparatedDatesAndRfc822Offsets() {
+        val begin = java.time.Instant.parse("2026-12-01T00:15:25.125Z").toEpochMilli()
+        val end = java.time.Instant.parse("2026-12-01T01:15:26.250Z").toEpochMilli()
+        val base = "https://example.org/live?signature=a%2Bb%20c"
+        val template = LiveCatchup(source = "?begin={(b)yyyy-MM-dd HH:mm:ss.SSS Z}&end={(e)yyyy-MM-dd HH:mm:ss|UTC}")
+        val result = LiveReplay.catchupUrl(base, template, begin, end, "Asia/Kolkata", end)
+        assertEquals(base + "&begin=2026-12-01%2005:45:25.125%20%2B0530&end=2026-12-01%2001:15:26", result)
+        val query = URI(result).rawQuery.split("&")
+        assertEquals("2026-12-01 05:45:25.125 +0530",
+            java.net.URLDecoder.decode(query[1].substringAfter("="), Charsets.UTF_8))
+
+        val path = LiveCatchup(type = "default",
+            source = "https://example.org/archive/{(b)yyyy-MM-dd'T'HH:mm:ssZ}/{(e)yyyy-MM-dd HH:mm:ssZ}")
+        assertEquals("https://example.org/archive/2026-11-30T19:15:25-0500/2026-11-30%2020:15:26-0500",
+            LiveReplay.catchupUrl(base, path, begin, end, "America/New_York", end))
+        val unsupported = template.copy(source = "?from={(b)yyyy-MM-dd HH:mm:ss z}")
+        assertFailsWith<ResponseStatusException> { LiveReplay.catchupUrl(base, unsupported, begin, end, "UTC", end) }
+    }
+
     @Test fun catchupOffsetDistinguishesTheTwoLocalTimesDuringDstFallback() {
         val begin = java.time.Instant.parse("2026-11-01T05:30:00Z").toEpochMilli()
         val end = begin + 3_600_000
