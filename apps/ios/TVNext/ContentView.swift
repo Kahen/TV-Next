@@ -710,6 +710,7 @@ struct ContentView: View {
                 }
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("playback-speed")
+                NativeHoldPlaybackSpeed(library: library)
                 NativeSeekControls(library: library)
                 NativeProviderSkipControls(library: library)
                 NativeIntroOutroControls(library: library)

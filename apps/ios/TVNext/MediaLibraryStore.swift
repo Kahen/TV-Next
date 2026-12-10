@@ -419,6 +419,7 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     private func resetMediaSelections() {
+        endPlaybackSpeedHold()
         presentationSizeObservation?.invalidate()
         presentationSizeObservation = nil
         if videoPresentationSize != .zero { videoPresentationSize = .zero }
@@ -483,6 +484,30 @@ final class MediaLibraryStore: ObservableObject {
     @Published private(set) var playbackSpeed: Float = 1.0
     private let playbackSpeedStorageKey = "tv-next-native-playback-speed-v1"
     private var playbackSpeedTitle: NativePlaybackSpeedTitle?
+    @Published private var temporaryPlaybackSpeed: (item: AVPlayerItem, priorRate: Float)?
+    var isPlaybackSpeedHeld: Bool { temporaryPlaybackSpeed != nil }
+
+    @discardableResult
+    func beginPlaybackSpeedHold() -> Bool {
+        guard temporaryPlaybackSpeed == nil, !applicationInBackground,
+              let item = player.currentItem, item.status == .readyToPlay,
+              player.timeControlStatus == .playing, player.rate > 0, player.rate < 2 else { return false }
+        temporaryPlaybackSpeed = (item, player.rate)
+        // Unlike a manual speed choice, this must not update the default or preferences.
+        player.rate = 2
+        updateSystemMetadata()
+        return true
+    }
+
+    func endPlaybackSpeedHold() {
+        guard let hold = temporaryPlaybackSpeed else { return }
+        temporaryPlaybackSpeed = nil
+        // An old gesture must not change a replacement item or resume paused playback.
+        if player.currentItem === hold.item, player.rate == 2, player.timeControlStatus != .paused {
+            player.rate = hold.priorRate
+        }
+        updateSystemMetadata()
+    }
 
     private func savedPlaybackSpeeds() -> [NativePlaybackSpeedChoice] {
         guard let data = defaults.data(forKey: playbackSpeedStorageKey), data.count <= 16_384,
@@ -495,6 +520,7 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     private func applyPlaybackSpeed(_ speed: Float) {
+        endPlaybackSpeedHold()
         playbackSpeed = speed
         player.defaultRate = speed
         if player.timeControlStatus == .playing { player.rate = speed }
@@ -576,7 +602,13 @@ final class MediaLibraryStore: ObservableObject {
         restoreSubtitlePreferences()
         setBackgroundPlaybackEnabled(defaults.bool(forKey: backgroundStorageKey))
         rateObservation = player.observe(\.rate, options: [.new]) { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.updateSystemMetadata() }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.player.rate == 0 && self.player.timeControlStatus == .paused {
+                    self.endPlaybackSpeedHold()
+                }
+                self.updateSystemMetadata()
+            }
         }
         mediaTimeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -830,6 +862,7 @@ final class MediaLibraryStore: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, self.player.currentItem === observed else { return }
                 if observed.status == .failed {
+                    self.endPlaybackSpeedHold()
                     self.playbackError = "播放失败：媒体不可访问或编解码不受支持。可重试或选择其他媒体。"
                     self.updateSystemMetadata()
                 } else if observed.status == .readyToPlay {
@@ -1032,6 +1065,7 @@ final class MediaLibraryStore: ObservableObject {
     /// Opt-in background audio and explicit PiP retain the installed item.
     /// Pending requests are invalidated in either case and can never auto-start after suspension.
     func suspendPlayback(force: Bool = false) {
+        endPlaybackSpeedHold()
         savePosition()
         relayGeneration = UUID()
         relayTask?.cancel()
@@ -1063,7 +1097,7 @@ final class MediaLibraryStore: ObservableObject {
                   prepareAudioSession() else { return false }
             player.playImmediately(atRate:playbackSpeed)
         case .pause:
-            player.pause();savePosition()
+            player.pause();endPlaybackSpeedHold();savePosition()
         case .toggle:
             return handleSystemPlaybackCommand(player.rate > 0 || player.timeControlStatus == .waitingToPlayAtSpecifiedRate ? .pause : .play)
         case .seek(let value):
