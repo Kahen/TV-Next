@@ -1,16 +1,55 @@
 type CaptionTag = "b" | "i" | "u";
+type AssPoint = {x: number; y: number};
 type AssStyle = {tags: CaptionTag[]; alignment?: number};
 const defaultStyle: AssStyle = {tags: []};
 
-/** Emit only constant WebVTT settings, with the ASS keypad layout and a safe margin. */
-function alignmentSettings(alignment: number | undefined): string {
-  if (alignment === undefined) return "";
-  const column = (alignment - 1) % 3;
-  const row = Math.floor((alignment - 1) / 3);
-  const line = ["95%,end", "50%,center", "5%,start"][row];
-  const position = ["5%,line-left", "50%,center", "95%,line-right"][column];
+/** Only bounded numbers and fixed vocabulary may become WebVTT settings. */
+function alignmentSettings(alignment: number | undefined, point?: AssPoint): string {
+  if (alignment === undefined && !point) return "";
+  const keypad = alignment ?? 2;
+  const column = (keypad - 1) % 3;
+  const row = Math.floor((keypad - 1) / 3);
+  const line = point ? point.y : [95, 50, 5][row];
+  const position = point ? point.x : [5, 50, 95][column];
+  const lineAlignment = ["end", "center", "start"][row];
+  const positionAlignment = ["line-left", "center", "line-right"][column];
   const align = ["left", "center", "right"][column];
-  return " line:" + line + " position:" + position + " align:" + align;
+  return " line:" + line + "%," + lineAlignment + " position:" + position + "%," + positionAlignment + " align:" + align;
+}
+
+function assScriptResolution(lines: string[]): AssPoint | undefined {
+  let inInfo = false;
+  let x: number | undefined, y: number | undefined;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^\[[^\]]+\]$/.test(line)) {
+      if (inInfo || /^\[Events\]$/i.test(line)) break;
+      inInfo = /^\[Script Info\]$/i.test(line);
+      continue;
+    }
+    if (!inInfo) continue;
+    const entry = /^PlayRes([XY])\s*:\s*(.*)$/i.exec(line);
+    if (!entry) continue;
+    const value = /^[0-9]{1,5}$/.test(entry[2]) ? Number(entry[2]) : NaN;
+    if (!(value >= 1 && value <= 16384)) return undefined;
+    if (entry[1].toLowerCase() === "x") {
+      if (x !== undefined) return undefined;
+      x = value;
+    } else {
+      if (y !== undefined) return undefined;
+      y = value;
+    }
+  }
+  return x !== undefined && y !== undefined ? {x, y} : undefined;
+}
+
+function assCuePoint(token: string, resolution: AssPoint | undefined): AssPoint | undefined {
+  if (!resolution) return undefined;
+  const match = /^pos\([ \t]*([0-9]{1,5}(?:\.[0-9]{1,4})?)[ \t]*,[ \t]*([0-9]{1,5}(?:\.[0-9]{1,4})?)[ \t]*\)$/.exec(token);
+  if (!match) return undefined;
+  const x = Number(match[1]), y = Number(match[2]);
+  if (x > resolution.x || y > resolution.y) return undefined;
+  return {x: Math.round(x / resolution.x * 10000) / 100, y: Math.round(y / resolution.y * 10000) / 100};
 }
 const styleFlags: ReadonlyArray<readonly [string, CaptionTag]> = [
   ["bold", "b"], ["italic", "i"], ["underline", "u"]
@@ -58,6 +97,7 @@ export function assToWebVtt(input: string): string {
   const cues: string[] = [];
   const lines = input.replace(/\r\n?/g, "\n").split("\n");
   const styles = namedAssStyles(lines);
+  const resolution = assScriptResolution(lines);
   for (const raw of lines) {
     const line = raw.trim();
     if (/^\[[^\]]+\]$/.test(line)) {
@@ -84,18 +124,20 @@ export function assToWebVtt(input: string): string {
     cells.push(rest);
     const start = parseAssTime(cells[startIndex]), end = parseAssTime(cells[endIndex]);
     if (start === null || end === null || end <= start) continue;
-    const {payload, alignment} = renderAssText(cells[fields.length - 1],
-      styles.get(cells[fields.indexOf("style")]) ?? defaultStyle);
+    const {payload, alignment, point} = renderAssText(cells[fields.length - 1],
+      styles.get(cells[fields.indexOf("style")]) ?? defaultStyle, resolution);
     if (!payload) continue;
-    cues.push(formatAssTime(start) + " --> " + formatAssTime(end) + alignmentSettings(alignment) + "\n" + payload);
+    cues.push(formatAssTime(start) + " --> " + formatAssTime(end) + alignmentSettings(alignment, point) + "\n" + payload);
     if (cues.length === 5000) break;
   }
   if (!cues.length) throw new Error("未找到可识别的 ASS/SSA 时间轴。");
   return "WEBVTT\n\n" + cues.join("\n\n") + "\n";
 }
-function renderAssText(value: string, namedStyle: AssStyle): {payload: string; alignment?: number} {
+function renderAssText(value: string, namedStyle: AssStyle, resolution?: AssPoint):
+    {payload: string; alignment?: number; point?: AssPoint} {
   const active = new Set(namedStyle.tags);
   let alignment = namedStyle.alignment;
+  let point: AssPoint | undefined;
   let offset = 0, budget = 2000, changes = 0;
   let visible = false;
   const segments: string[] = [];
@@ -111,23 +153,33 @@ function renderAssText(value: string, namedStyle: AssStyle): {payload: string; a
     segments.push(tags.map(tag => `<${tag}>`).join("") + escaped +
       tags.reverse().map(tag => `</${tag}>`).join(""));
   };
-  for (const block of value.matchAll(/\{(\\[^{}]*)\}/g)) {
+  blocks: for (const block of value.matchAll(/\{(\\[^{}]*)\}/g)) {
     append(value.slice(offset, block.index));
     if (budget === 0) break;
     offset = block.index + block[0].length;
     const command = block[1];
     // Do not interpret animation arguments or similarly named tags such as \blur.
-    if (changes >= 128 || !/^(?:\\(?:[biu][01]|r|an[1-9])){1,12}$/.test(command)) continue;
+    if (changes >= 128 || command.length > 192) continue;
+    const tokens = command.split("\\").slice(1);
+    if (tokens.length > 12) continue;
+    let nextPoint: AssPoint | undefined;
+    for (const token of tokens) {
+      if (/^(?:[biu][01]|r|an[1-9])$/.test(token)) continue;
+      if (nextPoint) continue blocks;
+      nextPoint = assCuePoint(token, resolution);
+      if (!nextPoint) continue blocks;
+    }
     changes++;
+    if (nextPoint) point = nextPoint;
     let blockAlignmentSeen = false;
-    for (const token of command.split("\\").slice(1)) {
+    for (const token of tokens) {
       if (token === "r") {
         active.clear();
         namedStyle.tags.forEach(tag => active.add(tag));
       } else if (token.startsWith("an")) {
         if (!blockAlignmentSeen) alignment = Number(token[2]);
         blockAlignmentSeen = true;
-      } else {
+      } else if (!token.startsWith("pos")) {
         const tag = token[0] as CaptionTag;
         if (token[1] === "1") active.add(tag);
         else active.delete(tag);
@@ -137,7 +189,7 @@ function renderAssText(value: string, namedStyle: AssStyle): {payload: string; a
   if (budget > 0) append(value.slice(offset).trimEnd());
   // Blank lines delimit WebVTT cues, so do not let ASS line breaks end a cue.
   const payload = visible ? segments.join("").trim().replace(/\n(?:[ \t]*\n)+/g, "\n") : "";
-  return {payload, alignment};
+  return {payload, alignment, point};
 }
 function parseAssTime(value: string): number | null {
   const match = /^(\d{1,2}):(\d{2}):(\d{2})\.(\d{1,2})$/.exec(value);

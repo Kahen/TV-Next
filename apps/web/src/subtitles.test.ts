@@ -85,6 +85,36 @@ describe("text subtitle conversion", () => {
     expect(vtt).toContain("00:00:06.000\nInvalid style");
     expect(vtt).toContain("00:00:08.000\nLegacy alignment");
   });
+  it("maps static ASS coordinates to percentages while retaining the cue's anchor and timing offset", () => {
+    const source = [
+      "[Script Info]", "PlayResX: 640", "PlayResY: 360",
+      "[V4+ Styles]", "Format: Name,Alignment", "Style: Side,6",
+      "[Events]", "Format: Start,End,Style,Text",
+      "Dialogue: 0:00:01.00,0:00:02.00,Side,{\\pos(480.5, 90)\\i1}Label",
+      "Dialogue: 0:00:03.00,0:00:04.00,Side,{\\an7\\pos(160,36)}Top",
+      "Dialogue: 0:00:05.00,0:00:06.00,Unknown,{\\pos(320,270)}Default anchor",
+    ].join("\n");
+    const vtt = shiftWebVtt(toWebVtt(source, "positions.ass"), 0.5);
+    expect(vtt).toContain("00:00:01.500 --> 00:00:02.500 line:25%,center position:75.08%,line-right align:right\n<i>Label</i>");
+    expect(vtt).toContain("00:00:04.500 line:10%,start position:25%,line-left align:left\nTop");
+    expect(vtt).toContain("00:00:06.500 line:75%,end position:50%,center align:center\nDefault anchor");
+  });
+  it("falls back when ASS viewport declarations or coordinate blocks are unsupported", () => {
+    function convert(info: string, commands: string) {
+      return toWebVtt("[Script Info]\n" + info + "\n[V4+ Styles]\nFormat: Name,Alignment\nStyle: Own,7" +
+        "\n[Events]\nFormat: Start,End,Style,Text\nDialogue: 0:00:01.00,0:00:02.00,Own," + commands + "Literal", "safe.ass");
+    }
+    const dims = "PlayResX: 640\nPlayResY: 360";
+    const expected = "00:00:02.000 line:5%,start position:5%,line-left align:left\nLiteral";
+    for (const info of ["PlayResX: 640", dims + "\nPlayResY: 370", "PlayResX: 0\nPlayResY: 360",
+       "PlayResX: 99999\nPlayResY: 360", "PlayResX: 640\n[Other]\nPlayResY: 360"]) {
+      expect(convert(info, "{\\pos(20,36)}")).toContain(expected);
+    }
+    for (const commands of ["{\\pos(641,20)}", "{\\pos(-1,20)\\b1}", "{\\pos(1e2,30)}", "{\\move(1,2,3,4)}",
+       "{\\t(0,100,\\pos(30,40))}", "{\\pos(1,2)\\pos(3,4)}", "{\\pos(1,2)\\clip(0,0,10,10)}"]) {
+      expect(convert(dims, commands)).toContain(expected);
+    }
+  });
   it("keeps converted blank lines inside one cue and caps visible text across inline runs", () => {
     const source = "[Events]\nFormat: Start,End,Text\nDialogue: 0:00:01.00,0:00:03.00," +
       "A".repeat(1994) + "\\N\\Nnext{\\b1}unreachable";
