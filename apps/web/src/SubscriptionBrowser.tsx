@@ -4,6 +4,7 @@ import { requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, SubscriptionDocument } from "./api";
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
 import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
+import { MAX_SUBSCRIPTION_PAGE, subscriptionPageNumber } from "./subscriptionPagination";
 import { initialSiteFilters } from "./subscriptionFilters";
 import { retryFailedSearchSites, searchAcrossSites } from "./crossSiteSearch";
 import type { CrossSiteSearchResult } from "./crossSiteSearch";
@@ -31,6 +32,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const [filters,setFilters]=useState<Record<string,string>>({});
   const [appliedFilters,setAppliedFilters]=useState<Record<string,string>>({});
   const [query, setQuery] = useState("");
+  const [appliedSearchQuery, setAppliedSearchQuery] = useState<string | null>(null);
+  const [pageDraft, setPageDraft] = useState("");
   const [mode, setMode] = useState("home");
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [line, setLine] = useState(0);
@@ -68,25 +71,37 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     try {
       const result = await sourceRequest<SubscriptionDocument>("/api/v1/subscriptions/load", { content, url: address }, controller.signal);
       if (id !== requestId.current) return;
-      setCurrentAction(null); setDoc(result); setPage(null); setDetail(null); setCrossSiteSearch(null); setSite("");setFilterCatalog({});setFilters({});setAppliedFilters({});setCategory("");
+      setCurrentAction(null); setDoc(result); setPage(null); setPageDraft(""); setAppliedSearchQuery(null); setDetail(null); setCrossSiteSearch(null); setSite("");setFilterCatalog({});setFilters({});setAppliedFilters({});setCategory("");
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "订阅加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  async function browse(key: string, op = "home", nextPage = 1, type = category, selectedFilters?:Record<string,string>, bypassCache=false) {
+  async function browse(key: string, op = "home", nextPage = 1, type = category, selectedFilters?:Record<string,string>,
+    {bypassCache = false, reuseContext = false}: {bypassCache?: boolean; reuseContext?: boolean} = {}) {
     const same=key===siteKey;
+    const keyword = op === "search"
+      ? (reuseContext && same && mode === "search" ? appliedSearchQuery : query)?.trim()
+      : undefined;
+    if (op === "search" && !keyword) return;
     const choices=op!=="category"?{}:selectedFilters??(same&&type===category&&mode==="category"?appliedFilters:initialSiteFilters((same?filterCatalog:{})[type]||[]));
     const {controller, id} = start();
     setCurrentAction(null); setDetail(null); setCrossSiteSearch(null);
     try {
-      const result = await sourceRequest<MediaPage>("/api/v1/subscriptions/" + op, {...body(key), page: nextPage, categoryId: type, query,filters:choices,bypassCache}, controller.signal);
+      const result = await sourceRequest<MediaPage>("/api/v1/subscriptions/" + op, {...body(key), page: nextPage, categoryId: type, query: keyword,filters:choices,bypassCache}, controller.signal);
       if (id !== requestId.current) return;
-      setPage(result); setSite(key); setMode(op); setCategory(op==="home"?"":type);
+      setPage(result); setPageDraft(String(result.page)); setSite(key); setMode(op); setCategory(op==="home"?"":type);
+      setAppliedSearchQuery(keyword ?? null);
       setFilterCatalog(same?{...filterCatalog,...result.filters}:result.filters||{});
       setAppliedFilters(op==="category"?choices:{});
       // Paging must never submit unsaved dropdown edits. Keep drafts for explicit Apply/Reset.
-      if (op!=="category" || nextPage===1 || !same || type!==category || mode!=="category") setFilters(op==="category"?choices:{});
+      if (op!=="category" || (nextPage===1 && !reuseContext) || !same || type!==category || mode!=="category") setFilters(op==="category"?choices:{});
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "站点请求失败"); }
     finally { if (id === requestId.current) setBusy(false); }
+  }
+  const targetPage = subscriptionPageNumber(pageDraft);
+  const canJump = !!page && (mode === "category" || mode === "search") &&
+    !busy && targetPage !== null && targetPage !== page.page;
+  function moveToPage(target: number, bypassCache = false) {
+    return browse(siteKey, mode, target, category, undefined, {bypassCache, reuseContext: true});
   }
   async function performAction(request: ActionRequest, fallback?: SubscriptionActionResult) {
     const {controller, id} = start();
@@ -226,8 +241,23 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         <button disabled={busy} onClick={()=>void browse(siteKey,"category",1,category,initialSiteFilters(filterCatalog[category]||[]))}>重置筛选</button>
       </div>}
       <div className="media-grid">{page.items.map(item=><button key={item.id} disabled={busy} className="media-tile" onClick={()=>void inspect(item)}><strong>{item.folder?"📁 ":""}{item.name}</strong><small>{item.remarks}</small></button>)}</div>
-      {mode==="search"&&session&&<button disabled={busy} onClick={()=>void browse(siteKey,"search",page.page,category,undefined,true)}>刷新搜索结果</button>}
-      <div className="media-pagination"><button disabled={busy||page.page<=1} onClick={()=>void browse(siteKey,mode,page.page-1)}>上一页</button><span>第 {page.page} 页</span><button disabled={busy||!page.hasMore} onClick={()=>void browse(siteKey,mode,page.page+1)}>下一页</button></div>
+      {mode==="search"&&session&&<button disabled={busy} onClick={()=>void moveToPage(page.page, true)}>刷新搜索结果</button>}
+      {(mode === "category" || mode === "search") && <>
+        <div className="media-pagination">
+          <button disabled={busy || page.page <= 1} onClick={() => void moveToPage(page.page - 1)}>上一页</button>
+          <span>第 {page.page} 页</span>
+          <button disabled={busy || !page.hasMore || page.page >= MAX_SUBSCRIPTION_PAGE}
+            onClick={() => void moveToPage(page.page + 1)}>下一页</button>
+        </div>
+        <form className="inline-controls" onSubmit={event => {
+          event.preventDefault();
+          if (canJump && targetPage !== null) void moveToPage(targetPage);
+        }}>
+          <input className="filter-input" aria-label="跳转页码" placeholder="跳转页码"
+            type="text" inputMode="numeric" value={pageDraft} onChange={event => setPageDraft(event.target.value)} disabled={busy} />
+          <button type="submit" disabled={!canJump}>跳转</button>
+        </form>
+      </>}
     </>}
     {!!crossSiteSearch?.result.failed.length && <button disabled={busy} onClick={() => void searchAll(true)}>重试失败站点</button>}
     {found.length>0 && <div className="media-grid">{found.map(x=><button key={x.siteKey+":"+x.item.id} disabled={busy} onClick={()=>void inspect(x.item,x.siteKey)}><strong>{x.item.name}</strong><small>{crossSiteSearch?.result.batches.find(batch=>batch.source.key===x.siteKey)?.source.name}</small></button>)}</div>}

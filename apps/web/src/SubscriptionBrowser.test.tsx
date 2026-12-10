@@ -408,3 +408,70 @@ it("reverses playback navigation separately from display and resets it on title 
   await screen.findByRole("heading",{name:second.name});
   expect(screen.getByRole<HTMLInputElement>("checkbox",{name:"按倒序播放剧集"}).checked).toBe(false);
 });
+
+it("jumps directly to a category page without applying draft filters or exceeding the API limit", async () => {
+  const filters = {movies: [{key:"area", name:"地区", init:"cn", value:[{n:"中国",v:"cn"},{n:"美国",v:"us"}]}]};
+  request.mockImplementation(async (path, body) => {
+    if (path.endsWith("/load")) return doc;
+    return {categories:[{id:"movies",name:"电影"}],items:[],page:(body as {page:number}).page,hasMore:true,filters};
+  });
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  const movies = await screen.findByRole("button",{name:"电影"});
+  expect(screen.queryByLabelText("跳转页码")).toBeNull();
+  fireEvent.click(movies);
+  fireEvent.change(await screen.findByLabelText("筛选：地区"),{target:{value:"us"}});
+  fireEvent.change(screen.getByLabelText("搜索订阅站点"), {target:{value:"unrelated draft"}});
+  const input = screen.getByLabelText("跳转页码") as HTMLInputElement;
+  const submit = screen.getByRole("button",{name:"跳转"}) as HTMLButtonElement;
+  expect(input.value).toBe("1");
+  for (const value of ["00001", "0", "1e2", "1.2", "1001", "１２", "-1", ""]) {
+    fireEvent.change(input,{target:{value}});
+    expect(submit.disabled).toBe(true);
+    fireEvent.submit(submit.form!);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.change(input,{target:{value:" 1000 "}});
+  expect(submit.disabled).toBe(false);
+  fireEvent.submit(submit.form!);
+  await screen.findByText("第 1000 页");
+  expect(request.mock.calls.at(-1)?.[0]).toBe("/api/v1/subscriptions/category");
+  expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({page:1000,siteKey:"cloud",categoryId:"movies",filters:{area:"cn"}}));
+  expect((request.mock.calls.at(-1)?.[1] as {query?:string}).query).toBeUndefined();
+  expect((screen.getByLabelText("筛选：地区") as HTMLSelectElement).value).toBe("us");
+  expect((screen.getByRole("button",{name:"下一页"}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(input,{target:{value:"1"}});
+  fireEvent.click(submit);
+  await screen.findByText("第 1 页");
+  expect((screen.getByLabelText("筛选：地区") as HTMLSelectElement).value).toBe("us");
+});
+
+it("uses the last submitted search for jumping, paging and refresh until a new search is explicitly submitted", async () => {
+  const session={token:"x".repeat(43),user:{id:"u",username:"own"},device:{id:"d",name:"Web",createdAt:1,expiresAt:Date.now()+600000,current:true}};
+  request.mockImplementation(async (path, body) => path.endsWith("/load") ? doc :
+    {categories:[],items:[],page:(body as {page:number}).page,hasMore:true});
+  render(<SubscriptionBrowser session={session} onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  const search = screen.getByLabelText("搜索订阅站点");
+  const execute = screen.getByRole("button",{name:"当前站点搜索"});
+  fireEvent.change(search,{target:{value:"original"}});
+  await waitFor(() => expect((execute as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(execute);
+  const pageInput = await screen.findByLabelText("跳转页码");
+  fireEvent.change(search,{target:{value:"different draft"}});
+  fireEvent.change(pageInput,{target:{value:"7"}});
+  fireEvent.click(screen.getByRole("button",{name:"跳转"}));
+  await screen.findByText("第 7 页");
+  expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({page:7,siteKey:"cloud",query:"original"}));
+  fireEvent.click(screen.getByRole("button",{name:"下一页"}));
+  await screen.findByText("第 8 页");
+  expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({page:8,query:"original"}));
+  fireEvent.click(screen.getByRole("button",{name:"刷新搜索结果"}));
+  await waitFor(() => expect((execute as HTMLButtonElement).disabled).toBe(false));
+  expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({page:8,query:"original",bypassCache:true}));
+  fireEvent.click(execute);
+  await screen.findByText("第 1 页");
+  expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({page:1,query:"different draft",bypassCache:false}));
+});
