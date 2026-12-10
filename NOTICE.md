@@ -10,3 +10,6 @@ The approved JVM contract in services/spider-runtime/jvm-spider/api adapts the
 media-method signatures from FongMi/TV commit
 123cc086159b0f13bf54bdf64bacbc259ca47c88 (GPL-3.0). Its provider fixtures are
 original TV-Next-owned test sources, not redistributed external Spider packages.
+
+The Web client uses qrcode-generator 2.0.4, copyright Kazuhiko Arase (MIT).
+Its license is shipped with the Web build in public/licenses/qrcode-generator.txt.
