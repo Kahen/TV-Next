@@ -62,8 +62,14 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val parseSelector = rawSelector.asText("")
         val namedParser = parseSelector.startsWith("parse:")
         val inlineParser = parseSelector.startsWith("json:")
-        val defaultParser = root.path("jx").asText() == "1" &&
-            (rawSelector.isMissingNode || rawSelector.isNull || rawSelector.textValue() == "")
+        val hasNoSelector = rawSelector.isMissingNode || rawSelector.isNull || rawSelector.textValue() == ""
+        val jx = root.path("jx")
+        // FongMi selects its default parser for a matching subscription flag.
+        // Keep an explicit parse request mandatory for this server-side subset.
+        val defaultParser = hasNoSelector && (jx.asText() == "1" ||
+            (root.path("parse").asText() == "1" &&
+                (jx.isMissingNode || jx.isNull || jx.asText() == "0") &&
+                matchesSubscriptionParserFlag(root.path("flag"), line.name, site.path("__spiderFlags"))))
         val usesJsonParser = namedParser || inlineParser || defaultParser
         val resultUrl = root.path("url").let { node ->
             when {
@@ -123,6 +129,16 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         if (ext.isNotBlank() && (op != "home" || type == 4)) p["extend"] = ext
         return p
     }
+    private fun matchesSubscriptionParserFlag(resultFlag: JsonNode, lineFlag: String, flags: JsonNode): Boolean {
+        if (!flags.isArray || flags.size() !in 1..256) return false
+        val flag = when {
+            resultFlag.isMissingNode || resultFlag.isNull || resultFlag.textValue() == "" -> lineFlag
+            resultFlag.isTextual -> resultFlag.textValue()
+            else -> return false
+        }
+        return flag.isNotBlank() && flag.length <= 200 && flags.any { it.textValue() == flag }
+    }
+
     private fun site(r: SiteRequest): JsonNode {
         if (r.content.isBlank() || r.page !in 1..1000 || (r.query?.length ?: 0) > 120 || (r.vodId?.length ?: 0) > 16384 ||
             (r.categoryId?.length ?: 0) > 4096 || r.filters.size > 30 || r.filters.any { it.key.length > 100 || it.value.length > 1000 }) reject("Invalid site request")

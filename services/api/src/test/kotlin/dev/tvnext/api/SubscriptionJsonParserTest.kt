@@ -142,6 +142,48 @@ class SubscriptionJsonParserTest {
         assertTrue(transport.parserCalls.isEmpty())
     }
 
+    @Test fun subscriptionFlagUsesOnlyOptedInFirstParserForExplicitParseRequest() {
+        val transport = Transport(fixture)
+        val second = "https://parser.example/another?url="
+        val allowed = """["$prefix","$second"]"""
+        val first = declarations().removeSurrounding("[", "]")
+        val next = declarations(second).removeSurrounding("[", "]").replace("owned", "another")
+        fun request(flags: String, parses: String = "[$first,$next]") = SiteRequest(content =
+            """{"sites":[{"key":"test","type":4,"api":"https://video.example/api"}],"flags":$flags,"parses":$parses}""",
+            siteKey = "test", vodId = "v1")
+        fun service(enabled: Boolean) = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper),
+            transport, XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, allowed, enabled))
+
+        transport.resolved = """{"url":"$media"}"""
+        transport.player = """{"url":"$page","parse":1,"header":{"Cookie":"not-forwarded"}}"""
+        val enabled = service(true)
+        val byLine = request("""["line"]""")
+        assertEquals(422, assertFailsWith<ResponseStatusException> { service(false).play(byLine) }.statusCode.value())
+        assertTrue(transport.parserCalls.isEmpty())
+        val playback = enabled.play(byLine)
+        assertEquals(media, playback.url)
+        assertTrue(playback.headers.isEmpty())
+
+        transport.player = """{"url":"$page","parse":1,"flag":"origin"}"""
+        assertEquals(media, enabled.play(request("""["origin"]""")).url)
+        assertEquals(422, assertFailsWith<ResponseStatusException> { enabled.play(byLine) }.statusCode.value())
+        assertEquals(422, assertFailsWith<ResponseStatusException> { enabled.play(request("""{"origin":true}""")) }.statusCode.value())
+        assertEquals(422, assertFailsWith<ResponseStatusException> {
+            enabled.play(request("""["origin"]""", """[{"name":"bad","type":0,"url":"$second"},$first]"""))
+        }.statusCode.value())
+
+        for (bad in listOf("""{"url":"$page","parse":1,"flag":{}}""",
+            """{"url":"$page","parse":1,"playUrl":{}}""", """{"url":"$page","parse":1,"jx":{}}""",
+            """{"url":"$page","parse":1,"drm":{}}""", """{"url":"https://other.example/x","parse":1}""",
+            """{"url":"$page","parse":1,"playUrl":"parse:missing"}""")) {
+            transport.player = bad
+            assertEquals(422, assertFailsWith<ResponseStatusException> { enabled.play(byLine) }.statusCode.value())
+        }
+        transport.player = """{"url":"$media","parse":0}"""
+        assertEquals(media, enabled.play(byLine).url)
+        assertEquals(listOf("/resolve","/resolve"), transport.parserCalls.map(URI::getPath))
+    }
+
     @Test fun unapprovedAndAmbiguousParsersNeverIssueRequests() {
         val transport = Transport(fixture)
         val adapter = SubscriptionJsonParser(mapper, transport, """["$prefix"]""")
