@@ -1,3 +1,4 @@
+import CoreGraphics
 import AVFoundation
 import Combine
 import CryptoKit
