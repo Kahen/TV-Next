@@ -20,6 +20,14 @@ enum NativePictureFit: String {
         }
     }
 
+    var captionFit: CaptionVideoFit {
+        switch self {
+        case .fit: return .fit
+        case .stretch: return .stretch
+        case .crop: return .crop
+        }
+    }
+
     var gravity: AVLayerVideoGravity {
         switch self {
         case .fit: return .resizeAspect

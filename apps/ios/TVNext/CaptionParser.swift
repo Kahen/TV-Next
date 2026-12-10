@@ -34,6 +34,30 @@ enum CaptionAlignment: Int, CaseIterable {
 struct CaptionPosition: Hashable {
     let x: Double
     let y: Double
+
+    func projected(in video: CGRect) -> CGPoint {
+        CGPoint(x: video.minX + CGFloat(x) * video.width, y: video.minY + CGFloat(y) * video.height)
+    }
+}
+
+/// Matches the AVKit picture fit modes without depending on AVKit in parser tests.
+enum CaptionVideoFit: Equatable {
+    case fit, stretch, crop
+
+    func videoRect(in surface: CGRect, presentationSize: CGSize) -> CGRect {
+        guard self != .stretch, surface.width.isFinite, surface.height.isFinite,
+              surface.width > 0, surface.height > 0,
+              presentationSize.width.isFinite, presentationSize.height.isFinite,
+              presentationSize.width > 0, presentationSize.height > 0 else { return surface }
+        let scaleX = surface.width / presentationSize.width
+        let scaleY = surface.height / presentationSize.height
+        let scale = self == .crop ? max(scaleX, scaleY) : min(scaleX, scaleY)
+        let width = presentationSize.width * scale
+        let height = presentationSize.height * scale
+        guard width.isFinite, height.isFinite, width > 0, height > 0 else { return surface }
+        return CGRect(x: surface.midX - width / 2, y: surface.midY - height / 2,
+                      width: width, height: height)
+    }
 }
 
 struct CaptionDisplayLine: Equatable {

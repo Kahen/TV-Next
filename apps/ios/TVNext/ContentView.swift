@@ -21,10 +21,12 @@ private struct ExternalCaptionPlacement: Hashable {
     }
 }
 
-/// Positions one stack relative to the actual inline/fullscreen player surface.
+/// Positions an ASS stack on the video image, not in any letterbox area.
 private struct ExternalCaptionPositionLayout: Layout {
     let point: CaptionPosition
     let anchor: CaptionAlignment
+    let fit: CaptionVideoFit
+    let presentationSize: CGSize
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -32,14 +34,14 @@ private struct ExternalCaptionPositionLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let stack = subviews.first else { return }
+        let video = fit.videoRect(in: bounds, presentationSize: presentationSize)
         let x = CGFloat(point.x)
-        let y = CGFloat(point.y)
         let widthFraction: CGFloat = [1 - x, 2 * min(x, 1 - x), x][anchor.column]
         let horizontal: CGFloat = [0, 0.5, 1][anchor.column]
         let vertical: CGFloat = [1, 0.5, 0][anchor.row]
-        stack.place(at: CGPoint(x: bounds.minX + x * bounds.width, y: bounds.minY + y * bounds.height),
+        stack.place(at: point.projected(in: video),
                     anchor: UnitPoint(x: horizontal, y: vertical),
-                    proposal: ProposedViewSize(width: max(1, widthFraction * bounds.width), height: nil))
+                    proposal: ProposedViewSize(width: max(1, widthFraction * video.width), height: nil))
     }
 }
 
@@ -580,7 +582,9 @@ struct ContentView: View {
                 ForEach(placements, id: \.self) { placement in
                     if let lines = groups[placement] {
                         if let position = placement.position {
-                            ExternalCaptionPositionLayout(point: position, anchor: placement.anchor) {
+                            ExternalCaptionPositionLayout(point: position, anchor: placement.anchor,
+                                                          fit: pictureFit.captionFit,
+                                                          presentationSize: library.videoPresentationSize) {
                                 captionStack(lines, anchor: placement.anchor)
                             }
                         } else {
