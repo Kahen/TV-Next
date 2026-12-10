@@ -1,3 +1,4 @@
+import {HoldPlaybackSpeed} from "./HoldPlaybackSpeed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
@@ -791,6 +792,7 @@ export default function App() {
           {(selected || localVideo) && <div className="player-actions">
             <button className="secondary" onClick={() => void enterFullscreen()}>⛶ 全屏</button>
             <button className="secondary" onClick={() => void enterPictureInPicture()}>▣ 画中画</button>
+            <HoldPlaybackSpeed key={JSON.stringify([playbackGeneration, selected?.url, localVideo?.url, relay.url, playbackSpeed])} video={videoRef} />
             <label>画面比例
               <select value={videoFit} onChange={event => {
                 const fit = pictureFit(event.target.value);

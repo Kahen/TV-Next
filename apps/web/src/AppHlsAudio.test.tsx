@@ -307,3 +307,64 @@ it("shows the native browser's audio tracks for native HLS without starting hls.
   play("https://example.org/next.mp4");
   expect(screen.queryByRole("combobox",{name:"音轨"})).toBeNull();
 });
+
+it("temporarily plays at 2× without changing the selected rate or carrying the hold to another source", () => {
+  render(<App />);
+  play("https://example.org/owned.mp4");
+  const player = screen.getByLabelText("视频播放器") as HTMLVideoElement;
+  Object.defineProperty(player, "paused", {configurable: true, value: false});
+  const rates = screen.getByRole("combobox", {name: "播放速度"});
+  fireEvent.change(rates, {target: {value: "1.5"}});
+  const hold = () => screen.getByRole("button", {name: "按住 2× 播放"});
+  fireEvent.keyDown(hold(), {key: " "});
+  fireEvent.keyDown(hold(), {key: " ", repeat: true});
+  expect(player.playbackRate).toBe(2);
+  expect(player.defaultPlaybackRate).toBe(1.5);
+  fireEvent.keyUp(window, {key: "Enter"});
+  expect(player.playbackRate).toBe(2);
+  fireEvent.keyUp(window, {key: " "});
+  expect(player.playbackRate).toBe(1.5);
+
+  fireEvent.keyDown(hold(), {key: "Enter"});
+  expect(player.playbackRate).toBe(2);
+  fireEvent.pause(player);
+  expect(player.playbackRate).toBe(1.5);
+
+  fireEvent.keyDown(hold(), {key: "Enter"});
+  fireEvent.change(rates, {target: {value: "2"}});
+  fireEvent.keyUp(window, {key: "Enter"});
+  expect(player.playbackRate).toBe(2);
+  expect(player.defaultPlaybackRate).toBe(2);
+
+  fireEvent.change(rates, {target: {value: "1.5"}});
+  fireEvent.keyDown(hold(), {key: " "});
+  expect(player.playbackRate).toBe(2);
+  play("https://example.org/another.mp4");
+  fireEvent.keyUp(window, {key: " "});
+  expect(player.playbackRate).toBe(1);
+});
+
+it("restores the playback rate on the matching pointer release or window blur", () => {
+  render(<App />);
+  play("https://example.org/owned.mp4");
+  const player = screen.getByLabelText("视频播放器") as HTMLVideoElement;
+  Object.defineProperty(player, "paused", {configurable: true, value: false});
+  const button = screen.getByRole("button", {name: "按住 2× 播放"});
+  const pointer = (target: Element | Window, name: string, id: number, isPrimary = true) => {
+    const event = new MouseEvent(name, {bubbles: true, button: 0});
+    Object.defineProperties(event, {pointerId: {value: id}, isPrimary: {value: isPrimary}});
+    fireEvent(target, event);
+  };
+  pointer(button, "pointerdown", 1, false);
+  expect(player.playbackRate).toBe(1);
+  pointer(button, "pointerdown", 1);
+  expect(player.playbackRate).toBe(2);
+  pointer(window, "pointerup", 2);
+  expect(player.playbackRate).toBe(2);
+  pointer(window, "pointercancel", 1);
+  expect(player.playbackRate).toBe(1);
+  pointer(button, "pointerdown", 3);
+  expect(player.playbackRate).toBe(2);
+  fireEvent.blur(window);
+  expect(player.playbackRate).toBe(1);
+});
