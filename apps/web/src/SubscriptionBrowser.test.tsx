@@ -185,16 +185,27 @@ it("renders FongMi type-4 action web result as an opt-in isolated link, not raw 
   expect(screen.getByRole("status").textContent).toContain("<script>untrusted</script>");
   expect(screen.getByRole("status").textContent).toContain("不同步凭据");
   expect(onPlay).not.toHaveBeenCalled();
+  expect(screen.queryByRole("img",{name:"站点网页二维码"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"显示站点二维码"}));
+  const qr = screen.getByRole("img",{name:"站点网页二维码"});
+  expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M\d+ \d+h\d+v1h-\d+z/);
+  expect(screen.getByText("example.org", {exact:true})).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole("button",{name:"隐藏站点二维码"}));
+  expect(screen.queryByRole("img",{name:"站点网页二维码"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"显示站点二维码"}));
   expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"cloud",action:"https://example.org/action"}));
   fireEvent.click(screen.getByRole("button",{name:"Cloud"}));
   expect(screen.queryByRole("link",{name:"在外部浏览器打开站点网页"})).toBeNull();
   expect(screen.queryByRole("button",{name:"完成网页操作后重新请求"})).toBeNull();
+  expect(screen.queryByRole("img",{name:"站点网页二维码"})).toBeNull();
 });
 
 it("opens a compact subscription sign-in action only via its isolated link", async () => {
   request.mockResolvedValueOnce(doc)
     .mockResolvedValueOnce({categories:[],items:[{id:"login",name:"Compact login",action:"https://example.org/action"}],page:1})
-    .mockResolvedValueOnce({msg:"请登录",web:"https://login.example.org/verify?state=owned"});
+    .mockResolvedValueOnce({msg:"请登录",web:"https://login.example.org/verify?state=owned"})
+    .mockResolvedValueOnce({msg:"请继续登录",web:"https://login.example.org/verify?state=owned"});
   render(<SubscriptionBrowser onPlay={vi.fn()}/>);
   fireEvent.change(screen.getByLabelText("订阅配置"),{target:{value:'{"sites":[]}'}});
   fireEvent.click(screen.getByText("加载订阅"));
@@ -206,6 +217,12 @@ it("opens a compact subscription sign-in action only via its isolated link", asy
   expect(window.location.hostname).not.toBe("login.example.org");
   expect(screen.getByText("请登录")).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole("button",{name:"显示站点二维码"}));
+  expect(screen.getByRole("img",{name:"站点网页二维码"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"完成网页操作后重新请求"}));
+  await screen.findByText("请继续登录");
+  expect(screen.queryByRole("img",{name:"站点网页二维码"})).toBeNull();
+  expect(screen.getByRole("button",{name:"显示站点二维码"})).toBeTruthy();
 });
 it("manually retries the same cross-site action without forwarding external login information", async () => {
   const other = {...doc.sites[0], key:"other", name:"Other"};

@@ -41,3 +41,5 @@
 .danmaku-overlay { position: absolute; inset: 0; width: 100%; height: calc(100% - 44px); pointer-events: none; }
 .danmaku-controls { padding: 16px; }
 .danmaku-controls label { display: inline-flex; align-items: center; gap: 8px; margin: 8px; }
+
+.action-qr{margin:0 0 12px}.action-qr-image{display:block;width:min(288px,100%);height:auto;margin:8px 0}.action-qr strong{overflow-wrap:anywhere}
