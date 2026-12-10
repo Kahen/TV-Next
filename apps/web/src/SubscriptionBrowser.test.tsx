@@ -168,6 +168,71 @@ it("discards a late retry when the signed-in session changes", async () => {
   expect(screen.queryByRole("button", {name:"重试失败站点"})).toBeNull();
 });
 
+it("filters already-loaded cross-site results without fetching and opens duplicate items with their true provider key", async () => {
+  const sources = {...doc,sites:[
+    {...doc.sites[0],key:"a",name:"Mirror"},
+    {...doc.sites[0],key:"b",name:"Mirror"}
+  ]};
+  request.mockImplementation(async (path, body) => {
+    if (path.endsWith("/load")) return sources;
+    const {siteKey} = body as {siteKey:string};
+    if (path.endsWith("/detail")) return {item:{id:"shared",name:"Source B detail"},lines:[]};
+    return {items:[{id:"shared",name:"Café"}, {id:siteKey,name:siteKey === "a" ? "Original" : "Alternative"}],hasMore:false};
+  });
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  await screen.findByText("加载订阅", {selector:"button:not([disabled])"});
+  fireEvent.change(screen.getByLabelText("搜索订阅站点"),{target:{value:"submitted"}});
+  fireEvent.click(screen.getByRole("button",{name:"跨站搜索"}));
+  await screen.findByText("显示 4 / 4 条。");
+
+  const provider = screen.getByLabelText("结果站点");
+  expect(screen.getByRole("option",{name:"Mirror · a"})).toBeTruthy();
+  expect(screen.getByRole("option",{name:"Mirror · b"})).toBeTruthy();
+  fireEvent.change(provider,{target:{value:"b"}});
+  expect(screen.queryByText("Original")).toBeNull();
+  expect(screen.getByText("Alternative")).toBeTruthy();
+  const filter = screen.getByLabelText("筛选已加载的跨站结果");
+  fireEvent.change(filter,{target:{value:"absent"}});
+  expect(screen.getByText(/没有符合当前筛选/)).toBeTruthy();
+  fireEvent.change(filter,{target:{value:" CAFE "}});
+  expect(screen.getByText("显示 1 / 4 条。")).toBeTruthy();
+  expect(request.mock.calls.filter(([path])=>path.endsWith("/search"))).toHaveLength(2);
+  fireEvent.click(screen.getByText("Café"));
+  await screen.findByText("Source B detail");
+  expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"b",vodId:"shared"}));
+});
+
+it("distinguishes an empty completed cross-site search from failures and clears it on a new search", async () => {
+  let recovered = false;
+  request.mockImplementation(async (path, body) => {
+    if (path.endsWith("/load")) return doc;
+    const {query} = body as {query:string};
+    if (query === "initial" && !recovered) throw new Error("upstream unavailable");
+    return {items:[],hasMore:false};
+  });
+  render(<SubscriptionBrowser onPlay={vi.fn()}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  await screen.findByRole("button",{name:"Cloud"});
+  const query = screen.getByLabelText("搜索订阅站点");
+  fireEvent.change(query,{target:{value:"initial"}});
+  fireEvent.click(screen.getByRole("button",{name:"跨站搜索"}));
+  await screen.findByText("所有已请求的站点搜索失败，请重试失败站点。");
+  recovered = true;
+  fireEvent.click(screen.getByRole("button",{name:"重试失败站点"}));
+  await screen.findByText("已加载的站点结果中未找到匹配项。");
+  expect(screen.queryByRole("button",{name:"重试失败站点"})).toBeNull();
+
+  let finish!: (page:unknown)=>void;
+  request.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+  fireEvent.change(query,{target:{value:"new"}});
+  fireEvent.click(screen.getByRole("button",{name:"跨站搜索"}));
+  expect(screen.queryByText("已加载的站点结果中未找到匹配项。")).toBeNull();
+  await act(async ()=>finish({items:[{id:"new",name:"New result"}],hasMore:false}));
+  expect(screen.getByText("New result")).toBeTruthy();
+  expect((screen.getByLabelText("筛选已加载的跨站结果") as HTMLInputElement).value).toBe("");
+});
+
 it("renders FongMi type-4 action web result as an opt-in isolated link, not raw JSON",async()=>{
   const onPlay=vi.fn();
   request.mockResolvedValueOnce(doc)
