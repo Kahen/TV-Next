@@ -30,15 +30,23 @@ enum CaptionAlignment: Int, CaseIterable {
     var column: Int { (rawValue - 1) % 3 }
 }
 
+/// Fractional position in the playback surface; values are validated at parse time.
+struct CaptionPosition: Hashable {
+    let x: Double
+    let y: Double
+}
+
 struct CaptionDisplayLine: Equatable {
     let runs: [CaptionRun]
     var text: String { runs.map(\.text).joined() }
 
     let alignment: CaptionAlignment?
+    let position: CaptionPosition?
 
-    init(runs: [CaptionRun], alignment: CaptionAlignment? = nil) {
+    init(runs: [CaptionRun], alignment: CaptionAlignment? = nil, position: CaptionPosition? = nil) {
         self.runs = runs
         self.alignment = alignment
+        self.position = position
     }
     init(text: String, style: CaptionStyle) {
         self.init(runs: [CaptionRun(text: text, style: style)])
@@ -52,18 +60,20 @@ struct CaptionCue: Equatable {
     var text: String { runs.map(\.text).joined() }
     let style: CaptionStyle
     let alignment: CaptionAlignment?
+    let position: CaptionPosition?
 
     init(start: TimeInterval, end: TimeInterval, text: String, style: CaptionStyle = CaptionStyle()) {
         self.init(start: start, end: end, runs: [CaptionRun(text: text, style: style)], style: style)
     }
 
     init(start: TimeInterval, end: TimeInterval, runs: [CaptionRun], style: CaptionStyle,
-         alignment: CaptionAlignment? = nil) {
+         alignment: CaptionAlignment? = nil, position: CaptionPosition? = nil) {
         self.start = start
         self.end = end
         self.runs = runs
         self.style = style
         self.alignment = alignment
+        self.position = position
     }
 }
 
@@ -86,7 +96,7 @@ enum CaptionError: LocalizedError {
 }
 
 /// Bounded SRT / WebVTT / ASS / SSA / TTML parser. Never executes markup or loads URLs.
-/// ASS retains basic text styling and keypad alignment, not absolute coordinates.
+/// ASS retains basic styling, keypad alignment and bounded static coordinates.
 enum CaptionParser {
     static let supportedExtensions: Set<String> = ["srt", "vtt", "ass", "ssa", "ttml", "dfxp", "xml"]
 
@@ -95,7 +105,9 @@ enum CaptionParser {
     )
     private static let tags = try! NSRegularExpression(pattern: #"<[^>]*>"#)
     private static let assBlock = try! NSRegularExpression(pattern: #"\{(\\[^{}]*)\}"#)
-    private static let assSimpleStyle = try! NSRegularExpression(pattern: #"^(?:\\(?:[biu][01]|r|an[1-9])){1,12}$"#)
+    private static let assPoint = try! NSRegularExpression(
+        pattern: #"^pos\([ \t]*([0-9]{1,5}(?:\.[0-9]{1,4})?)[ \t]*,[ \t]*([0-9]{1,5}(?:\.[0-9]{1,4})?)[ \t]*\)$"#
+    )
     private static let cueEntity = try! NSRegularExpression(
         pattern: #"&(amp|lt|gt|quot|apos|nbsp|#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7});"#
     )
@@ -287,6 +299,43 @@ enum CaptionParser {
         return CaptionAlignment(rawValue: number)
     }
 
+    private struct AssResolution {
+        let width: Double
+        let height: Double
+    }
+
+    private static func assResolution(_ lines: [Substring]) -> AssResolution? {
+        var inInfo = false
+        var dimensions: [String: Double] = [:]
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.first == "[", line.last == "]" {
+                let name = line.lowercased()
+                if inInfo || name == "[events]" { break }
+                inInfo = name == "[script info]"
+                continue
+            }
+            guard inInfo, let separator = line.firstIndex(of: ":") else { continue }
+            let key = line[..<separator].trimmingCharacters(in: .whitespaces).lowercased()
+            guard key == "playresx" || key == "playresy" else { continue }
+            let value = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+            guard (1...5).contains(value.utf8.count), value.utf8.allSatisfy({ (48...57).contains($0) }),
+                  let number = Int(value), (1...16_384).contains(number), dimensions[key] == nil else { return nil }
+            dimensions[key] = Double(number)
+        }
+        guard let width = dimensions["playresx"], let height = dimensions["playresy"] else { return nil }
+        return AssResolution(width: width, height: height)
+    }
+
+    private static func assPosition(_ token: String, resolution: AssResolution?) -> CaptionPosition? {
+        guard let resolution,
+              let match = assPoint.firstMatch(in: token, range: NSRange(location: 0, length: token.utf16.count)),
+              let xRange = Range(match.range(at: 1), in: token), let yRange = Range(match.range(at: 2), in: token),
+              let x = Double(token[xRange]), let y = Double(token[yRange]),
+              x <= resolution.width, y <= resolution.height else { return nil }
+        return CaptionPosition(x: x / resolution.width, y: y / resolution.height)
+    }
+
     /// ASS/SSA Dialogue records use the declared [Events] Format fields.
     /// The final Text field may contain commas and simple inline text styling.
     private static func parseAss(_ input: String) throws -> [CaptionCue] {
@@ -295,6 +344,7 @@ enum CaptionParser {
         var cues: [CaptionCue] = []
         let lines = input.split(separator: "\n", omittingEmptySubsequences: false)
         let styles = namedAssStyles(lines)
+        let resolution = assResolution(lines)
         for raw in lines {
             let line = String(raw).trimmingCharacters(in: .whitespacesAndNewlines)
             if line.first == "[", line.last == "]" {
@@ -320,20 +370,24 @@ enum CaptionParser {
                   end > start else { continue }
             let style = fields.firstIndex(of: "style")
                 .flatMap { styles[columns[$0].trimmingCharacters(in: .whitespaces)] } ?? AssStyle()
-            let (runs, alignment) = assRuns(String(columns[fields.count - 1]), style: style)
+            let (runs, alignment, position) = assRuns(String(columns[fields.count - 1]), style: style,
+                                                       resolution: resolution)
             guard !runs.isEmpty else { continue }
-            cues.append(CaptionCue(start: start, end: end, runs: runs, style: style.text, alignment: alignment))
+            cues.append(CaptionCue(start: start, end: end, runs: runs, style: style.text,
+                                   alignment: alignment, position: position))
             if cues.count >= 5_000 { break }
         }
         guard !cues.isEmpty else { throw CaptionError.invalidTimeline }
         return cues.sorted { $0.start < $1.start }
     }
 
-    private static func assRuns(_ value: String, style: AssStyle) -> ([CaptionRun], CaptionAlignment?) {
+    private static func assRuns(_ value: String, style: AssStyle, resolution: AssResolution?)
+        -> ([CaptionRun], CaptionAlignment?, CaptionPosition?) {
         let source = value as NSString
         var runs: [CaptionRun] = []
         var active = style.text
         var alignment = style.alignment
+        var position: CaptionPosition?
         var cursor = 0
         var remaining = 2_000
         var changes = 0
@@ -363,14 +417,26 @@ enum CaptionParser {
                 stop.pointee = true
                 return
             }
-            guard changes < 128, block.range(at: 1).length <= 48 else { return }
+            guard changes < 128, block.range(at: 1).length <= 192 else { return }
             let command = source.substring(with: block.range(at: 1))
-            // Ignore whole blocks with animations, drawing, fonts or coordinates.
-            guard assSimpleStyle.firstMatch(in: command, range: NSRange(location: 0, length: command.utf16.count)) != nil
-            else { return }
+            let tokens = command.split(separator: "\\", omittingEmptySubsequences: false).dropFirst()
+            guard (1...12).contains(tokens.count) else { return }
+            var nextPosition: CaptionPosition?
+            // Validate the entire block before applying style or position changes.
+            for token in tokens {
+                switch token {
+                case "b0", "b1", "i0", "i1", "u0", "u1", "r",
+                     "an1", "an2", "an3", "an4", "an5", "an6", "an7", "an8", "an9": continue
+                default:
+                    guard nextPosition == nil, let point = assPosition(String(token), resolution: resolution)
+                    else { return }
+                    nextPosition = point
+                }
+            }
+            if let nextPosition { position = nextPosition }
             changes += 1
             var blockAlignmentSeen = false
-            for token in command.split(separator: "\\") {
+            for token in tokens {
                 switch token {
                 case "b0", "b1": active.bold = token.last == "1"
                 case "i0", "i1": active.italic = token.last == "1"
@@ -395,7 +461,7 @@ enum CaptionParser {
                 break
             }
         }
-        return (runs, alignment)
+        return (runs, alignment, position)
     }
 
     private static func assSeconds(_ value: String) -> TimeInterval? {
@@ -428,7 +494,7 @@ enum CaptionParser {
                 runs.append(CaptionRun(text: text, style: run.style))
                 remaining -= text.count
             }
-            lines.append(CaptionDisplayLine(runs: runs, alignment: cue.alignment))
+            lines.append(CaptionDisplayLine(runs: runs, alignment: cue.alignment, position: cue.position))
         }
         return lines
     }

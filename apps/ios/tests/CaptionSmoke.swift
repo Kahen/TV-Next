@@ -183,6 +183,33 @@ struct CaptionSmoke {
         let allAnchorsSource = (["[Events]", "Format: Start,End,Text"] + allAnchors).joined(separator: "\n")
         let anchorCues = try CaptionParser.parse(Data(allAnchorsSource.utf8))
         precondition(Set(anchorCues.compactMap(\.alignment)) == Set(CaptionAlignment.allCases))
+        let absoluteAss = #"""
+        [Script Info]
+        PlayResX: 640
+        PlayResY: 360
+        [V4+ Styles]
+        Format: Name,Alignment
+        Style: Left,7
+        [Events]
+        Format: Start,End,Style,Text
+        Dialogue: 0:00:01.00,0:00:03.00,Left,{\an6\pos(480, 90)\i1}Sign
+        Dialogue: 0:00:01.50,0:00:03.00,Missing,{\pos(320.5,270)}No named anchor
+        Dialogue: 0:00:02.00,0:00:03.00,Left,{\pos(641,12)\an8}{\t(0,5,\pos(2,3))}{\move(1,2,3,4)}Fallback
+        """#
+        let absoluteCues = try CaptionParser.parse(Data(absoluteAss.utf8))
+        let absoluteLines = CaptionParser.activeLines(absoluteCues, at: 3, offset: 0.75)
+        precondition(absoluteLines.map(\.position) == [
+            CaptionPosition(x: 0.75, y: 0.25),
+            CaptionPosition(x: 320.5 / 640, y: 0.75), nil
+        ])
+        precondition(absoluteLines.map(\.alignment) == [.middleRight, nil, .topLeft])
+        precondition(absoluteLines[0].runs == [CaptionRun(text: "Sign", style: CaptionStyle(italic: true))])
+        for invalid in ["PlayResX: 0", "PlayResX: 16385", "PlayResX: +640", "PlayResX: 640\nPlayResX: 640", "Title: Missing"] {
+            let invalidFile = absoluteAss.replacingOccurrences(of: "PlayResX: 640", with: invalid)
+            let invalidCues = try CaptionParser.parse(Data(invalidFile.utf8))
+            precondition(invalidCues.allSatisfy { $0.position == nil })
+            precondition(invalidCues[0].alignment == .topLeft)
+        }
         let longInline = inlineAss.replacingOccurrences(of: "Base", with: String(repeating: "字", count: 1_996))
         let limited = try CaptionParser.parse(Data(longInline.utf8))
         precondition(limited[0].text.count == 2_000 && limited[0].runs.last?.text == "Emph")
