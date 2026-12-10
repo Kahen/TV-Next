@@ -10,6 +10,7 @@ import { retryFailedSearchSites, searchAcrossSites } from "./crossSiteSearch";
 import type { CrossSiteSearchResult } from "./crossSiteSearch";
 import { interpretSubscriptionAction } from "./subscriptionAction";
 import SubscriptionActionQr from "./SubscriptionActionQr";
+import CrossSiteResults from "./CrossSiteResults";
 import type { SubscriptionActionResult } from "./subscriptionAction";
 import type { SiteFilterMap } from "./subscriptionFilters";
 import type { HomeSession } from "./homeApi";
@@ -51,7 +52,6 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const [currentAction, setCurrentAction] = useState<{id: number; result: SubscriptionActionResult; request: ActionRequest} | null>(null);
   const actionResult = currentAction?.result;
   const [crossSiteSearch, setCrossSiteSearch] = useState<{keyword: string; result: CrossSiteSearchResult} | null>(null);
-  const found = crossSiteSearch?.result.items ?? [];
   const searchMessage = crossSiteSearch && [
     ...(crossSiteSearch.result.failed.length ? ["以下站点未完整返回结果：" + crossSiteSearch.result.failed.join("、")] : []),
     ...crossSiteSearch.result.warnings
@@ -260,7 +260,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       </>}
     </>}
     {!!crossSiteSearch?.result.failed.length && <button disabled={busy} onClick={() => void searchAll(true)}>重试失败站点</button>}
-    {found.length>0 && <div className="media-grid">{found.map(x=><button key={x.siteKey+":"+x.item.id} disabled={busy} onClick={()=>void inspect(x.item,x.siteKey)}><strong>{x.item.name}</strong><small>{crossSiteSearch?.result.batches.find(batch=>batch.source.key===x.siteKey)?.source.name}</small></button>)}</div>}
+    {crossSiteSearch && <CrossSiteResults result={crossSiteSearch.result} busy={busy}
+      onSelect={hit => void inspect(hit.item, hit.siteKey)} />}
     {detail && <div className="media-detail"><h3>{detail.item.name}</h3><p>{detail.description}</p>
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>changeLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>
