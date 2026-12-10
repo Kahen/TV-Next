@@ -3,6 +3,7 @@ import Hls from "hls.js";
 import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
 import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
 import { observeNativeAudio, type NativeAudioMenu } from "./nativeAudioTracks";
+import { observeNativeSubtitles, type NativeSubtitleMenu } from "./nativeSubtitleTracks";
 import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
@@ -120,6 +121,8 @@ export default function App() {
   const hlsTrackOverride = useRef({audio: false, subtitle: false});
   const [hlsAudio, setHlsAudio] = useState<HlsTrackState | null>(null);
   const [nativeAudio, setNativeAudio] = useState<NativeAudioMenu | null>(null);
+  const [nativeSubtitles, setNativeSubtitles] = useState<NativeSubtitleMenu | null>(null);
+  const nativeSubtitleOwner = useRef<ReturnType<typeof observeNativeSubtitles> | null>(null);
   const [hlsSubtitles, setHlsSubtitles] = useState<HlsTrackState | null>(null);
   const hlsSkipSource = useRef<HlsSkipSource | null>(null);
   const resourceRequests = useRef<ResourceRequests>({});
@@ -150,6 +153,7 @@ export default function App() {
   }, [subtitleOriginal, subtitleOffset]);
 
   useEffect(() => {
+    nativeSubtitleOwner.current?.refresh();
     if (!subtitleUrl) return;
     const owner = hlsOwner.current;
     if (owner) {
@@ -264,6 +268,7 @@ export default function App() {
     setPlayerError("");
     setHlsAudio(null);
     setNativeAudio(null);
+    setNativeSubtitles(null);
     setHlsSubtitles(null);
     if (!selected && !localVideo) return;
     const isLocal = !!localVideo;
@@ -335,6 +340,8 @@ export default function App() {
 
     const loadNative = () => {
       disposeNativeAudio = observeNativeAudio(video, url, titleTrackKey, setNativeAudio);
+      nativeSubtitleOwner.current = observeNativeSubtitles(video, url, titleTrackKey,
+        () => externalSubtitleRef.current?.track, setNativeSubtitles);
       video.src = url;
       startContinuation();
     };
@@ -417,6 +424,8 @@ export default function App() {
 
     return () => {
       disposeNativeAudio?.();
+      nativeSubtitleOwner.current?.dispose();
+      nativeSubtitleOwner.current = null;
       remember(true);
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -817,6 +826,19 @@ export default function App() {
                 onChange={event => selectHlsSubtitle(event.target.value)}>
                 <option value="-1">{subtitleUrl ? "正在使用外置字幕" : "关闭内嵌字幕"}</option>
                 {hlsSubtitles.tracks.map((track, index) => <option key={index} value={index}>
+                  {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
+                </option>)}
+              </select>
+            </label>}
+            {nativeSubtitles && <label>内嵌字幕
+              <select disabled={!!subtitleUrl || nativeSubtitles.external} value={String(nativeSubtitles.selected)}
+                onChange={event => {
+                  if (event.target.value === "") return;
+                  resourceRequests.current.subtitle?.abort();
+                  nativeSubtitles.choose(Number(event.target.value));
+                }}>
+                <option value="-1">{subtitleUrl ? "正在使用外置字幕" : "关闭内嵌字幕"}</option>
+                {nativeSubtitles.tracks.map((track, index) => <option key={index} value={index}>
                   {index + 1}. {track.name || "未命名"}{track.lang ? `（${track.lang}）` : ""}
                 </option>)}
               </select>
