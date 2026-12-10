@@ -88,14 +88,14 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
         private const val DAY = 86_400_000L
         // Catchup.java uses Java time patterns. Compile only our bounded, URL-safe
         // subset rather than passing provider-supplied format strings to the formatter.
-        private val catchupOffsetFormats = setOf("XX", "XXX", "xx", "xxx").flatMap { offset ->
-            listOf("yyyy-MM-dd'T'HH:mm:ss$offset", "yyyy-MM-dd'T'HH:mm:ss.SSS$offset")
-        }.toSet()
+        private val catchupIsoFormats = setOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS")
+        private val catchupSpaceFormats = setOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss.SSS")
         private val catchupDateFormats = (setOf(
-            "yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmmss", "HH:mm:ss",
-            "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
-        ) + catchupOffsetFormats).associateWith { DateTimeFormatter.ofPattern(it, Locale.ROOT) }
+            "yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmmss", "HH:mm:ss"
+        ) + catchupIsoFormats + catchupSpaceFormats +
+            catchupIsoFormats.flatMap { date -> listOf("XX", "XXX", "xx", "xxx", "Z", "'Z'").map { date + it } } +
+            catchupSpaceFormats.flatMap { date -> listOf("Z", " Z").map { date + it } }
+        ).associateWith { DateTimeFormatter.ofPattern(it, Locale.ROOT) }
         private val pltv = LiveCatchup(
             source = "?playseek=${'$'}{(b)yyyyMMddHHmmss}-${'$'}{(e)yyyyMMddHHmmss}",
             regex = "/PLTV/",
@@ -160,8 +160,8 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
                             if (pattern.endsWith("'Z'") && formatZone.rules.getOffset(instant).totalSeconds != 0)
                                 fail("Catchup time marked Z must use UTC", HttpStatus.UNPROCESSABLE_ENTITY)
                             val formatted = formatter.withZone(formatZone).format(instant)
-                            // Preserve positive offsets through form-style query decoding.
-                            if (pattern in catchupOffsetFormats) formatted.replace("+", "%2B") else formatted
+                            // Escape only the generated value, not delimiters or existing query bytes.
+                            formatted.replace(" ", "%20").replace("+", "%2B")
                         }
                     }
                     else -> fail("Unsupported catchup token", HttpStatus.UNPROCESSABLE_ENTITY)
