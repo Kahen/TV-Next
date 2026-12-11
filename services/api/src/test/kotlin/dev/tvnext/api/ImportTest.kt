@@ -25,6 +25,19 @@ class ImportTest {
     }
 
     @Test
+    fun titleTextCannotDeclareMediaHeadersOrCatchup() {
+        val content = """
+            #EXTM3U catchup-source='?start={utc:0}'
+            #EXTINF:-1 http-user-agent="Owned Fixture",Today's programme, http-user-agent="Title only", catchup-source="?wrong=1"
+            https://example.org/live.m3u8
+        """.trimIndent()
+        val channel = PlaylistParser().parse(content).channels.single()
+        assertEquals("Owned Fixture", channel.headers["User-Agent"])
+        assertEquals("?start={utc:0}", channel.catchup?.source)
+        assertTrue(channel.name.startsWith("Today's programme, http-user-agent="))
+    }
+
+    @Test
     fun filtersUnsupportedAndUnsafeSchemes() {
         val content = "#EXTM3U\n#EXTINF:-1,Javascript\njavascript:alert(1)\n#EXTINF:-1,Embedded secrets\nhttps://user:pass@example.org/x.mp4"
         assertEquals(0, PlaylistParser().parse(content).total)

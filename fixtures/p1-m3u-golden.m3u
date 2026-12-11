@@ -1,7 +1,7 @@
 #EXTM3U
-#EXTINF:-1 tvg-id="news.one" tvg-logo="https://example.org/logo.png" group-title="News, World" tvg-name="Fallback, News",World, Morning
+#EXTINF:-1 tvg-id="news.one" tvg-logo="https://example.org/logo.png" group-title='News, World' tvg-name="Fallback, News",World's Morning, tvg-name="On-air", group-title="Headline"
 https://example.org/live.m3u8
-#EXTINF:-1 tvg-name="Fallback, Title" group-title="Documentary"
+#EXTINF:-1 tvg-name='Fallback, Title' group-title="Documentary"
 https://example.org/doc.mp4
 #EXTINF:-1 tvg-logo="javascript:alert(1)" group-title="Drama",Drama
 https://example.org/drama.mp4

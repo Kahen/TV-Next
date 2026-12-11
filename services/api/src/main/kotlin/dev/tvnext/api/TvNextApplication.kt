@@ -34,18 +34,26 @@ class PlaylistParser {
         const val MAX_CHARS = 1_048_576
         const val MAX_LINES = 20_000
         const val MAX_CHANNELS = 5_000
-        private val attribute = Regex("([A-Za-z0-9_-]+)\\s*=\\s*\"([^\"]*)\"")
+        private val attribute = Regex("""(?<![A-Za-z0-9_-])([A-Za-z0-9_-]++)\s*+=\s*+(?:"([^"]*)"|'([^']*)')""")
     }
 
-    private fun metadataTitle(line: String): String? {
-        var quoted = false
+    private fun attributes(metadata: String): Map<String, String> = attribute.findAll(metadata).associate {
+        it.groupValues[1].lowercase() to (it.groups[2]?.value ?: it.groupValues[3])
+    }
+
+    // Only the prefix before the first unquoted comma is metadata. The display
+    // title may itself contain quotes, commas or text that looks like attributes.
+    private fun metadataEnd(line: String): Int {
+        var quote: Char? = null
         for (index in line.indices) {
-            when (line[index]) {
-                '"' -> quoted = !quoted
-                ',' -> if (!quoted) return line.substring(index + 1).trim()
-            }
+            val char = line[index]
+            if (quote != null) {
+                if (char == quote) quote = null
+            } else if (char == '"' || char == '\'') {
+                quote = char
+            } else if (char == ',') return index
         }
-        return null
+        return line.length
     }
 
     private fun safeHttpUri(value: String): URI? {
@@ -81,12 +89,13 @@ class PlaylistParser {
             val line = raw.trim()
             when {
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
-                    globalCatchup = m3uCatchup(attribute.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] })
+                    globalCatchup = m3uCatchup(attributes(line))
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
-                    val attrs = attribute.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                    val end = metadataEnd(line)
+                    val attrs = attributes(line.substring(0, end))
                     catchup = m3uCatchup(attrs)
-                    name = metadataTitle(line)?.takeIf { it.isNotEmpty() }
+                    name = end.takeIf { it < line.length }?.let { line.substring(it + 1).trim() }?.takeIf { it.isNotEmpty() }
                         ?: attrs["tvg-name"]?.takeIf { it.isNotBlank() } ?: "Unnamed"
                     group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: group
                     logo = attrs["tvg-logo"]?.takeIf { safeHttpUri(it) != null }

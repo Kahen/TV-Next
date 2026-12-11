@@ -32,7 +32,7 @@ enum MediaAddress {
 /// Offline parser for a safe, well-defined M3U subset; no network requests or code execution.
 enum M3UParser {
     private static let attributeRegex = try! NSRegularExpression(
-        pattern: #"([A-Za-z0-9_-]+)\s*=\s*(["'])(.*?)\2"#,
+        pattern: #"(?<![A-Za-z0-9_-])([A-Za-z0-9_-]++)\s*+=\s*+(["'])(.*?)\2"#,
         options: []
     )
 
@@ -62,9 +62,12 @@ enum M3UParser {
             if line.lowercased().hasPrefix("#extm3u") {
                 defaultCatchup = parseCatchup(attributes(in:line))
             } else if line.lowercased().hasPrefix("#extinf") {
-                let attrs = attributes(in: line)
+                let end = metadataEnd(in: line)
+                let attrs = attributes(in: String(line[..<end]))
+                let title = end == line.endIndex ? "" : String(line[line.index(after: end)...])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 catchup = parseCatchup(attrs)
-                nextName = title(in: line).flatMap { $0.isEmpty ? nil : $0 }
+                nextName = (title.isEmpty ? nil : title)
                     ?? attrs["tvg-name"].flatMap { $0.isEmpty ? nil : $0 }
                     ?? "Unnamed"
                 // EXTGRP may precede EXTINF; only an explicit group-title overrides it.
@@ -116,7 +119,7 @@ enum M3UParser {
     }
 
     /// EXTINF metadata ends at the first comma outside quoted attributes.
-    private static func title(in line: String) -> String? {
+    private static func metadataEnd(in line: String) -> String.Index {
         var quote: Character?
         for index in line.indices {
             let character = line[index]
@@ -124,11 +127,10 @@ enum M3UParser {
                 if quote == nil { quote = character }
                 else if quote == character { quote = nil }
             } else if character == "," && quote == nil {
-                return String(line[line.index(after: index)...])
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return index
             }
         }
-        return nil
+        return line.endIndex
     }
 
     private static func attributes(in line: String) -> [String: String] {
