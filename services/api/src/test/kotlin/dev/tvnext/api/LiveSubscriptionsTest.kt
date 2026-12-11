@@ -32,6 +32,46 @@ class LiveSubscriptionsTest {
         assertEquals("stadium", imported.channels.first().tvgId)
         assertTrue(imported.channels.all { it.catchup?.source == "?start={utc:0}" })
     }
+    @Test fun declaredGuidePrecedenceAndNoFetchBeforeOptIn() {
+        val calls = mutableListOf<String>()
+        val playlist = "#EXTM3U url-tvg='https://example.org/fallback.xml' tvg-url=\"https://example.org/primary.xml.gz\"\n" +
+            "#EXTINF:-1,News\nhttps://example.org/news.m3u8"
+        val stub = object : ProviderTransport() {
+            override fun get(uri: java.net.URI, headers: Map<String, String>, form: String?): String {
+                calls += uri.toString()
+                check(uri.toString() == "https://example.org/playlist.m3u")
+                return playlist
+            }
+        }
+        val parser = PlaylistParser()
+        val live = LiveSubscriptions(mapper,Subscriptions(mapper,stub),stub,parser)
+        assertEquals("https://example.org/primary.xml.gz", parser.parse(playlist).epgSuggestion)
+        assertEquals("https://example.org/primary.xml.gz", live.load(LiveImportRequest(playlist)).epgSuggestion)
+        assertTrue(calls.isEmpty())
+        val config = """{"lives":[{"url":"https://example.org/playlist.m3u","epg":"https://example.org/explicit.xml"}]}"""
+        assertEquals("https://example.org/explicit.xml", live.load(LiveImportRequest(config)).epgSuggestion)
+        assertEquals(listOf("https://example.org/playlist.m3u"), calls)
+        val fallback = playlist.replace(" tvg-url=\"https://example.org/primary.xml.gz\"", "")
+        assertEquals("https://example.org/fallback.xml", parser.parse(fallback).epgSuggestion)
+    }
+
+    @Test fun ignoresAmbiguousUnsafeAndChannelLevelGuideDeclarations() {
+        val parser = PlaylistParser()
+        listOf(
+            "tvg-url='https://example.org/one.xml,https://example.org/two.xml'",
+            "tvg-url='https://example.org/one.xml' tvg-url='https://example.org/two.xml'",
+            "tvg-url='https://name:secret@example.org/private.xml'",
+            "tvg-url='https://example.org/guide.xml#fragment'",
+            "tvg-url='javascript:alert(1)'",
+            "tvg-url='/relative.xml'", ""
+        ).forEach { header ->
+            val playlist = "#EXTM3U $header\n#EXTINF:-1 tvg-url='https://example.org/channel.xml',News\nhttps://example.org/live"
+            val result = parser.parse(playlist)
+            assertNull(result.epgSuggestion, header)
+            assertEquals(1, result.total)
+        }
+    }
+
     @Test fun retainsGuideAliasAndChannelTitleIndependentlyInNestedGroups() {
         val input = """[{"name":"News","channel":[{"name":"Mine","tvgId":"news.id","tvgName":"News HD","urls":["https://example.org/live"]}]}]"""
         val channel = service.load(LiveImportRequest(input)).channels.single()

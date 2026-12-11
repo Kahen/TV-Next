@@ -33,3 +33,19 @@ it("clears account feeds and ignores old account responses after logout",async()
   expect(screen.queryByText("Fixture")).toBeNull();expect(onGuide).not.toHaveBeenCalled();
   expect(screen.getByText(/登录家庭服务器账号/)).toBeTruthy();
 });
+
+it("only fills the declared guide on a click and makes no request until Save", async()=>{
+  const fetchMock=vi.fn(async(_path:string,init:RequestInit)=>({ok:true,json:async()=>init.method==="GET"?[feed]:feed}));
+  vi.stubGlobal("fetch",fetchMock);
+  render(<EpgFeeds session={session} channels={channels} hours={12} onGuide={vi.fn()} suggestion={feed.url}/>);
+  const input=screen.getByLabelText<HTMLInputElement>("XMLTV 订阅网址");
+  expect(input.value).toBe("");
+  fireEvent.click(screen.getByRole("button",{name:"填入播放列表声明的节目表网址"}));
+  expect(input.value).toBe(feed.url);
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("节目表名称"),{target:{value:"Fixture"}});
+  fireEvent.click(screen.getByRole("button",{name:"保存订阅"}));
+  await screen.findByText("Fixture",{selector:"strong"});
+  expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/home/epg/feeds");
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).url).toBe(feed.url);
+});

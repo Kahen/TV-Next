@@ -93,6 +93,8 @@ export default function App() {
   const [rawText, setRawText] = useState("");
   const [configText, setConfigText] = useState("");
   const [library, setLibrary] = useState<LibraryState>(loadLibrary);
+  // Keep guide addresses out of the persisted or synced channel snapshot.
+  const [playlistGuide, setPlaylistGuide] = useState<{ channels: Channel[]; url: string } | null>(null);
   const [preview, setPreview] = useState<ConfigPreview | null>(null);
   const [catalog, setCatalog] = useState<CatalogPreview | null>(null);
   const [titleTrackKey, setTitleTrackKey] = useState<string>();
@@ -679,7 +681,9 @@ export default function App() {
       const decision = replacePlaylistChannels(libraryRef.current, parsed);
       if (decision.warning) setError(decision.warning);
       if (!decision.applied) return;
-      setLibrary((state) => replacePlaylistChannels(state, parsed).state);
+      const channels = decision.state.channels;
+      setLibrary((state) => ({ ...state, channels }));
+      setPlaylistGuide(parsed.epgSuggestion ? { channels, url: parsed.epgSuggestion } : null);
       cancelResourceRequests(resourceRequests.current);
       setSelected(null);
       setCollection("all");
@@ -755,6 +759,7 @@ export default function App() {
     if (!window.confirm("清空当前浏览器内的频道、收藏、最近播放及进度？此操作不可撤销。")) return;
     cancelResourceRequests(resourceRequests.current);
     setSelected(null);
+    setPlaylistGuide(null);
     setLibrary(emptyLibrary());
     setRawText("");
     setFilter("");
@@ -955,7 +960,11 @@ export default function App() {
             <span className="hint">可同时选择一个媒体文件和多份字幕。文件仅在本机使用。</span>
           </div>
         </div>
-        {tab === "home" ? <HomeServerPanel library={library} onRestore={setLibrary} session={homeSession} onSessionChange={setHomeSession} remoteState={remoteState}/> : tab === "media" ? <><SubscriptionBrowser session={homeSession} onPlay={playChannel} getPlaybackOwner={getPlaybackOwner} getPlaybackSignal={()=>playbackSelection.current.signal} onImport={channels=>setLibrary(state=>({...state,channels:channels.slice(0,1500)}))}/><CloudBrowser onPlay={playChannel}/><MediaBrowser onPlay={playChannel} /></> : tab === "epg" ? <EpgGuide channels={channels} onPlay={playChannel} session={homeSession} cancellationKey={playbackGeneration} /> : tab === "config" ? <>
+        {tab === "home" ? <HomeServerPanel library={library} onRestore={state=>{setPlaylistGuide(null);setLibrary(state);}} session={homeSession} onSessionChange={setHomeSession} remoteState={remoteState}/> : tab === "media" ? <><SubscriptionBrowser session={homeSession} onPlay={playChannel} getPlaybackOwner={getPlaybackOwner} getPlaybackSignal={()=>playbackSelection.current.signal} onImport={(entries, url)=>{
+          const channels=entries.slice(0,1500);
+          setLibrary(state=>({...state,channels}));
+          setPlaylistGuide(channels.length&&url ? {channels,url} : null);
+        }}/><CloudBrowser onPlay={playChannel}/><MediaBrowser onPlay={playChannel} /></> : tab === "epg" ? <EpgGuide channels={channels} onPlay={playChannel} session={homeSession} cancellationKey={playbackGeneration} suggestion={playlistGuide?.channels===channels ? playlistGuide.url : undefined} /> : tab === "config" ? <>
           <div className="section-heading"><h2>检查 FongMi JSON 配置</h2><span>STATIC INSPECTION ONLY</span></div>
           <section className="panel">
             <p className="hint">只展示站点、直播分组及 Spider 声明，不会运行 Java/JS/Python 插件或获取远程内容。</p>

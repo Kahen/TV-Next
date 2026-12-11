@@ -24,7 +24,20 @@ data class TextImportRequest(val content: String = "")
 data class Channel(val name: String, val url: String, val group: String, val logo: String? = null, val tvgId: String? = null, val headers: Map<String,String> = emptyMap(), val timeshift: LiveTimeshift? = null, val catchup: LiveCatchup? = null,
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     val tvgName: String? = null)
-data class PlaylistResponse(val channels: List<Channel>, val total: Int = channels.size)
+data class PlaylistResponse(val channels: List<Channel>, val total: Int = channels.size,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val epgSuggestion: String? = null)
+
+// A single absolute guide address for review only. Do not fetch it from an import.
+internal fun playlistEpgSuggestion(raw: String?): String? {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 2048 } ?: return null
+    if (value.any { it == ',' || Character.isISOControl(it) }) return null
+    val uri = runCatching { URI(value) }.getOrNull() ?: return null
+    return value.takeIf {
+        uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank() &&
+            uri.rawUserInfo == null && uri.rawFragment == null
+    }
+}
 data class SitePreview(val key: String, val name: String, val type: Int?)
 data class ConfigPreviewResponse(val spiderDeclared: Boolean, val sites: List<SitePreview>, val liveGroupCount: Int)
 
@@ -80,6 +93,8 @@ class PlaylistParser {
         var tvgName: String? = null
         var mediaHeaders = emptyMap<String,String>()
         var globalCatchup: LiveCatchup? = null
+        var epgSuggestion: String? = null
+        var guideHeaderSeen = false
         var catchup: LiveCatchup? = null
         var lines = 0
         // A UTF-8 signature is metadata only at the very start, not part of a URL.
@@ -90,6 +105,14 @@ class PlaylistParser {
             when {
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
                     globalCatchup = m3uCatchup(attributes(line))
+                    if (!guideHeaderSeen) {
+                        guideHeaderSeen = true
+                        val declared = attribute.findAll(line).map { match ->
+                            match.groupValues[1].lowercase() to (match.groups[2]?.value ?: match.groupValues[3])
+                        }.filter { (key, _) -> key == "tvg-url" || key == "url-tvg" }.toList()
+                        val higher = declared.filter { it.first == "tvg-url" }
+                        epgSuggestion = playlistEpgSuggestion((higher.ifEmpty { declared }).singleOrNull()?.second)
+                    }
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
                     val end = metadataEnd(line)
@@ -135,7 +158,7 @@ class PlaylistParser {
                 }
             }
         }
-        return PlaylistResponse(channels)
+        return PlaylistResponse(channels, epgSuggestion = epgSuggestion.takeIf { channels.isNotEmpty() })
     }
 }
 

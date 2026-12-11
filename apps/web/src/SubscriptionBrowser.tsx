@@ -19,7 +19,7 @@ type ActionRequest = {siteKey: string; action: string; content?: string; url?: s
 export default function SubscriptionBrowser({onPlay, onImport, session, getPlaybackOwner, getPlaybackSignal}: {
   session?: HomeSession | null;
   onPlay: (channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) => void;
-  onImport?: (channels: Channel[]) => void;
+  onImport?: (channels: Channel[], epgSuggestion?: string) => void;
   getPlaybackSignal?: () => AbortSignal;
   getPlaybackOwner?: (continuation: EpisodeContinuation) => {signal: AbortSignal; playing: boolean} | undefined;
 }) {
@@ -179,8 +179,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   }
   async function loadLive(index: number) {
     const {controller,id}=start();
-    try { const result=await sourceRequest<{channels:Channel[];warnings:string[]}>("/api/v1/subscriptions/live",{content:doc?.content,url:doc?.url,liveIndex:index},controller.signal);
-      if(id===requestId.current){onImport?.(result.channels);if(result.warnings.length)setError(result.warnings.join(" · "));}
+    try { const result=await sourceRequest<{channels:Channel[];warnings:string[];epgSuggestion?:string}>("/api/v1/subscriptions/live",{content:doc?.content,url:doc?.url,liveIndex:index},controller.signal);
+      if(id===requestId.current){onImport?.(result.channels,result.epgSuggestion);if(result.warnings.length)setError(result.warnings.join(" · "));}
     }catch(e){if(id===requestId.current&&!controller.signal.aborted)setError(e instanceof Error?e.message:"直播加载失败");}
     finally{if(id===requestId.current)setBusy(false);}
   }

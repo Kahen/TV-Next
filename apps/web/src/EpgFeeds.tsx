@@ -6,7 +6,7 @@ import type { EpgGuideResponse } from "./epg";
 import { epgChannelsFromPlaylist } from "./epg";
 export interface EpgFeed { id:string;name:string;url:string;intervalMinutes:number;enabled:boolean;updatedAt:number;nextRefresh:number;lastError:string|null;available:boolean }
 
-export default function EpgFeeds({session,channels,hours,onGuide,resetKey=0,onRequest}:{resetKey?:number;onRequest?:()=>void;session:HomeSession|null;channels:Channel[];hours:number;onGuide:(guide:EpgGuideResponse,channels:Channel[])=>void}) {
+export default function EpgFeeds({session,channels,hours,onGuide,resetKey=0,onRequest,suggestion}:{suggestion?:string;resetKey?:number;onRequest?:()=>void;session:HomeSession|null;channels:Channel[];hours:number;onGuide:(guide:EpgGuideResponse,channels:Channel[])=>void}) {
   const [feeds,setFeeds]=useState<EpgFeed[]>([]);
   const [name,setName]=useState("");const [url,setUrl]=useState("");const [interval,setInterval]=useState(360);
   const [error,setError]=useState("");const [busy,setBusy]=useState(false);
@@ -29,6 +29,7 @@ export default function EpgFeeds({session,channels,hours,onGuide,resetKey=0,onRe
   return <fieldset><legend>节目表订阅 · {session.user.username}</legend>
     <p className="hint">最多 10 个订阅，每份下载及解压后最多 1 MiB。服务器按周期刷新；失败时保留上次数据。</p>
     <label>节目表名称<input value={name} onChange={e=>setName(e.target.value)} maxLength={80}/></label>
+    {suggestion&&<button disabled={busy} onClick={()=>setUrl(suggestion)}>填入播放列表声明的节目表网址</button>}
     <label>XMLTV 订阅网址<input type="url" value={url} onChange={e=>setUrl(e.target.value)} maxLength={2048}/></label>
     <label>刷新间隔<select value={interval} onChange={e=>setInterval(Number(e.target.value))}><option value={15}>15 分钟</option><option value={60}>1 小时</option><option value={360}>6 小时</option><option value={1440}>24 小时</option></select></label>
     <button disabled={busy||!name.trim()||!url.trim()} onClick={()=>void create()}>保存订阅</button>
