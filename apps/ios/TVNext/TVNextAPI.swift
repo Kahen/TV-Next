@@ -46,6 +46,7 @@ struct TVChannel: Codable, Identifiable, Equatable {
 struct TVPlaylistResponse: Decodable {
     let channels: [TVChannel]
     let total: Int
+    let epgSuggestion: String?
 }
 
 private struct TextImportRequest: Encodable {
@@ -56,7 +57,7 @@ struct TVNextAPI {
     let server: URL
     var token: String? = nil
 
-    func parsePlaylist(_ content: String) async throws -> [TVChannel] {
+    func parsePlaylist(_ content: String) async throws -> TVPlaylistResponse {
         guard let scheme = server.scheme?.lowercased(),
               scheme == "https" || scheme == "http" else {
             throw APIError.invalidServer
@@ -72,7 +73,7 @@ struct TVNextAPI {
         guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
             throw APIError.serverRejected
         }
-        return try JSONDecoder().decode(TVPlaylistResponse.self, from: data).channels
+        return try JSONDecoder().decode(TVPlaylistResponse.self, from: data)
     }
 }
 

@@ -6,6 +6,7 @@ struct EpgSection: View {
     let session: NativeHomeSession?
     let channels: [TVChannel]
     var playbackGeneration=0
+    var suggestion: String? = nil
     let onPlay: (TVChannel)->Void
     @State private var xml=""
     @State private var name=""
@@ -48,14 +49,21 @@ struct EpgSection: View {
             } catch { self.error=error.localizedDescription }
         }
         .onChange(of:channels) { _,_ in invalidate() }
-        .onChange(of:serverURL) { _,_ in invalidate() }
-        .onChange(of:session?.token) { _,_ in invalidate();feeds=[] }
+        .onChange(of:serverURL) { _,_ in invalidate();url="" }
+        .onChange(of:session?.token) { _,_ in invalidate();feeds=[];url="" }
+        .onChange(of:suggestion) { previous,_ in
+            if let previous, url == previous { url = "" }
+        }
         .onChange(of:xml) { _,_ in invalidate() }
         .onDisappear { task?.cancel();generation=UUID();replayCoordinator.invalidate() }
     }
     private var subscriptionControls: some View {
         VStack(alignment:.leading,spacing:10) {
             TextField("节目表名称",text:$name).textFieldStyle(.roundedBorder)
+            if let suggestion {
+                Button("填入播放列表声明的节目表网址") { url = suggestion }
+                    .disabled(busy)
+            }
             TextField("XMLTV / XMLTV.gz 订阅网址",text:$url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
             Picker("刷新间隔",selection:$interval) {
                 Text("15 分钟").tag(15);Text("1 小时").tag(60);Text("6 小时").tag(360);Text("24 小时").tag(1440)

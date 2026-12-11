@@ -37,6 +37,21 @@ enum M3UParser {
     )
 
     static func parse(_ text: String) throws -> [TVChannel] {
+        try parseDocument(text).channels
+    }
+
+    /// Metadata-only hint. It cannot initiate a request or become a library record.
+    static func guideSuggestion(_ raw: String?) -> String? {
+        guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              value.utf8.count <= 2048, !value.contains(","),
+              !value.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }),
+              MediaAddress.valid(value),
+              let address = URLComponents(string: value), address.fragment == nil
+        else { return nil }
+        return value
+    }
+
+    static func parseDocument(_ text: String) throws -> TVPlaylistResponse {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PlaylistError.empty
         }
@@ -49,6 +64,8 @@ enum M3UParser {
         var tvgName: String?
         var lineCount = 0
         var defaultCatchup: NativeCatchup?
+        var guide: String?
+        var seenHeader = false
         var catchup: NativeCatchup?
 
         for raw in text.components(separatedBy: .newlines) {
@@ -60,7 +77,14 @@ enum M3UParser {
                 ? String(raw.dropFirst()) : raw
             let line = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.lowercased().hasPrefix("#extm3u") {
-                defaultCatchup = parseCatchup(attributes(in:line))
+                let pairs = attributePairs(in: line)
+                defaultCatchup = parseCatchup(Dictionary(pairs, uniquingKeysWith: { _, last in last }))
+                if !seenHeader {
+                    seenHeader = true
+                    let primary = pairs.filter { $0.0 == "tvg-url" }
+                    let candidates = primary.isEmpty ? pairs.filter { $0.0 == "url-tvg" } : primary
+                    if candidates.count == 1 { guide = guideSuggestion(candidates[0].1) }
+                }
             } else if line.lowercased().hasPrefix("#extinf") {
                 let end = metadataEnd(in: line)
                 let attrs = attributes(in: String(line[..<end]))
@@ -103,7 +127,8 @@ enum M3UParser {
                 catchup = nil
             }
         }
-        return result
+        return TVPlaylistResponse(channels: result, total: result.count,
+                                  epgSuggestion: result.isEmpty ? nil : guide)
     }
 
     private static func pltvCatchup(_ address: String) -> NativeCatchup? {
@@ -134,15 +159,15 @@ enum M3UParser {
     }
 
     private static func attributes(in line: String) -> [String: String] {
+        Dictionary(attributePairs(in: line), uniquingKeysWith: { _, last in last })
+    }
+
+    private static func attributePairs(in line: String) -> [(String, String)] {
         let range = NSRange(line.startIndex..<line.endIndex, in: line)
-        var result: [String: String] = [:]
-        for match in attributeRegex.matches(in: line, range: range) {
+        return attributeRegex.matches(in: line, range: range).compactMap { match in
             guard let keyRange = Range(match.range(at: 1), in: line),
-                  let valueRange = Range(match.range(at: 3), in: line) else {
-                continue
-            }
-            result[line[keyRange].lowercased()] = String(line[valueRange])
+                  let valueRange = Range(match.range(at: 3), in: line) else { return nil }
+            return (line[keyRange].lowercased(), String(line[valueRange]))
         }
-        return result
     }
 }
