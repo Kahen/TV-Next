@@ -44,7 +44,7 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         if (headers.isNotEmpty()) warnings += "Live source request headers are retained; native header-dependent playback requires a media adapter."
         val channels = when {
             content.trimStart().startsWith("[") -> groups(content,warnings)
-            Regex("(?im)^#EXTM3U").containsMatchIn(content) -> {
+            Regex("(?im)^[ \t]*#EXTM3U(?:[ \t]|$)").containsMatchIn(content.removePrefix("\uFEFF")) -> {
                 if (Regex("(?im)^#EXTVLCOPT|^#EXTHTTP|\\|(?:User-Agent|Referer|Cookie)").containsMatchIn(content))
                     warnings += "This M3U declares media request headers; unsupported options must be checked before native playback."
                 m3u.parse(content, inheritedCatchup).channels
