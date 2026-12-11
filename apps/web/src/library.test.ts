@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "./api";
 import {
-  addRecent, clearLibrary, emptyLibrary, loadLibrary, normalizeLibrary, saveLibrary,
+  addRecent, channelMatchesQuery, clearLibrary, emptyLibrary, loadLibrary, normalizeLibrary, saveLibrary,
   replacePlaylistChannels, setPosition, STORAGE_KEY, toggleFavorite, validMediaUrl
 } from "./library";
 import type { StorageLike } from "./library";
@@ -165,4 +165,17 @@ describe("playlist import integrity", () => {
     expect(loadLibrary(storage).channels[0].headers).toEqual({ "User-Agent": "TV-Next" });
     expect(loadLibrary(storage).channels[0].headersRequired).toBe(true);
   });
+});
+
+it("preserves an explicit channel number and matches it exactly without replacing the title", () => {
+  const storage = memoryStorage();
+  const numbered = { ...b, channelNumber: "007.2" };
+  const bad = { ...a, channelNumber: '1" tvg-name="wrong' };
+  saveLibrary({ ...emptyLibrary(), channels: [numbered, bad] }, storage);
+  const loaded = loadLibrary(storage).channels;
+  expect(loaded[0]).toEqual(numbered);
+  expect(loaded[1].channelNumber).toBeUndefined();
+  expect(channelMatchesQuery(loaded[0], "007.2")).toBe(true);
+  expect(channelMatchesQuery(loaded[0], "007")).toBe(false);
+  expect(channelMatchesQuery(loaded[0], "live")).toBe(true);
 });

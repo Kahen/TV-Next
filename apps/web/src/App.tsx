@@ -8,7 +8,7 @@ import { observeNativeSubtitles, type NativeSubtitleMenu } from "./nativeSubtitl
 import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
-  addRecent, emptyLibrary, loadLibrary, saveLibrary,
+  addRecent, channelMatchesQuery, emptyLibrary, loadLibrary, saveLibrary, declaredChannelNumber,
   replacePlaylistChannels, setPosition, toggleFavorite, validMediaUrl
 } from "./library";
 import type { LibraryState } from "./library";
@@ -184,8 +184,7 @@ export default function App() {
         const item = byUrl.get(url);
         return item ? [item] : [];
       }) : library.recent.map((entry) => entry.channel);
-    const query = filter.trim().toLowerCase();
-    return items.filter((item) => (item.name + " " + item.group).toLowerCase().includes(query));
+    return items.filter((item) => channelMatchesQuery(item, filter));
   }, [channels, library.favorites, library.recent, collection, filter]);
 
   function beginResourceRequest(kind: ResourceKind): AbortSignal {
@@ -1027,11 +1026,11 @@ export default function App() {
           </section>
           <section className="results">
             <div className="section-heading"><h2>{collection === "favorites" ? "我的收藏" : collection === "recent" ? "最近播放" : "频道列表"}</h2><span>{collection === "all" ? groups.length + " GROUPS" : displayed.length + " ITEMS"}</span></div>
-            <div className="library-toolbar"><input className="filter-input" aria-label="搜索频道" placeholder="按名称或分组搜索…" value={filter} onChange={(event) => setFilter(event.target.value)}/><button className="secondary danger" onClick={resetLibrary}>清空本地媒体库</button></div>
+            <div className="library-toolbar"><input className="filter-input" aria-label="搜索频道" placeholder="按名称、分组或频道号搜索…" value={filter} onChange={(event) => setFilter(event.target.value)}/><button className="secondary danger" onClick={resetLibrary}>清空本地媒体库</button></div>
             {displayed.length === 0 && <p className="hint">{collection === "favorites" ? "还没有收藏的频道。" : collection === "recent" ? "还没有播放记录。" : "频道列表为空，请导入 M3U。"}</p>}
             <div className="channel-list">{displayed.map((channel, index) => <div className="channel-line" key={channel.url + index}>
               <button className={selected?.url === channel.url ? "channel selected" : "channel"} aria-pressed={selected?.url === channel.url} onClick={() => playChannel(channel)}>
-                <span className="channel-avatar">▶</span><span className="channel-name"><strong>{channel.name}</strong><small>{channel.group}{library.positions[channel.url] ? " · 已保存播放进度" : ""}</small></span><span className="channel-arrow">↗</span>
+                <span className="channel-avatar">▶</span><span className="channel-name"><strong>{channel.name}</strong><small>{declaredChannelNumber(channel.channelNumber) && `频道 ${channel.channelNumber} · `}{channel.group}{library.positions[channel.url] ? " · 已保存播放进度" : ""}</small></span><span className="channel-arrow">↗</span>
               </button>
               <button className="favorite-toggle" aria-label={library.favorites.includes(channel.url) ? "取消收藏 " + channel.name : "收藏 " + channel.name} aria-pressed={library.favorites.includes(channel.url)} onClick={() => setLibrary((state) => toggleFavorite(state, channel.url))}>
                 {library.favorites.includes(channel.url) ? "★" : "☆"}

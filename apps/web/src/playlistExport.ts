@@ -1,5 +1,5 @@
 import type { Channel } from "./api";
-import { validMediaUrl } from "./library";
+import { declaredChannelNumber, validMediaUrl } from "./library";
 
 /** Export a safe subset of locally saved streams as a portable UTF-8 M3U. */
 export function exportM3u(channels: Channel[]): string {
@@ -11,6 +11,8 @@ export function exportM3u(channels: Channel[]): string {
       const group = escapeAttribute(channel.group || "Uncategorized");
       const tvg = channel.tvgId ? ' tvg-id="' + escapeAttribute(channel.tvgId) + '"' : "";
       const alias = channel.tvgName ? ' tvg-name="' + escapeAttribute(channel.tvgName) + '"' : "";
-      return '#EXTINF:-1 group-title="' + group + '"' + tvg + alias + "," + name + "\n" + channel.url + "\n";
+      const number = declaredChannelNumber(channel.channelNumber);
+      const numberAttribute = number ? ' tvg-chno="' + number + '"' : "";
+      return '#EXTINF:-1 group-title="' + group + '"' + tvg + alias + numberAttribute + "," + name + "\n" + channel.url + "\n";
     }).join("");
 }

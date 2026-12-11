@@ -66,6 +66,8 @@ function asChannel(input: unknown): Channel | null {
   if (typeof value.tvgName === "string" && value.tvgName.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(value.tvgName)) {
     channel.tvgName = value.tvgName.trim().slice(0, 150);
   }
+  const number = declaredChannelNumber(value.channelNumber);
+  if (number) channel.channelNumber = number;
   const allowed = ["user-agent", "referer", "origin"];
   if (value.headers && typeof value.headers === "object") {
     channel.headers = Object.fromEntries(Object.entries(value.headers).filter(([key, val]) => allowed.includes(key.toLowerCase()) && typeof val === "string" && val.length <= 8192 && !/[\x00-\x1f\x7f]/.test(val)));
@@ -230,4 +232,16 @@ export function setPosition(state: LibraryState, url: string, current: number, d
   }
   if (positions[url] === state.positions[url]) return state;
   return { ...state, positions: Object.fromEntries(Object.entries(positions).slice(-MAX_POSITIONS)) };
+}
+
+export function declaredChannelNumber(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const number = value.trim();
+  return /^[0-9]{1,6}(?:\.[0-9]{1,3})?$/.test(number) ? number : undefined;
+}
+
+export function channelMatchesQuery(channel: Channel, query: string): boolean {
+  const term = query.trim().toLowerCase();
+  return (channel.name + " " + channel.group).toLowerCase().includes(term) ||
+    (term !== "" && declaredChannelNumber(channel.channelNumber) === term);
 }
