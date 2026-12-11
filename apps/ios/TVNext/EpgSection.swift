@@ -121,7 +121,7 @@ struct EpgSection: View {
     private func loadGuide(_ feed: NativeEpgFeed?) {
         let entries=Array(channels.prefix(300))
         guard feed != nil || (!xml.isEmpty && xml.utf8.count<=2_097_152) else { error="XMLTV 内容超过 2 MiB";return }
-        let payload=NativeEpgRequest(xml:feed==nil ? xml:nil,channels:entries.map { NativeEpgChannelRequest(id:$0.tvgId,name:$0.name) })
+        let payload=NativeEpgRequest(xml:feed==nil ? xml:nil,channels:entries.map { NativeEpgChannelRequest(id:$0.tvgId,name:$0.name,tvgName:$0.tvgName) })
         guide=nil;snapshot=[]
         run { api in try await api.request(feed.map { "home/epg/feeds/"+$0.id+"/guide" } ?? "epg/guide",body:payload) } receive: { (value:NativeEpgGuide) in guide=value;snapshot=entries }
     }

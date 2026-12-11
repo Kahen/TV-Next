@@ -32,6 +32,14 @@ class LiveSubscriptionsTest {
         assertEquals("stadium", imported.channels.first().tvgId)
         assertTrue(imported.channels.all { it.catchup?.source == "?start={utc:0}" })
     }
+    @Test fun retainsGuideAliasAndChannelTitleIndependentlyInNestedGroups() {
+        val input = """[{"name":"News","channel":[{"name":"Mine","tvgId":"news.id","tvgName":"News HD","urls":["https://example.org/live"]}]}]"""
+        val channel = service.load(LiveImportRequest(input)).channels.single()
+        assertEquals("Mine", channel.name)
+        assertEquals("news.id", channel.tvgId)
+        assertEquals("News HD", channel.tvgName)
+    }
+
     @Test fun originalNestedGroupJsonAndPlainM3u() {
         val content="""{"lives":[{"name":"IPTV","groups":[{"name":"News","channel":[{"name":"One","urls":["https://example.org/live","rtsp://example.org/live"]}]}]}]}"""
         val result=service.load(LiveImportRequest(content))

@@ -65,7 +65,8 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
                 val channelHeaders = channel.path("header").takeIf { it.isObject }?.fields()?.asSequence()?.associate { it.key to it.value.asText() }.orEmpty()
                 ProviderTransport.validateHeaders(channelHeaders)
                 accepted.forEach { url -> add(result,Channel(channel.path("name").asText("Unnamed").take(200),url,group.path("name").asText("Uncategorized").take(100),logo=channel.path("logo").asText("").takeIf { valid(it) },
-                    tvgId=channel.path("tvgId").asText(channel.path("tvgName").asText("")).take(150).ifBlank { null },
+                    tvgId=channel.path("tvgId").asText("").take(150).ifBlank { null },
+                    tvgName=epgAlias(channel.path("tvgName").takeIf { it.isTextual }?.asText()),
                     headers=channelHeaders, timeshift=LiveReplay.timeshift(channel.path("timeshift"),mapper),
                     catchup=LiveReplay.catchup(channel.path("catchup"),mapper))) }
             }

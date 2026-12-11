@@ -10,6 +10,7 @@ export function exportM3u(channels: Channel[]): string {
       const name = escapeTitle(channel.name || "Unnamed");
       const group = escapeAttribute(channel.group || "Uncategorized");
       const tvg = channel.tvgId ? ' tvg-id="' + escapeAttribute(channel.tvgId) + '"' : "";
-      return '#EXTINF:-1 group-title="' + group + '"' + tvg + "," + name + "\n" + channel.url + "\n";
+      const alias = channel.tvgName ? ' tvg-name="' + escapeAttribute(channel.tvgName) + '"' : "";
+      return '#EXTINF:-1 group-title="' + group + '"' + tvg + alias + "," + name + "\n" + channel.url + "\n";
     }).join("");
 }

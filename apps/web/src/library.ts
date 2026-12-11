@@ -63,6 +63,9 @@ function asChannel(input: unknown): Channel | null {
   if (value.tvgId === null || typeof value.tvgId === "string") {
     channel.tvgId = typeof value.tvgId === "string" ? value.tvgId.slice(0, 150) : null;
   }
+  if (typeof value.tvgName === "string" && value.tvgName.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(value.tvgName)) {
+    channel.tvgName = value.tvgName.trim().slice(0, 150);
+  }
   const allowed = ["user-agent", "referer", "origin"];
   if (value.headers && typeof value.headers === "object") {
     channel.headers = Object.fromEntries(Object.entries(value.headers).filter(([key, val]) => allowed.includes(key.toLowerCase()) && typeof val === "string" && val.length <= 8192 && !/[\x00-\x1f\x7f]/.test(val)));

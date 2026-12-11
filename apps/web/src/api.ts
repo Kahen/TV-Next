@@ -8,6 +8,7 @@ export interface Channel {
   group: string;
   logo?: string | null;
   tvgId?: string | null;
+  tvgName?: string;
   headers?: Record<string, string>;
   headersRequired?: boolean;
   timeshift?: LiveTimeshift | null;

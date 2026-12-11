@@ -25,7 +25,7 @@ export interface EpgGuideResponse {
 }
 export interface EpgGuideRequest {
   xml: string;
-  channels: { id: string | null; name: string }[];
+  channels: { id: string | null; name: string; tvgName?: string }[];
   hours: number;
   at?: string;
 }
@@ -33,7 +33,8 @@ export interface EpgGuideRequest {
 export function epgChannelsFromPlaylist(channels: Channel[]): EpgGuideRequest["channels"] {
   return channels.slice(0, 300).map((channel) => ({
     id: channel.tvgId?.trim() || null,
-    name: channel.name.trim()
+    name: channel.name.trim(),
+    ...(channel.tvgName?.trim() ? {tvgName: channel.tvgName.trim()} : {})
   }));
 }
 

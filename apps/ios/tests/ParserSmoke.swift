@@ -117,7 +117,10 @@ struct ParserSmoke {
             precondition(found.group == wanted.group, "Golden M3U group differs")
             precondition(found.logo == wanted.logo, "Golden M3U logo differs")
             precondition(found.tvgId == wanted.tvgId, "Golden M3U tvg-id differs")
+            precondition(found.tvgName == wanted.tvgName, "Golden M3U tvg-name differs")
         }
+        let aliasExport = try M3UParser.parse(M3UEncoder.serialize(actual))
+        precondition(aliasExport.map(\.tvgName) == actual.map(\.tvgName), "M3U tvg-name export loses the source alias")
         let pltv = try String(contentsOfFile: "../../fixtures/fongmi-pltv-fallback.m3u", encoding: .utf8)
         let pltvChannels = try M3UParser.parse(pltv)
         precondition(pltvChannels.count == 6)

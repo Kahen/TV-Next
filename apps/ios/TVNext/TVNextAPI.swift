@@ -33,11 +33,12 @@ struct TVChannel: Codable, Identifiable, Equatable {
     var headersRequired: Bool? = nil
     var timeshift: NativeTimeshift? = nil
     var catchup: NativeCatchup? = nil
+    var tvgName: String? = nil
     // A relay capability belongs to the active player only and is never encoded.
     var replay: NativeReplaySession? = nil
     // Ephemeral selection for retry. Never encoded or written to UserDefaults.
     var replaySelection: NativeReplaySelection? = nil
-    private enum CodingKeys: String, CodingKey { case name, url, group, logo, tvgId, headers, headersRequired, timeshift, catchup }
+    private enum CodingKeys: String, CodingKey { case name, url, group, logo, tvgId, headers, headersRequired, timeshift, catchup, tvgName }
 
     var id: String { group + "|" + name + "|" + url }
 }

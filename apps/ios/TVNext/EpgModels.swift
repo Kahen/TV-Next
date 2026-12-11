@@ -22,7 +22,7 @@ struct NativeEpgFeed: Decodable, Identifiable {
     let id: String;let name: String;let url: String;let intervalMinutes: Int;let enabled: Bool
     let updatedAt: Int64;let nextRefresh: Int64;let lastError: String?;let available: Bool
 }
-struct NativeEpgChannelRequest: Encodable { let id: String?;let name: String }
+struct NativeEpgChannelRequest: Encodable { let id: String?;let name: String;var tvgName: String? = nil }
 struct NativeEpgRequest: Encodable {
     var xml: String? = nil
     let channels: [NativeEpgChannelRequest]
