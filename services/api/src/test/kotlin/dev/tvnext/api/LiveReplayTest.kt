@@ -97,6 +97,30 @@ class LiveReplayTest {
         val c=LiveCatchup(type="default",source="https://example.org/replay?b={utc:0}&e={utcend:0}")
         assertEquals("https://example.org/replay?b=${time/1000}&e=${stop/1000}",LiveReplay.catchupUrl(live,c,time,stop,"UTC",now))
     }
+    @Test fun supportsOriginalNamedBeginEndMarkersAndBlankAppendMode() {
+        val c = LiveCatchup(type = "", source = "?from={(begin)timestamp}&to={(end)yyyyMMddHHmmss|UTC}")
+        assertEquals(LiveReplay.catchupUrl(live, c.copy(type = "append",
+            source = "?from={(b)timestamp}&to={(e)yyyyMMddHHmmss|UTC}"), time, stop, "Asia/Hong_Kong", now),
+            LiveReplay.catchupUrl(live, c, time, stop, "Asia/Hong_Kong", now))
+        val parsed = PlaylistParser().parse("#EXTM3U catchup=\"\" catchup-source=\"?from={(begin)timestamp}\"\n" +
+            "#EXTINF:-1,Fixture\nhttps://example.org/live").channels.single()
+        assertEquals("https://example.org/live?from=${time / 1000}",
+            LiveReplay.catchupUrl(parsed.url, checkNotNull(parsed.catchup), time, stop, "UTC", now))
+    }
+
+    @Test fun rejectsUnboundedMarkersAndUnsupportedCatchupModesAndOrigins() {
+        val base = LiveCatchup(source = "?from={(begin)timestamp}")
+        listOf(
+            base.copy(source = "?from={(start)timestamp}"),
+            base.copy(source = "?from={(begin)yyyy-ww}"),
+            base.copy(source = "?from={(beginMarkerWithTooManyLetters)timestamp}"),
+            base.copy(type = "shift"),
+            base.copy(type = "default", source = "https://other.example.org/archive/{(end)timestamp}")
+        ).forEach { unsupported ->
+            assertFailsWith<ResponseStatusException> { LiveReplay.catchupUrl(live, unsupported, time, stop, "UTC", now) }
+        }
+    }
+
     @Test fun dstUsesInstantAndNamedZoneRatherThanServerTimezone() {
         val begin=java.time.Instant.parse("2026-11-01T05:30:00Z").toEpochMilli()
         val end=begin+3_600_000
