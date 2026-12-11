@@ -46,6 +46,7 @@ enum M3UParser {
         var group = "Uncategorized"
         var logo: String?
         var tvgId: String?
+        var tvgName: String?
         var lineCount = 0
         var defaultCatchup: NativeCatchup?
         var catchup: NativeCatchup?
@@ -70,6 +71,12 @@ enum M3UParser {
                 group = attrs["group-title"].flatMap { $0.isEmpty ? nil : $0 } ?? group
                 logo = attrs["tvg-logo"]
                 tvgId = attrs["tvg-id"].flatMap { $0.isEmpty ? nil : $0 }
+                tvgName = attrs["tvg-name"].flatMap { raw in
+                    let alias = raw.trimmingCharacters(in: .whitespaces)
+                    guard !alias.isEmpty, !alias.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+                    else { return nil }
+                    return String(alias.prefix(150))
+                }
             } else if line.lowercased().hasPrefix("#extgrp:") {
                 let extracted = String(line.dropFirst(8)).trimmingCharacters(in: .whitespacesAndNewlines)
                 group = extracted.isEmpty ? "Uncategorized" : extracted
@@ -82,13 +89,14 @@ enum M3UParser {
                         group: String(group.prefix(100)),
                         logo: logo.flatMap { MediaAddress.valid($0) ? $0 : nil },
                         tvgId: tvgId.map { String($0.prefix(150)) },
-                        catchup: catchup ?? defaultCatchup ?? pltvCatchup(line)
+                        catchup: catchup ?? defaultCatchup ?? pltvCatchup(line), tvgName: tvgName
                     ))
                 }
                 nextName = nil
                 group = "Uncategorized"
                 logo = nil
                 tvgId = nil
+                tvgName = nil
                 catchup = nil
             }
         }

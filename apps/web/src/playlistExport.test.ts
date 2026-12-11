@@ -11,3 +11,9 @@ it("exports M3U while sanitizing control characters", () => {
   expect(text).toContain("https://example.org/stream.mp4");
   expect(text).not.toContain("javascript:");
 });
+
+it("keeps the programme alias separate in the portable M3U", () => {
+  const text = exportM3u([{name: "My News", group: "TV", tvgId: "news",
+    tvgName: 'News "HD"', url: "https://example.org/live.m3u8"}]);
+  expect(text).toContain('tvg-id="news" tvg-name="News  HD ",My News');
+});

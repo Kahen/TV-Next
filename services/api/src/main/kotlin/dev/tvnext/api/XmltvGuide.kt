@@ -22,7 +22,11 @@ import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 
-data class EpgChannelRequest(val id: String? = null, val name: String = "")
+data class EpgChannelRequest(val id: String? = null, val name: String = "", val tvgName: String? = null)
+
+internal fun epgAlias(raw: String?): String? = raw
+    ?.takeUnless { it.any { ch -> Character.isISOControl(ch) } }
+    ?.trim()?.take(150)?.takeIf { it.isNotBlank() }
 data class EpgGuideRequest(
     val xml: String = "",
     val channels: List<EpgChannelRequest> = emptyList(),
@@ -100,7 +104,16 @@ class XmltvGuideService {
                 (feed.aliases.containsKey(explicitId) || byId.containsKey(explicitId))) {
                 explicitId
             } else null
-            val possible = normalizedAliases[normalize(name)]
+            val tvgName = epgAlias(requested.tvgName)
+            val aliasNames = tvgName?.let { normalizedAliases[normalize(it)] }
+            // The original uses tvg-name as an ID if no explicit ID was declared,
+            // and as an alias independently of the playlist's display title.
+            val aliasId = tvgName?.takeIf { explicitId == null && (feed.aliases.containsKey(it) || byId.containsKey(it)) }
+            val possible = when {
+                aliasId != null -> setOf(aliasId)
+                !aliasNames.isNullOrEmpty() -> aliasNames
+                else -> normalizedAliases[normalize(name)]
+            }
             val viaName = if (matched == null && possible?.size == 1) possible.single() else null
             val found = matched ?: viaName
             val events = found?.let { byId[it] }.orEmpty()

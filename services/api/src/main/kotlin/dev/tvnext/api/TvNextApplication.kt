@@ -21,7 +21,9 @@ fun main(args: Array<String>) {
 }
 
 data class TextImportRequest(val content: String = "")
-data class Channel(val name: String, val url: String, val group: String, val logo: String? = null, val tvgId: String? = null, val headers: Map<String,String> = emptyMap(), val timeshift: LiveTimeshift? = null, val catchup: LiveCatchup? = null)
+data class Channel(val name: String, val url: String, val group: String, val logo: String? = null, val tvgId: String? = null, val headers: Map<String,String> = emptyMap(), val timeshift: LiveTimeshift? = null, val catchup: LiveCatchup? = null,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val tvgName: String? = null)
 data class PlaylistResponse(val channels: List<Channel>, val total: Int = channels.size)
 data class SitePreview(val key: String, val name: String, val type: Int?)
 data class ConfigPreviewResponse(val spiderDeclared: Boolean, val sites: List<SitePreview>, val liveGroupCount: Int)
@@ -67,6 +69,7 @@ class PlaylistParser {
         var group = "Uncategorized"
         var logo: String? = null
         var tvgId: String? = null
+        var tvgName: String? = null
         var mediaHeaders = emptyMap<String,String>()
         var globalCatchup: LiveCatchup? = null
         var catchup: LiveCatchup? = null
@@ -88,6 +91,7 @@ class PlaylistParser {
                     group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: group
                     logo = attrs["tvg-logo"]?.takeIf { safeHttpUri(it) != null }
                     tvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
+                    tvgName = epgAlias(attrs["tvg-name"])
                     attrs["http-user-agent"]?.let { mediaHeaders = mediaHeaders + ("User-Agent" to it) }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
@@ -110,12 +114,13 @@ class PlaylistParser {
                     if (uri != null) {
                         if (channels.size >= MAX_CHANNELS) fail("Too many channels")
                         channels += Channel(name?.take(200) ?: (uri.host ?: "Stream"),
-                            stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup ?: globalCatchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(stream))
+                            stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup ?: globalCatchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(stream), tvgName = tvgName)
                     }
                     name = null
                     group = "Uncategorized"
                     logo = null
                     tvgId = null
+                    tvgName = null
                     mediaHeaders = emptyMap()
                     catchup = null
                 }

@@ -55,6 +55,29 @@ class XmltvGuideTest {
     }
 
     @Test
+    fun playlistAliasMatchesWithoutReplacingTheDisplayTitleOrOverrideAnExactId() {
+        val guide = service.guide(EpgGuideRequest(xml = xml, channels = listOf(
+            EpgChannelRequest(id = "news.hk", name = "Personal title", tvgName = "Sports"),
+            EpgChannelRequest(id = "unknown", name = "Another title", tvgName = " NEWS  HD "),
+            EpgChannelRequest(name = "Sports channel", tvgName = "sports.jp"),
+            EpgChannelRequest(name = "Sports", tvgName = "Missing")
+        ), at = "2026-10-20T11:30:00Z"))
+        assertEquals(listOf("news.hk", "news.hk", "sports.jp", "sports.jp"),
+            guide.channels.map { it.matchedChannelId })
+        assertEquals(listOf("id", "name", "name", "name"), guide.channels.map { it.matchType })
+        assertEquals("Another title", guide.channels[1].name)
+    }
+
+    @Test
+    fun ambiguousExplicitAliasDoesNotGuessFromThePlaylistTitle() {
+        val feed = """<tv><channel id="a"><display-name>Duplicate</display-name><display-name>Mine</display-name></channel>
+            <channel id="b"><display-name>Duplicate</display-name></channel></tv>"""
+        val guide = service.guide(EpgGuideRequest(xml = feed,
+            channels = listOf(EpgChannelRequest(name = "Mine", tvgName = "Duplicate"))))
+        assertNull(guide.channels.single().matchedChannelId)
+    }
+
+    @Test
     fun parsesShortTimestampsAndUtcDefault() {
         val result = service.guide(EpgGuideRequest(
             xml = """<tv><channel id="c"><display-name>C</display-name></channel>

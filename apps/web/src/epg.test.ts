@@ -14,6 +14,13 @@ describe("XMLTV request preparation", () => {
     expect(normalized[0]).toEqual({ id: "xml-channel-1", name: "News 0" });
     expect(normalized[1]).toEqual({ id: null, name: "News 1" });
   });
+  it("sends the programme alias separately from the displayed title", () => {
+    const [entry] = epgChannelsFromPlaylist([{
+      url: "https://example.org/live.m3u8", name: " My News ", group: "TV",
+      tvgId: "news.id", tvgName: " News HD "
+    }]);
+    expect(entry).toEqual({id: "news.id", name: "My News", tvgName: "News HD"});
+  });
   it("uses local timezone without claiming a fixed UTC conversion", () => {
     expect(formatProgrammeTime("invalid date")).toBe("时间无效");
     expect(formatProgrammeRange("invalid", "invalid")).toBe("时间无效 – 时间无效");
