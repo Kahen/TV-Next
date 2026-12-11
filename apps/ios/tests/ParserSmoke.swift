@@ -106,6 +106,28 @@ struct ParserSmoke {
         precondition(!safe.contains("TV\"Group"))
         precondition(safe.contains("TV Group"))
         // The same synthetic fixture is asserted in Kotlin API tests.
+        let guideA = "https://example.org/guide.xml.gz"
+        let guideB = "https://example.org/fallback.xml"
+        let stream = "\n#EXTINF:-1 tvg-url='https://example.org/ignore.xml',News\nhttps://example.org/live.m3u8"
+        let doc = try M3UParser.parseDocument("#EXTM3U url-tvg='\(guideB)' tvg-url=\"\(guideA)\"" + stream)
+        precondition(doc.channels.count == 1 && doc.epgSuggestion == guideA)
+        let fallback = try M3UParser.parseDocument("#EXTM3U url-tvg='\(guideB)'" + stream)
+        precondition(fallback.epgSuggestion == guideB)
+        for header in [
+            "#EXTM3U",
+            "#EXTM3U tvg-url='\(guideA),\(guideB)'",
+            "#EXTM3U tvg-url='\(guideA)' tvg-url='\(guideB)'",
+            "#EXTM3U tvg-url='https://user:pass@example.org/guide.xml'",
+            "#EXTM3U tvg-url='\(guideA)#fragment'"
+        ] {
+            let guide = try M3UParser.parseDocument(header + stream)
+            precondition(guide.channels.count == 1 && guide.epgSuggestion == nil)
+        }
+        let empty = try M3UParser.parseDocument("#EXTM3U tvg-url='\(guideA)'")
+        precondition(empty.epgSuggestion == nil)
+        let legacyResult = try JSONDecoder().decode(TVPlaylistResponse.self, from: Data(#"{"channels":[],"total":0}"#.utf8))
+        precondition(legacyResult.epgSuggestion == nil)
+
         let fixture = try String(contentsOfFile: "../../fixtures/p1-m3u-golden.m3u", encoding: .utf8)
         let expectedData = try Data(contentsOf: URL(fileURLWithPath: "../../fixtures/p1-m3u-golden.json"))
         let expected = try JSONDecoder().decode([TVChannel].self, from: expectedData)

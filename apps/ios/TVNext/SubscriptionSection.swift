@@ -9,7 +9,7 @@ struct SubscriptionSection: View {
     /// Track ownership before a relayed player item is ready.
     let activePlaybackGeneration: () -> Int
     let activePlayerItem: () -> AVPlayerItem?
-    var onImport: (([TVChannel]) -> Void)? = nil
+    var onImport: (([TVChannel], String?) -> Void)? = nil
     @State private var address = ""
     @State private var content = ""
     @State private var rememberURL = false
@@ -318,7 +318,7 @@ struct SubscriptionSection: View {
         run { api, id in
             let result: NativeLiveResponse = try await api.request("subscriptions/live",body:NativeLiveRequest(content:document.content,url:document.url,liveIndex:index))
             guard generation == id, !Task.isCancelled else { return }
-            onImport?(result.channels)
+            onImport?(result.channels, result.epgSuggestion)
             if !result.warnings.isEmpty { error = result.warnings.joined(separator: " · ") }
         }
     }

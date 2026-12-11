@@ -440,6 +440,28 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertNotEqual(restored.channels.first?.headersRequired, true)
     }
 
+    func testImportedGuideIsTransientAndClearsWithLibraryChanges() throws {
+        let guide = "https://example.org/guide.xml?token=owned-test"
+        let original = channel()
+        XCTAssertTrue(store.importChannels([original], epgSuggestion: guide))
+        XCTAssertEqual(store.playlistGuideSuggestion, guide)
+        XCTAssertFalse(store.importChannels([]))
+        XCTAssertEqual(store.playlistGuideSuggestion, guide)
+        let bytes = try XCTUnwrap(defaults.data(forKey: "tv-next-library-v1"))
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(guide))
+        XCTAssertNil(MediaLibraryStore(defaults: defaults).playlistGuideSuggestion)
+        let snapshot = store.syncedSnapshot()
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self).contains(guide))
+        try store.restoreSnapshot(snapshot)
+        XCTAssertNil(store.playlistGuideSuggestion)
+        XCTAssertTrue(store.importChannels([original], epgSuggestion: guide))
+        XCTAssertTrue(store.importChannels([original]))
+        XCTAssertNil(store.playlistGuideSuggestion)
+        XCTAssertTrue(store.importChannels([original], epgSuggestion: guide))
+        store.clear()
+        XCTAssertNil(store.playlistGuideSuggestion)
+    }
+
     func testPersistenceDoesNotSavePrivateHeadersAndRetainsFavoritesAndResume() throws {
         var source = channel()
         source.headers = ["Authorization": "private-test-secret"]

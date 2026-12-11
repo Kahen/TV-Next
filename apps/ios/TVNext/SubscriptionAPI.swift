@@ -90,7 +90,7 @@ struct NativeCloudPage: Decodable {
 struct NativeCloudPlayback: Decodable { let url: String; let name: String; let headers: [String:String] }
 
 struct NativeLiveRequest: Encodable { let content: String; let url: String; let liveIndex: Int }
-struct NativeLiveResponse: Decodable { let channels: [TVChannel]; let warnings: [String] }
+struct NativeLiveResponse: Decodable { let channels: [TVChannel]; let warnings: [String]; let epgSuggestion: String? }
 
 enum NativeCloudPlaybackValidation {
     /// Cloud URLs are returned by a self-hosted service, not by the user-facing URL field.

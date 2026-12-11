@@ -135,6 +135,8 @@ final class MediaLibraryStore: ObservableObject {
         }
     }
     @Published private(set) var channels: [TVChannel] = []
+    // One imported guide address, only in memory and never part of a snapshot.
+    @Published private(set) var playlistGuideSuggestion: String?
     @Published private(set) var favorites: [String] = []
     @Published private(set) var recent: [TVChannel] = []
     @Published private(set) var positions: [String: Double] = [:]
@@ -659,7 +661,7 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     @discardableResult
-    func importChannels(_ input: [TVChannel]) -> Bool {
+    func importChannels(_ input: [TVChannel], epgSuggestion: String? = nil) -> Bool {
         // Preserve the original order and remove duplicate stream URLs.
         var seen = Set<String>()
         let replacement = Array(input.filter {
@@ -667,6 +669,7 @@ final class MediaLibraryStore: ObservableObject {
         }.prefix(1500))
         guard !replacement.isEmpty else { return false }
         channels = replacement
+        playlistGuideSuggestion = M3UParser.guideSuggestion(epgSuggestion)
         persist()
         return true
     }
@@ -1216,6 +1219,7 @@ final class MediaLibraryStore: ObservableObject {
         defaults.removeObject(forKey:backgroundStorageKey)
         playbackError = nil
         channels = []
+        playlistGuideSuggestion = nil
         favorites = []
         recent = []
         recentTimes = [:]
@@ -1254,6 +1258,7 @@ final class MediaLibraryStore: ObservableObject {
     func restoreSnapshot(_ value: NativeLibrarySnapshot) throws {
         guard value.version == 1,value.channels.count<=1500,value.favorites.count<=300,value.recent.count<=100,value.positions.count<=250 else { throw NativeRequestError.message("备份版本或数量无效") }
         channels=Array(value.channels.filter { MediaAddress.valid($0.url) }.prefix(1500))
+        playlistGuideSuggestion = nil
         favorites=Array(value.favorites.filter { MediaAddress.valid($0) }.prefix(300))
         recent=Array(value.recent.filter { MediaAddress.valid($0.channel.url) && $0.openedAt.isFinite && $0.openedAt>=0 }.map(\.channel).prefix(100))
         recentTimes=Dictionary(value.recent.map { ($0.channel.url,$0.openedAt) },uniquingKeysWith:max)

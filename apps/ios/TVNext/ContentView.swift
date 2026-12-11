@@ -135,7 +135,8 @@ struct ContentView: View {
                     NativeOfflineSection(downloads: offline, library: library).id("offline")
                     importSection.id("import")
                     HomeServerSection(serverURL:$serverURL,library:library,onSessionChange:{ homeSession=$0;remote.configure($0,server:$1);library.configureRelay(server:$1,session:$0) },remoteState:remote.state).id("home-server")
-                    EpgSection(serverURL:serverURL,session:homeSession,channels:library.channels,playbackGeneration:library.playbackGeneration) { library.play($0) }
+                    EpgSection(serverURL:serverURL,session:homeSession,channels:library.channels,playbackGeneration:library.playbackGeneration,
+                               suggestion:library.playlistGuideSuggestion) { library.play($0) }
                         .id(serverURL+"|"+(homeSession?.token ?? ""))
                     ConfigPreviewSection().id("config")
                     CloudSection(serverURL: serverURL) { library.play($0) }.id("cloud")
@@ -158,7 +159,7 @@ struct ContentView: View {
                         return library.playbackGeneration
                     }, activePlaybackGeneration: { library.playbackGeneration },
                        activePlayerItem: { library.player.currentItem },
-                       onImport: { library.importChannels($0) }).id("subscription")
+                       onImport: { channels, suggestion in library.importChannels(channels, epgSuggestion: suggestion) }).id("subscription")
                     MediaCatalogSection { channel in
                         errorMessage = nil
                         captionFileName = nil
@@ -1146,23 +1147,23 @@ struct ContentView: View {
         isLoading = true
         defer { if importGeneration == generation { isLoading = false } }
         do {
-            let channels: [TVChannel]
+            let parsed: TVPlaylistResponse
             if useRemoteParser {
                 guard let server = URL(string: serverURL) else {
                     throw APIError.invalidServer
                 }
-                channels = try await TVNextAPI(server: server).parsePlaylist(playlistText)
+                parsed = try await TVNextAPI(server: server).parsePlaylist(playlistText)
             } else {
-                channels = try M3UParser.parse(playlistText)
+                parsed = try M3UParser.parseDocument(playlistText)
             }
             guard importGeneration == generation else { return }
-            guard library.importChannels(channels) else {
+            guard library.importChannels(parsed.channels, epgSuggestion: parsed.epgSuggestion) else {
                 errorMessage = "未找到可播放的 HTTP(S) 频道，已保留原有媒体库。"
                 return
             }
             selection = .channels
             search = ""
-            errorMessage = channels.isEmpty ? "没有找到 HTTP(S) 频道。" : nil
+            errorMessage = nil
         } catch {
             if importGeneration == generation { errorMessage = error.localizedDescription }
         }
