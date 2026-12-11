@@ -8,7 +8,9 @@ import org.springframework.web.bind.annotation.*
 import org.springframework.web.server.ResponseStatusException
 
 data class LiveImportRequest(val content: String = "", val url: String = "", val liveIndex: Int = 0)
-data class LiveImportResponse(val channels: List<Channel>, val total: Int, val warnings: List<String>)
+data class LiveImportResponse(val channels: List<Channel>, val total: Int, val warnings: List<String>,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val epgSuggestion: String? = null)
 
 /** LiveParser TXT/M3U/group JSON and LiveConfig external references, restricted to HTTP(S) media. */
 @Service
@@ -21,12 +23,15 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         var headers = emptyMap<String,String>()
         val warnings = mutableListOf<String>()
         var inheritedCatchup: LiveCatchup? = null
+        var declaredGuide: String? = null
+        var playlistGuide: String? = null
         if (content.trimStart().startsWith("{") || content.contains("**") || content.trimStart().startsWith("2423")) {
             val doc = subscriptions.load(SubscriptionRequest(content,base))
             val root = mapper.readTree(doc.content)
             val live = root.path("lives").get(r.liveIndex) ?: bad("Unknown live source")
             if (live.path("api").asText("").isNotBlank()) bad("This live source requires a Spider runtime")
             inheritedCatchup = LiveReplay.catchup(live.path("catchup"),mapper)
+            declaredGuide = live.path("epg").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
             val rawHeaders = live.path("header")
             val node = if (rawHeaders.isTextual) runCatching { mapper.readTree(rawHeaders.asText()) }.getOrNull() else rawHeaders
             headers = (node?.takeIf { it.isObject }?.fields()?.asSequence()?.associate { it.key to it.value.asText() }).orEmpty().toMutableMap().apply {
@@ -47,11 +52,13 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
             Regex("(?im)^[ \t]*#EXTM3U(?:[ \t]|$)").containsMatchIn(content.removePrefix("\uFEFF")) -> {
                 if (Regex("(?im)^#EXTVLCOPT|^#EXTHTTP|\\|(?:User-Agent|Referer|Cookie)").containsMatchIn(content))
                     warnings += "This M3U declares media request headers; unsupported options must be checked before native playback."
-                m3u.parse(content, inheritedCatchup).channels
+                m3u.parse(content, inheritedCatchup).also { playlistGuide = it.epgSuggestion }.channels
             }
             else -> txt(content,warnings)
         }
-        return LiveImportResponse(channels.map { it.copy(headers = headers + it.headers, catchup = it.catchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(it.url)) },channels.size,warnings.distinct())
+        val epgSuggestion = (if (declaredGuide != null) playlistEpgSuggestion(declaredGuide) else playlistGuide)
+            .takeIf { channels.isNotEmpty() }
+        return LiveImportResponse(channels.map { it.copy(headers = headers + it.headers, catchup = it.catchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(it.url)) },channels.size,warnings.distinct(),epgSuggestion)
     }
     private fun groups(content: String, warnings: MutableList<String>): List<Channel> {
         val root = try { mapper.readTree(content) } catch (_: Exception) { bad("Invalid live group JSON") }

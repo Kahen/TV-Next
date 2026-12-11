@@ -9,9 +9,10 @@ import { validMediaUrl } from "./library";
 
 const MAX_XML_BYTES = 2_097_152;
 
-export default function EpgGuide({ channels, onPlay, session = null, cancellationKey = 0 }: {
+export default function EpgGuide({ channels, onPlay, session = null, cancellationKey = 0, suggestion }: {
   session?: HomeSession | null;
   cancellationKey?: number;
+  suggestion?: string;
   channels: Channel[];
   onPlay: (channel: Channel) => void;
 }) {
@@ -94,7 +95,7 @@ export default function EpgGuide({ channels, onPlay, session = null, cancellatio
       <span>XMLTV / XMLTV.GZ</span>
     </div>
     <p className="hint">导入你有权使用的 XMLTV 文件或粘贴内容。按 M3U 的 tvg-id 优先匹配，再尝试唯一频道名称；也可登录家庭服务器保存节目表订阅，开启服务器定时刷新。</p>
-    <EpgFeeds resetKey={feedReset} onRequest={()=>invalidate(false)} session={session} channels={channels} hours={hours} onGuide={(value,snapshot)=>{invalidate(false);setGuide(value);setGuideChannels(snapshot);}}/>
+    <EpgFeeds suggestion={suggestion} resetKey={feedReset} onRequest={()=>invalidate(false)} session={session} channels={channels} hours={hours} onGuide={(value,snapshot)=>{invalidate(false);setGuide(value);setGuideChannels(snapshot);}}/>
     <div className="epg-toolbar">
       <label className="file-picker">选择 XMLTV 文件
         <input type="file" accept=".xml,.xmltv,application/xml,text/xml" onChange={(e) => {

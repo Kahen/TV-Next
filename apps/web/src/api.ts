@@ -22,6 +22,7 @@ export interface Channel {
 export interface PlaylistResult {
   channels: Channel[];
   total: number;
+  epgSuggestion?: string;
 }
 export interface ConfigPreview {
   spiderDeclared: boolean;
