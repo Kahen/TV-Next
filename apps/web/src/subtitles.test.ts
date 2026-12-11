@@ -220,3 +220,45 @@ describe("local media and subtitle selection", () => {
     }
   });
 });
+
+it("renders bounded ASS primary colours, preserves style opacity, and shifts styled cues", () => {
+  const input = [
+    "[V4+ Styles]", "Format: Name, PrimaryColour, Bold", "Style: Named,&H80223344,-1",
+    "[Events]", "Format: Start, End, Style, Text",
+    String.raw`Dialogue: 0:00:01.00,0:00:04.00,Named,Base{\c&H112233&\b0}Changed{\1c&HFF0000&}Blue{\1c}Colour reset{\r}Style reset`
+  ].join("\n");
+  const captions = toWebVtt(input, "fixture.ass");
+  const [header, style, cue] = captions.trimEnd().split("\n\n");
+  expect(header).toBe("WEBVTT");
+  expect(style).toBe([
+    "STYLE", "::cue(.assfg0) { color: rgba(68, 51, 34, 0.49804); }",
+    "::cue(.assfg1) { color: rgba(51, 34, 17, 0.49804); }",
+    "::cue(.assfg2) { color: rgba(0, 0, 255, 0.49804); }"
+  ].join("\n"));
+  expect(cue).toContain("<c.assfg0><b>Base</b></c><c.assfg1>Changed</c><c.assfg2>Blue</c>" +
+    "<c.assfg0>Colour reset</c><c.assfg0><b>Style reset</b></c>");
+  const shifted = shiftWebVtt(captions, 1.5);
+  expect(shifted).toContain(style + "\n\n00:00:02.500 --> 00:00:05.500");
+  expect(shifted).toContain("<c.assfg1>Changed</c>");
+});
+
+it("rejects malformed mixed ASS colour blocks without injecting style or dropping cue text", () => {
+  const captions = toWebVtt([
+    "[V4+ Styles]", "Format: Name, PrimaryColour", "Style: Bad,&H12345g",
+    "[Events]", "Format: Start, End, Style, Text",
+    String.raw`Dialogue: 0:00:01.00,0:00:03.00,Bad,Plain{\b1\c&H0000ZZ&}<o>{\c&H0000ff&}Red{\c}Default`
+  ].join("\n"), "fixture.ass");
+  expect(captions).toContain("Plain&lt;o&gt;<c.assfg0>Red</c>Default");
+  expect(captions).not.toContain("<b>");
+  expect(captions.match(/::cue\(/g)).toHaveLength(1);
+});
+
+it("keeps text past the ASS colour palette limit and reuses earlier colours", () => {
+  const rows = Array.from({length: 130}, (_, id) =>
+    "Dialogue: 0:00:01.00,0:00:03.00,{\\c&H" + id.toString(16).padStart(6, "0") + "&}Cue " + id);
+  rows.push("Dialogue: 0:00:01.00,0:00:03.00,{\\c&H000000&}Known colour");
+  const captions = toWebVtt(["[Events]", "Format: Start, End, Text", ...rows].join("\n"), "fixture.ass");
+  expect(captions.match(/::cue\(/g)).toHaveLength(128);
+  expect(captions).toContain("\nCue 129\n");
+  expect(captions).toContain("<c.assfg0>Known colour</c>");
+});
