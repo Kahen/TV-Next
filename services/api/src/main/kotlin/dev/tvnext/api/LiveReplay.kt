@@ -85,6 +85,9 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
 
         private val timeToken = Regex("\\{time\\}|%7Btime%7D", RegexOption.IGNORE_CASE)
         private val catchupToken = Regex("\\$?\\{([^{}]+)}")
+        // TV reads the direction from the first letter and the format after
+        // the closing parenthesis. Keep the marker bounded and ASCII-only.
+        private val catchupDateTag = Regex("""\(([be])[A-Za-z0-9_-]{0,15}\)(.+)""")
         private const val DAY = 86_400_000L
         // Catchup.java uses Java time patterns. Compile only our bounded, URL-safe
         // subset rather than passing provider-supplied format strings to the formatter.
@@ -121,7 +124,7 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
         internal fun catchupUrl(live: String, c: LiveCatchup, start: Long, stop: Long, timezone: String, now: Long): String {
             val days = c.days.toIntOrNull()?.takeIf { it in 1..30 } ?: fail("Catchup days must be 1..30")
             if (start <= 0 || start < now - days * DAY || start >= stop || stop > now) fail("Programme is outside the catchup window")
-            if (c.type !in setOf("default", "append") || c.source.isBlank() || c.source.length > 2048)
+            if ((c.type.isNotBlank() && c.type !in setOf("default", "append")) || c.source.isBlank() || c.source.length > 2048)
                 fail("Unsupported catchup mode", HttpStatus.UNPROCESSABLE_ENTITY)
             if (timezone.length > 80) fail("Invalid catchup timezone")
             val zone = runCatching { ZoneId.of(timezone) }.getOrElse { fail("Invalid catchup timezone") }
@@ -146,11 +149,13 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
                 when {
                     tag.startsWith("utcend:") -> (stop / 1000).toString()
                     tag.startsWith("utc:") -> (start / 1000).toString()
-                    tag.startsWith("(b)") || tag.startsWith("(e)") -> {
-                        var pattern = tag.substring(3)
+                    else -> {
+                        val dateTag = catchupDateTag.matchEntire(tag)
+                            ?: fail("Unsupported catchup token", HttpStatus.UNPROCESSABLE_ENTITY)
+                        var pattern = dateTag.groupValues[2]
                         val utc = pattern.endsWith("|UTC")
                         if (utc) pattern = pattern.removeSuffix("|UTC")
-                        val millis = if (tag.startsWith("(b)")) start else stop
+                        val millis = if (dateTag.groupValues[1] == "b") start else stop
                         if (pattern == "timestamp") (millis / 1000).toString()
                         else {
                             val formatter = catchupDateFormats[pattern]
@@ -164,7 +169,6 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
                             formatted.replace(" ", "%20").replace("+", "%2B")
                         }
                     }
-                    else -> fail("Unsupported catchup token", HttpStatus.UNPROCESSABLE_ENTITY)
                 }
             }
             if (source.contains('{') || source.contains('}') || Regex("%7[BD]", RegexOption.IGNORE_CASE).containsMatchIn(source))
