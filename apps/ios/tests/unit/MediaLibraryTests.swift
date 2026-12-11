@@ -819,6 +819,42 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(store.playbackSpeed, 0.75)
     }
 
+    func testHoldPlaybackSpeedIsTemporaryAndDoesNotResumeAfterPauseOrCarryAcrossSources() async throws {
+        XCTAssertFalse(store.beginPlaybackSpeedHold())
+        let source = channel("Owned fixture", url: "http://127.0.0.1:8765/fixture.mp4?speed-hold")
+        let key = try XCTUnwrap(NativePlaybackSpeedTitle(
+            subscription: "https://example.invalid/config", site: "owned", title: "fixture"
+        ))
+        store.play(source, speedTitle: key)
+        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        store.setPlaybackSpeed(1.5)
+        let saved = try XCTUnwrap(defaults.data(forKey: "tv-next-native-playback-speed-v1"))
+        XCTAssertTrue(store.beginPlaybackSpeedHold())
+        XCTAssertFalse(store.beginPlaybackSpeedHold())
+        XCTAssertEqual(store.player.rate, 2)
+        XCTAssertEqual(store.player.defaultRate, 1.5)
+        XCTAssertEqual(store.playbackSpeed, 1.5)
+        store.endPlaybackSpeedHold()
+        XCTAssertEqual(store.player.rate, 1.5)
+        XCTAssertEqual(defaults.data(forKey: "tv-next-native-playback-speed-v1"), saved)
+
+        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        XCTAssertTrue(store.beginPlaybackSpeedHold())
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
+        store.endPlaybackSpeedHold()
+        XCTAssertEqual(store.player.rate, 0)
+        XCTAssertFalse(store.beginPlaybackSpeedHold())
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.play))
+        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        XCTAssertEqual(store.player.rate, 1.5)
+        XCTAssertTrue(store.beginPlaybackSpeedHold())
+        store.playLocalFile(try fixture(), name: "Second owned file")
+        store.endPlaybackSpeedHold()
+        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        XCTAssertEqual(store.player.rate, 1)
+        XCTAssertFalse(store.isPlaybackSpeedHeld)
+    }
+
     func testSubscriptionPlaybackSpeedPersistsByTitleAndDoesNotLeakToOtherMedia() throws {
         let config = "https://example.invalid/config?private=example"
         let first = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: config, site: "owned", title: "private-series"))

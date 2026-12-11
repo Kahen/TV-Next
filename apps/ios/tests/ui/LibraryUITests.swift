@@ -96,8 +96,12 @@ final class LibraryUITests: XCTestCase {
         let reachable = NSPredicate { _, _ in visible() }
         if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reachable, object: element)], timeout: 3) == .completed { return }
         var resetToSection = false
+        var lastFrame: CGRect?
+        var consecutiveStalls = 0
         for _ in 0..<12 {
             guard element.exists else {
+                lastFrame = nil
+                consecutiveStalls = 0
                 if !resetToSection { jump(currentSection); resetToSection = true }
                 else { app.swipeUp() }
                 continue
@@ -115,7 +119,22 @@ final class LibraryUITests: XCTestCase {
             } else {
                 amount = -min(max(30, frame.maxY - viewport.maxY + 30), viewport.height * 0.25)
             }
-            let origin = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            // AVKit, seek sliders and hold controls can consume a content drag.
+            // If the target geometry is unchanged, retry along the scroll view's
+            // margins instead of repeating the same intercepted gesture.
+            if let lastFrame, abs(lastFrame.minY - frame.minY) < 1 {
+                consecutiveStalls += 1
+            } else {
+                consecutiveStalls = 0
+            }
+            lastFrame = frame
+            let offset: CGVector
+            switch consecutiveStalls % 3 {
+            case 1: offset = CGVector(dx: 0.95, dy: amount < 0 ? 0.69 : 0.31)
+            case 2: offset = CGVector(dx: 0.05, dy: amount < 0 ? 0.62 : 0.38)
+            default: offset = CGVector(dx: 0.5, dy: 0.5)
+            }
+            let origin = app.coordinate(withNormalizedOffset: offset)
             origin.press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: 0, dy: amount)))
         }
         let reached = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: reachable, object: element)], timeout: 2) == .completed
@@ -947,6 +966,9 @@ final class LibraryUITests: XCTestCase {
         let forward = app.buttons["seek-forward-15"]
         reveal(forward)
         XCTAssertTrue(forward.isEnabled, "A selected player item exposes manual seek controls")
+        // Jump back to the top of the player section. A reverse swipe from
+        // seek controls can land on AVKit and be consumed instead of scrolling.
+        jump("播放器")
         let fullscreen = app.buttons["enter-fullscreen"]
         reveal(fullscreen)
         fullscreen.tap()

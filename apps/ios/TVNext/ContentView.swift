@@ -701,15 +701,18 @@ struct ContentView: View {
                 if let channel = library.current {
                     NativeLiveReplayControls(channel:channel,serverURL:serverURL,session:homeSession,onPlay:{ library.play($0) },playbackGeneration:library.playbackGeneration)
                 }
-                Picker("播放速度", selection: Binding(get:{library.playbackSpeed},set:{library.setPlaybackSpeed($0)})) {
-                    Text("0.75×").tag(Float(0.75))
-                    Text("1×").tag(Float(1))
-                    Text("1.25×").tag(Float(1.25))
-                    Text("1.5×").tag(Float(1.5))
-                    Text("2×").tag(Float(2))
+                HStack(spacing: 12) {
+                    Picker("播放速度", selection: Binding(get:{library.playbackSpeed},set:{library.setPlaybackSpeed($0)})) {
+                        Text("0.75×").tag(Float(0.75))
+                        Text("1×").tag(Float(1))
+                        Text("1.25×").tag(Float(1.25))
+                        Text("1.5×").tag(Float(1.5))
+                        Text("2×").tag(Float(2))
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("playback-speed")
+                    NativeHoldPlaybackSpeed(library: library)
                 }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("playback-speed")
                 NativeSeekControls(library: library)
                 NativeProviderSkipControls(library: library)
                 NativeIntroOutroControls(library: library)
