@@ -13,10 +13,25 @@ enum CaptionTextEncoding: String, Sendable {
     case gb18030
 }
 
+struct CaptionForeground: Equatable {
+    let red: UInt8
+    let green: UInt8
+    let blue: UInt8
+    let opacity: UInt8
+
+    fileprivate init(assBGR value: UInt32, alpha: UInt8) {
+        red = UInt8(truncatingIfNeeded: value)
+        green = UInt8(truncatingIfNeeded: value >> 8)
+        blue = UInt8(truncatingIfNeeded: value >> 16)
+        opacity = 255 - alpha // ASS transparency is inverted.
+    }
+}
+
 struct CaptionStyle: Equatable {
     var bold = false
     var italic = false
     var underline = false
+    var foreground: CaptionForeground? = nil
 }
 
 struct CaptionRun: Equatable {
@@ -314,11 +329,34 @@ enum CaptionParser {
                 return values[index] == "-1" || values[index] == "1"
             }
             let value = fields.firstIndex(of: "alignment").map { values[$0] }
+            var foreground: CaptionForeground?
+            if modernStyles, let index = fields.firstIndex(of: "primarycolour"),
+               let hex = assHexColour(values[index][...], allowAlpha: true) {
+                foreground = CaptionForeground(assBGR: hex, alpha: UInt8(truncatingIfNeeded: hex >> 24))
+            }
             styles[name] = AssStyle(text: CaptionStyle(bold: enabled("bold"), italic: enabled("italic"),
-                                                     underline: enabled("underline")),
+                                                     underline: enabled("underline"), foreground: foreground),
                                     alignment: modernStyles ? value.flatMap(assAlignment) : nil)
         }
         return styles
+    }
+
+    // Accept only the explicit ASS hex subset; no text can enter the renderer as a colour.
+    private static func assHexColour(_ input: Substring, allowAlpha: Bool) -> UInt32? {
+        guard input.hasPrefix("&H") || input.hasPrefix("&h") else { return nil }
+        var digits = input.dropFirst(2)
+        if digits.last == "&" { digits = digits.dropLast() }
+        let count = digits.utf8.count
+        guard count == 6 || (allowAlpha && count == 8),
+              digits.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })
+        else { return nil }
+        return UInt32(digits, radix: 16)
+    }
+
+    private static func assInlinePrimaryColour(_ token: Substring) -> UInt32? {
+        if token.hasPrefix("1c") { return assHexColour(token.dropFirst(2), allowAlpha: false) }
+        if token.hasPrefix("c") { return assHexColour(token.dropFirst(), allowAlpha: false) }
+        return nil
     }
 
     private static func assAlignment(_ value: String) -> CaptionAlignment? {
@@ -452,9 +490,10 @@ enum CaptionParser {
             // Validate the entire block before applying style or position changes.
             for token in tokens {
                 switch token {
-                case "b0", "b1", "i0", "i1", "u0", "u1", "r",
+                case "b0", "b1", "i0", "i1", "u0", "u1", "r", "c", "1c",
                      "an1", "an2", "an3", "an4", "an5", "an6", "an7", "an8", "an9": continue
                 default:
+                    if assInlinePrimaryColour(token) != nil { continue }
                     guard nextPosition == nil, let point = assPosition(String(token), resolution: resolution)
                     else { return }
                     nextPosition = point
@@ -469,7 +508,13 @@ enum CaptionParser {
                 case "i0", "i1": active.italic = token.last == "1"
                 case "u0", "u1": active.underline = token.last == "1"
                 case "r": active = style.text
+                case "c", "1c": active.foreground = style.text.foreground
                 default:
+                    if let colour = assInlinePrimaryColour(token) {
+                        active.foreground = CaptionForeground(assBGR: colour,
+                            alpha: 255 - (active.foreground?.opacity ?? 255))
+                        continue
+                    }
                     if !blockAlignmentSeen, token.hasPrefix("an"),
                        let parsed = assAlignment(String(token.dropFirst(2))) {
                         alignment = parsed

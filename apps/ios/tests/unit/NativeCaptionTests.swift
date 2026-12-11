@@ -153,6 +153,41 @@ final class NativeCaptionTests: XCTestCase {
         XCTAssertEqual(CaptionParser.activeText(cues, at: 4), "")
     }
 
+    func testASSPrimaryColourAndInlineOverridesPreserveChannelOrderAndOpacity() throws {
+        let text = #"""
+        [V4+ Styles]
+        Format: Name, PrimaryColour, Bold
+        Style: Named,&H80223344,-1
+        [Events]
+        Format: Start, End, Style, Text
+        Dialogue: 0:00:01.00,0:00:04.00,Named,Base{\c&H112233&\b0}Changed{\1c&HFF0000&}Blue{\1c}Colour reset{\r}Style reset
+        """#
+        let runs = try XCTUnwrap(CaptionParser.activeLines(CaptionParser.parse(Data(text.utf8)), at: 2).first).runs
+        XCTAssertEqual(runs.map(\.text), ["Base", "Changed", "Blue", "Colour reset", "Style reset"])
+        XCTAssertEqual(runs.map(\.style.bold), [true, false, false, false, true])
+        XCTAssertEqual(runs.map { $0.style.foreground?.red }, [0x44, 0x33, 0, 0x44, 0x44])
+        XCTAssertEqual(runs.map { $0.style.foreground?.green }, [0x33, 0x22, 0, 0x33, 0x33])
+        XCTAssertEqual(runs.map { $0.style.foreground?.blue }, [0x22, 0x11, 255, 0x22, 0x22])
+        XCTAssertEqual(runs.map { $0.style.foreground?.opacity }, [127, 127, 127, 127, 127])
+    }
+
+    func testASSMalformedColourDoesNotApplyAndPlainTextKeepsDefault() throws {
+        let text = #"""
+        [V4+ Styles]
+        Format: Name, PrimaryColour
+        Style: Bad,&H12345g
+        [Events]
+        Format: Start, End, Style, Text
+        Dialogue: 0:00:01.00,0:00:03.00,Bad,Plain{\b1\c&H0000ZZ&}bad{\c&H0000ff&}Red{\c}Default
+        """#
+        let runs = try XCTUnwrap(CaptionParser.activeLines(CaptionParser.parse(Data(text.utf8)), at: 2).first).runs
+        XCTAssertEqual(runs.map(\.text), ["Plainbad", "Red", "Default"])
+        XCTAssertTrue(runs.allSatisfy { !$0.style.bold })
+        XCTAssertEqual(runs.map { $0.style.foreground?.red }, [nil, 255, nil])
+        XCTAssertEqual(runs.map { $0.style.foreground?.blue }, [nil, 0, nil])
+        XCTAssertEqual(runs.map { $0.style.foreground?.opacity }, [nil, 255, nil])
+    }
+
     func testCrowdedAndLongOverlapsCannotGrowTheOverlayWithoutBound() {
         let crowded = (1...100).map { CaptionCue(start: 1, end: 3, text: "Line \($0)") }
         XCTAssertEqual(CaptionParser.activeText(crowded, at: 2), "Line 1\nLine 2\nLine 3\nLine 4")
