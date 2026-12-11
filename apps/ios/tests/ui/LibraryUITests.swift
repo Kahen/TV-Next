@@ -947,6 +947,9 @@ final class LibraryUITests: XCTestCase {
         let forward = app.buttons["seek-forward-15"]
         reveal(forward)
         XCTAssertTrue(forward.isEnabled, "A selected player item exposes manual seek controls")
+        // Jump back to the top of the player section. A reverse swipe from
+        // seek controls can land on AVKit and be consumed instead of scrolling.
+        jump("播放器")
         let fullscreen = app.buttons["enter-fullscreen"]
         reveal(fullscreen)
         fullscreen.tap()
