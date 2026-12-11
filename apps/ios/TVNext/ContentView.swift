@@ -620,10 +620,14 @@ struct ContentView: View {
         return VStack(alignment: horizontal, spacing: 0) {
             ForEach(lines.indices, id: \.self) { index in
                 lines[index].runs.reduce(Text(verbatim: "")) { text, run in
-                    text + Text(verbatim: run.text)
+                    let styled = Text(verbatim: run.text)
                         .bold(run.style.bold)
                         .italic(run.style.italic)
                         .underline(run.style.underline)
+                    guard let fg = run.style.foreground else { return text + styled }
+                    return text + styled.foregroundColor(Color(.sRGB, red: Double(fg.red) / 255,
+                        green: Double(fg.green) / 255, blue: Double(fg.blue) / 255,
+                        opacity: Double(fg.opacity) / 255))
                 }
             }
         }
