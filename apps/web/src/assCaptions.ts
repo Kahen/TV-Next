@@ -1,6 +1,7 @@
 type CaptionTag = "b" | "i" | "u";
 type AssPoint = {x: number; y: number};
-type AssStyle = {tags: CaptionTag[]; alignment?: number};
+type AssColour = {bgr: number; opacity: number};
+type AssStyle = {tags: CaptionTag[]; alignment?: number; colour?: AssColour};
 const defaultStyle: AssStyle = {tags: []};
 
 /** Only bounded numbers and fixed vocabulary may become WebVTT settings. */
@@ -55,6 +56,21 @@ const styleFlags: ReadonlyArray<readonly [string, CaptionTag]> = [
   ["bold", "b"], ["italic", "i"], ["underline", "u"]
 ];
 
+function assHex(value: string, allowAlpha: boolean): number | undefined {
+  const match = (allowAlpha ? /^&[Hh]([0-9a-fA-F]{8}|[0-9a-fA-F]{6})&?$/ :
+    /^&[Hh]([0-9a-fA-F]{6})&?$/).exec(value);
+  return match ? Number.parseInt(match[1], 16) : undefined;
+}
+function styleColour(value: string): AssColour | undefined {
+  const hex = assHex(value, true);
+  return hex === undefined ? undefined : {bgr: hex & 0xffffff, opacity: 255 - (hex >>> 24)};
+}
+function inlineColour(token: string): number | undefined {
+  if (token.startsWith("1c")) return assHex(token.slice(2), false);
+  if (token.startsWith("c")) return assHex(token.slice(1), false);
+  return undefined;
+}
+
 function namedAssStyles(lines: string[]): Map<string, AssStyle> {
   const styles = new Map<string, AssStyle>();
   let inStyles = false;
@@ -84,7 +100,8 @@ function namedAssStyles(lines: string[]): Map<string, AssStyle> {
     const value = cells[fields.indexOf("alignment")];
     styles.set(name, {
       tags: styleFlags.flatMap(([key, tag]) => ["-1", "1"].includes(cells[fields.indexOf(key)]) ? [tag] : []),
-      alignment: modernStyles && /^[1-9]$/.test(value ?? "") ? Number(value) : undefined
+      alignment: modernStyles && /^[1-9]$/.test(value ?? "") ? Number(value) : undefined,
+      colour: modernStyles ? styleColour(cells[fields.indexOf("primarycolour")] ?? "") : undefined
     });
   }
   return styles;
@@ -95,6 +112,17 @@ export function assToWebVtt(input: string): string {
   let events = false;
   let fields: string[] = [];
   const cues: string[] = [];
+  const classes = new Map<number, string>();
+  function colourClass(colour: AssColour): string | undefined {
+    const key = colour.bgr * 256 + colour.opacity;
+    const existing = classes.get(key);
+    if (existing) return existing;
+    // One bounded, generated palette per track. Extra colours use the browser default.
+    if (classes.size >= 128) return undefined;
+    const name = "assfg" + classes.size;
+    classes.set(key, name);
+    return name;
+  }
   const lines = input.replace(/\r\n?/g, "\n").split("\n");
   const styles = namedAssStyles(lines);
   const resolution = assScriptResolution(lines);
@@ -125,17 +153,25 @@ export function assToWebVtt(input: string): string {
     const start = parseAssTime(cells[startIndex]), end = parseAssTime(cells[endIndex]);
     if (start === null || end === null || end <= start) continue;
     const {payload, alignment, point} = renderAssText(cells[fields.length - 1],
-      styles.get(cells[fields.indexOf("style")]) ?? defaultStyle, resolution);
+      styles.get(cells[fields.indexOf("style")]) ?? defaultStyle, colourClass, resolution);
     if (!payload) continue;
     cues.push(formatAssTime(start) + " --> " + formatAssTime(end) + alignmentSettings(alignment, point) + "\n" + payload);
     if (cues.length === 5000) break;
   }
   if (!cues.length) throw new Error("未找到可识别的 ASS/SSA 时间轴。");
-  return "WEBVTT\n\n" + cues.join("\n\n") + "\n";
+  // Names and declaration values are generated solely from bounded integers.
+  const rules = Array.from(classes, ([key, name]) => {
+    const opacity = ((key & 255) / 255).toFixed(5);
+    return "::cue(." + name + ") { color: rgba(" + ((key >>> 8) & 255) + ", " + ((key >>> 16) & 255) +
+      ", " + (key >>> 24) + ", " + opacity + "); }";
+  });
+  return "WEBVTT\n\n" + (rules.length ? "STYLE\n" + rules.join("\n") + "\n\n" : "") + cues.join("\n\n") + "\n";
 }
-function renderAssText(value: string, namedStyle: AssStyle, resolution?: AssPoint):
+function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour: AssColour) => string | undefined,
+                       resolution?: AssPoint):
     {payload: string; alignment?: number; point?: AssPoint} {
   const active = new Set(namedStyle.tags);
+  let colour = namedStyle.colour;
   let alignment = namedStyle.alignment;
   let point: AssPoint | undefined;
   let offset = 0, budget = 2000, changes = 0;
@@ -150,8 +186,10 @@ function renderAssText(value: string, namedStyle: AssStyle, resolution?: AssPoin
     visible ||= chunk.trim().length > 0;
     const escaped = chunk.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const tags = styleFlags.map(([, tag]) => tag).filter(tag => active.has(tag));
-    segments.push(tags.map(tag => `<${tag}>`).join("") + escaped +
-      tags.reverse().map(tag => `</${tag}>`).join(""));
+    const className = colour && colourClass(colour);
+    const styled = tags.map(tag => `<${tag}>`).join("") + escaped +
+      tags.reverse().map(tag => `</${tag}>`).join("");
+    segments.push(className ? "<c." + className + ">" + styled + "</c>" : styled);
   };
   blocks: for (const block of value.matchAll(/\{(\\[^{}]*)\}/g)) {
     append(value.slice(offset, block.index));
@@ -164,7 +202,7 @@ function renderAssText(value: string, namedStyle: AssStyle, resolution?: AssPoin
     if (tokens.length > 12) continue;
     let nextPoint: AssPoint | undefined;
     for (const token of tokens) {
-      if (/^(?:[biu][01]|r|an[1-9])$/.test(token)) continue;
+      if (/^(?:[biu][01]|r|an[1-9]|1?c)$/.test(token) || inlineColour(token) !== undefined) continue;
       if (nextPoint) continue blocks;
       nextPoint = assCuePoint(token, resolution);
       if (!nextPoint) continue blocks;
@@ -176,6 +214,12 @@ function renderAssText(value: string, namedStyle: AssStyle, resolution?: AssPoin
       if (token === "r") {
         active.clear();
         namedStyle.tags.forEach(tag => active.add(tag));
+        colour = namedStyle.colour;
+      } else if (token === "c" || token === "1c") {
+        colour = namedStyle.colour;
+      } else if (token.startsWith("c") || token.startsWith("1c")) {
+        const bgr = inlineColour(token);
+        if (bgr !== undefined) colour = {bgr, opacity: colour?.opacity ?? 255};
       } else if (token.startsWith("an")) {
         if (!blockAlignmentSeen) alignment = Number(token[2]);
         blockAlignmentSeen = true;
