@@ -261,6 +261,18 @@ struct ContentView: View {
                     }
                 }
             }
+            // Present from the stable root, not from a scrolled library section.
+            .sheet(isPresented: $isShowingMediaPicker) {
+                NativeMediaDocumentPicker(
+                    onPick: { result in
+                        guard isShowingMediaPicker else { return }
+                        isShowingMediaPicker = false
+                        beginMediaImport(result)
+                    },
+                    onCancel: { isShowingMediaPicker = false }
+                )
+                .presentationDetents([.large])
+            }
             .fileImporter(
                 isPresented: $isShowingFilePicker,
                 allowedContentTypes: [.plainText, UTType(filenameExtension: "m3u") ?? .plainText],
@@ -939,39 +951,6 @@ struct ContentView: View {
             }
             .padding(.top, 8)
         }
-        // The simulator did not present SwiftUI's fileImporter when several
-        // independent importers shared this NavigationStack. Use an explicit
-        // UIDocumentPicker inside an ordinary sheet so Files/SMB providers
-        // remain system-owned, without introducing an SMB protocol client.
-        .sheet(isPresented: $isShowingMediaPicker) {
-            VStack(spacing: 0) {
-                Text("选择本地媒体")
-                    .font(.headline)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
-                NativeMediaDocumentPicker(
-                    onPick: { result in
-                        isShowingMediaPicker = false
-                        beginMediaImport(result)
-                    },
-                    onCancel: { isShowingMediaPicker = false }
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                // Allocate separate layout space instead of letting the
-                // remote Files view share the close button's touch region.
-                Button("关闭文件选择器") { isShowingMediaPicker = false }
-                    .accessibilityIdentifier("smb-picker-dismiss")
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
-                    .background(.regularMaterial)
-            }
-            .presentationDetents([.large])
-        }
     }
 
     @MainActor
@@ -1331,19 +1310,81 @@ private struct NativeMediaDocumentPicker: UIViewControllerRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // Open in place: LocalMediaStager obtains the scoped URL and stages a
-        // bounded local copy before AVPlayer ever reads the provider resource.
+    func makeUIViewController(context: Context) -> UIViewController {
+        // Open in place so LocalMediaStager can coordinate a bounded local copy.
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
         picker.allowsMultipleSelection = true
         picker.delegate = context.coordinator
-        return picker
+
+        let container = UIViewController()
+        container.view.backgroundColor = .systemBackground
+
+        let title = UILabel()
+        title.text = "选择本地媒体"
+        title.font = .preferredFont(forTextStyle: .headline)
+        title.adjustsFontForContentSizeCategory = true
+        title.numberOfLines = 0
+        title.isAccessibilityElement = true
+        title.accessibilityTraits.insert(.header)
+
+        let close = UIButton(type: .system)
+        close.setTitle("关闭", for: .normal)
+        close.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        close.titleLabel?.adjustsFontForContentSizeCategory = true
+        close.accessibilityLabel = "关闭文件选择器"
+        close.accessibilityIdentifier = "smb-picker-dismiss"
+        close.addAction(UIAction { [weak coordinator = context.coordinator] _ in
+            coordinator?.parent.onCancel()
+        }, for: .touchUpInside)
+        close.setContentCompressionResistancePriority(.required, for: .horizontal)
+        close.setContentHuggingPriority(.required, for: .horizontal)
+
+        let header = UIStackView(arrangedSubviews: [title, close])
+        header.alignment = .center
+        header.spacing = 12
+        header.isLayoutMarginsRelativeArrangement = true
+        header.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 20, bottom: 4, trailing: 20)
+        header.backgroundColor = .systemBackground
+
+        // Constrain and clip the remote Files child in a separate UIKit view.
+        // The header is its sibling, so Files cannot occupy its hit-test region.
+        let surface = UIView()
+        surface.clipsToBounds = true
+        container.addChild(picker)
+        for child in [surface, header] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            container.view.addSubview(child)
+        }
+        let pickerView = picker.view!
+        pickerView.translatesAutoresizingMaskIntoConstraints = false
+        surface.addSubview(pickerView)
+
+        let safe = container.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([
+            close.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            header.topAnchor.constraint(equalTo: safe.topAnchor),
+            header.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            surface.topAnchor.constraint(equalTo: header.bottomAnchor),
+            surface.leadingAnchor.constraint(equalTo: container.view.leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: container.view.trailingAnchor),
+            surface.bottomAnchor.constraint(equalTo: container.view.bottomAnchor),
+            pickerView.topAnchor.constraint(equalTo: surface.topAnchor),
+            pickerView.leadingAnchor.constraint(equalTo: surface.leadingAnchor),
+            pickerView.trailingAnchor.constraint(equalTo: surface.trailingAnchor),
+            pickerView.bottomAnchor.constraint(equalTo: surface.bottomAnchor)
+        ])
+        picker.didMove(toParent: container)
+        return container
     }
 
-    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        context.coordinator.parent = self
+    }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let parent: NativeMediaDocumentPicker
+        var parent: NativeMediaDocumentPicker
 
         init(parent: NativeMediaDocumentPicker) { self.parent = parent }
 

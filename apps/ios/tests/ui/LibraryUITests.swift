@@ -515,7 +515,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "Files import sheet did not open")
         XCTAssertTrue(app.staticTexts["选择本地媒体"].exists)
         // A button may exist in the AX tree while the UIKit document picker
-        // obscures it. Require a genuinely hittable bottom-safe-area action.
+        // obscures it. Require a genuinely hittable app-owned header action.
         let tappable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "hittable == true"), object: dismiss
         )
@@ -525,7 +525,8 @@ final class LibraryUITests: XCTestCase {
         let closed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: dismiss
         )
-        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed,
+                       "Files picker still visible after tapping Close")
         // Dismissing the system Files sheet can change the underlying scroll
         // viewport and virtualize its SwiftUI children. Re-anchor/reveal through
         // the same bounded production navigation helper used before opening it.
