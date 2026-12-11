@@ -848,9 +848,13 @@ final class MediaLibraryTests: XCTestCase {
             subscription: "https://example.invalid/config", site: "owned", title: "fixture"
         ))
         store.play(source, speedTitle: key)
-        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        guard try await waitForHoldReady(rate: 1) else { return }
         store.setPlaybackSpeed(1.5)
         let saved = try XCTUnwrap(defaults.data(forKey: "tv-next-native-playback-speed-v1"))
+        // Changing the rate can make AVPlayer rebuffer even though the rate
+        // property already reflects the new value. Wait for the production
+        // gesture's actual ready-and-playing prerequisite before pressing.
+        guard try await waitForHoldReady(rate: 1.5) else { return }
         XCTAssertTrue(store.beginPlaybackSpeedHold())
         XCTAssertFalse(store.beginPlaybackSpeedHold())
         XCTAssertEqual(store.player.rate, 2)
@@ -860,21 +864,37 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(store.player.rate, 1.5)
         XCTAssertEqual(defaults.data(forKey: "tv-next-native-playback-speed-v1"), saved)
 
-        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        guard try await waitForHoldReady(rate: 1.5) else { return }
         XCTAssertTrue(store.beginPlaybackSpeedHold())
         XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
         store.endPlaybackSpeedHold()
         XCTAssertEqual(store.player.rate, 0)
         XCTAssertFalse(store.beginPlaybackSpeedHold())
         XCTAssertTrue(store.handleSystemPlaybackCommand(.play))
-        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        guard try await waitForHoldReady(rate: 1.5) else { return }
         XCTAssertEqual(store.player.rate, 1.5)
         XCTAssertTrue(store.beginPlaybackSpeedHold())
         store.playLocalFile(try fixture(), name: "Second owned file")
         store.endPlaybackSpeedHold()
-        try await waitUntil { self.store.player.timeControlStatus == .playing }
+        guard try await waitForHoldReady(rate: 1) else { return }
         XCTAssertEqual(store.player.rate, 1)
         XCTAssertFalse(store.isPlaybackSpeedHeld)
+    }
+
+    /// Do not relax the playback assertions, or run downstream assertions when
+    /// setup already failed. Include the actual AVPlayer state in the failure.
+    private func waitForHoldReady(rate: Float) async throws -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        repeat {
+            let player = store.player
+            if player.currentItem?.status == .readyToPlay,
+               player.timeControlStatus == .playing, player.rate == rate { return true }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        } while Date() < deadline
+        let player = store.player
+        XCTFail("AVPlayer did not become ready and playing at \(rate)×; item: " +
+                "\(String(describing: player.currentItem?.status)), state: \(player.timeControlStatus), rate: \(player.rate)")
+        return false
     }
 
     func testSubscriptionPlaybackSpeedPersistsByTitleAndDoesNotLeakToOtherMedia() throws {
