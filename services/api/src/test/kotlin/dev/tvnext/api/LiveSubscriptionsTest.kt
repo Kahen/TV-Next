@@ -18,6 +18,20 @@ class LiveSubscriptionsTest {
         assertEquals("https://example.org/",result.channels[0].headers["Referer"])
         assertTrue(result.channels[1].headers.isEmpty())
     }
+    @Test fun utf8SignatureKeepsExtendedPlaylistRoutingReplayAndGrouping() {
+        val input = "\uFEFF#EXTM3U catchup-source=\"?start={utc:0}\"\r\n" +
+            "#EXTGRP:Sports\r\n#EXTINF:-1 tvg-id=\"stadium\",Stadium\r\nhttps://example.org/a\r\n" +
+            "#EXTGRP:Unused\r\n#EXTINF:-1 group-title=\"News\",Local\r\nhttps://example.org/b\r\n" +
+            "#EXTINF:-1,Neither\r\nhttps://example.org/c\r\n" +
+            "#EXTINF:-1,Malformed\r\n\uFEFFhttps://example.org/not-a-url"
+        val imported = service.load(LiveImportRequest(input))
+        val parsed = PlaylistParser().parse(input)
+        assertEquals(parsed.channels, imported.channels)
+        assertEquals(listOf("Stadium", "Local", "Neither"), imported.channels.map { it.name })
+        assertEquals(listOf("Sports", "News", "Uncategorized"), imported.channels.map { it.group })
+        assertEquals("stadium", imported.channels.first().tvgId)
+        assertTrue(imported.channels.all { it.catchup?.source == "?start={utc:0}" })
+    }
     @Test fun originalNestedGroupJsonAndPlainM3u() {
         val content="""{"lives":[{"name":"IPTV","groups":[{"name":"News","channel":[{"name":"One","urls":["https://example.org/live","rtsp://example.org/live"]}]}]}]}"""
         val result=service.load(LiveImportRequest(content))

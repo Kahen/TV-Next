@@ -71,7 +71,8 @@ class PlaylistParser {
         var globalCatchup: LiveCatchup? = null
         var catchup: LiveCatchup? = null
         var lines = 0
-        content.lineSequence().forEach { raw ->
+        // A UTF-8 signature is metadata only at the very start, not part of a URL.
+        content.removePrefix("\uFEFF").lineSequence().forEach { raw ->
             lines++
             if (lines > MAX_LINES) fail("Too many lines")
             val line = raw.trim()
@@ -84,7 +85,7 @@ class PlaylistParser {
                     catchup = m3uCatchup(attrs)
                     name = metadataTitle(line)?.takeIf { it.isNotEmpty() }
                         ?: attrs["tvg-name"]?.takeIf { it.isNotBlank() } ?: "Unnamed"
-                    group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: "Uncategorized"
+                    group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: group
                     logo = attrs["tvg-logo"]?.takeIf { safeHttpUri(it) != null }
                     tvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
                     attrs["http-user-agent"]?.let { mediaHeaders = mediaHeaders + ("User-Agent" to it) }
