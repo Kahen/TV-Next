@@ -945,10 +945,30 @@ struct ContentView: View {
         // remain system-owned, without introducing an SMB protocol client.
         .sheet(isPresented: $isShowingMediaPicker) {
             VStack(spacing: 0) {
-                Text("选择本地媒体")
-                    .font(.headline)
-                    .padding(.top, 12)
-                    .padding(.bottom, 4)
+                // Keep the close action in app-owned chrome above the remote
+                // Files surface, clear of its bottom navigation and hit area.
+                HStack {
+                    Text("选择本地媒体")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Button {
+                        isShowingMediaPicker = false
+                    } label: {
+                        Text("关闭")
+                            .padding(.horizontal, 12)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("关闭文件选择器")
+                    .accessibilityIdentifier("smb-picker-dismiss")
+                    .buttonStyle(.borderless)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+                .background(.regularMaterial)
                 NativeMediaDocumentPicker(
                     onPick: { result in
                         isShowingMediaPicker = false
@@ -958,17 +978,6 @@ struct ContentView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                // Allocate separate layout space instead of letting the
-                // remote Files view share the close button's touch region.
-                Button("关闭文件选择器") { isShowingMediaPicker = false }
-                    .accessibilityIdentifier("smb-picker-dismiss")
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
-                    .background(.regularMaterial)
             }
             .presentationDetents([.large])
         }
