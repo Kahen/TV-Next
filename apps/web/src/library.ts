@@ -270,3 +270,22 @@ export function channelMatchesQuery(
   return (channel.name + " " + channel.group).toLowerCase().includes(term) ||
     (term !== "" && number === term);
 }
+
+/** Source rows for the same imported channel. Only the live library owns its
+ * alternatives; a local file, manual URL or provider episode cannot join it. */
+export function libraryChannelLines(
+  channels: readonly Channel[], selected: Channel | null
+): readonly Channel[] {
+  if (!selected || !channels.includes(selected) || !selected.name.trim() || selected.replay) return [];
+  const byUrl = new Map<string, Channel>();
+  const number = declaredChannelNumber(selected.channelNumber);
+  for (const channel of channels) {
+    if (channel.name !== selected.name || channel.group !== selected.group ||
+        (channel.tvgId || "") !== (selected.tvgId || "") ||
+        declaredChannelNumber(channel.channelNumber) !== number ||
+        channel.replay || channel.headersRequired || !validMediaUrl(channel.url)) continue;
+    // Keep first occurrence order, but preserve the actual active source row.
+    if (!byUrl.has(channel.url) || channel === selected) byUrl.set(channel.url, channel);
+  }
+  return [...byUrl.values()];
+}

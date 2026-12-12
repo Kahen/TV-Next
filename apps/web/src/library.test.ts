@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "./api";
 import {
-  addRecent, channelMatchesQuery, clearLibrary, effectiveChannelNumbers, emptyLibrary, exactChannelNumberMatch, loadLibrary, normalizeLibrary, saveLibrary,
+  addRecent, channelMatchesQuery, clearLibrary, effectiveChannelNumbers, emptyLibrary, exactChannelNumberMatch, libraryChannelLines, loadLibrary, normalizeLibrary, saveLibrary,
   replacePlaylistChannels, setPosition, STORAGE_KEY, toggleFavorite, validMediaUrl
 } from "./library";
 import type { StorageLike } from "./library";
@@ -208,4 +208,24 @@ it("keeps numbers for distinct playlist entries that share a stream URL", () => 
   expect(exactChannelNumberMatch(entries, numbers, "20")).toBe(twenty);
   expect(exactChannelNumberMatch(entries, numbers, "1")).toBe(firstAutomatic);
   expect(exactChannelNumberMatch(entries, numbers, "2")).toBe(secondAutomatic);
+});
+
+it("offers scoped live lines without using ambiguous channel metadata or saved-only addresses", () => {
+  const first = { ...b, channelNumber: "07", tvgId: "live.id" };
+  const second = { ...first, url: "https://example.org/backup.m3u8" };
+  const rows = [
+    { ...first },
+    second,
+    first,
+    { ...first, url: "https://example.org/elsewhere", group: "Different" },
+    { ...first, url: "https://example.org/identified", tvgId: "different" },
+    { ...first, url: "https://example.org/numbered", channelNumber: "08" },
+    { ...first, url: "https://example.org/protected", headersRequired: true },
+    { ...second }
+  ];
+  expect(libraryChannelLines(rows, first)).toEqual([first, second]);
+  expect(libraryChannelLines(rows, first)[0]).toBe(first);
+  expect(libraryChannelLines(rows, second).map(line => line.url)).toEqual([first.url, second.url]);
+  expect(libraryChannelLines(rows, { ...first })).toEqual([]);
+  expect(libraryChannelLines(rows, null)).toEqual([]);
 });
