@@ -9,7 +9,7 @@ import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
   addRecent, channelMatchesQuery, emptyLibrary, loadLibrary, saveLibrary, declaredChannelNumber,
-  effectiveChannelNumbers, exactChannelNumberMatch, libraryChannelLines,
+  effectiveChannelNumbers, exactChannelNumberMatch, libraryChannelLines, libraryChannelNeighbors,
   replacePlaylistChannels, setPosition, toggleFavorite, validMediaUrl
 } from "./library";
 import type { LibraryState } from "./library";
@@ -177,6 +177,7 @@ export default function App() {
   const groups = useMemo(() => [...new Set(channels.map((c) => c.group))], [channels]);
   const liveLines = useMemo(() => libraryChannelLines(channels, selected), [channels, selected]);
   const activeLiveLine = selected ? liveLines.indexOf(selected) : -1;
+  const liveNeighbors = useMemo(() => libraryChannelNeighbors(channels, selected), [channels, selected]);
   const numbers = useMemo(() => effectiveChannelNumbers(channels), [channels]);
   const numberedTarget = useMemo(
     () => collection === "all" ? exactChannelNumberMatch(channels, numbers, filter) : undefined,
@@ -816,6 +817,10 @@ export default function App() {
                 <option value="cover">裁切（保持比例）</option>
               </select>
             </label>
+            {liveNeighbors && <>
+              <button className="secondary" onClick={() => playChannel(liveNeighbors.previous)}>上一频道</button>
+              <button className="secondary" onClick={() => playChannel(liveNeighbors.next)}>下一频道</button>
+            </>}
             {liveLines.length > 1 && activeLiveLine >= 0 && <label>直播线路
               <select value={activeLiveLine} onChange={event => {
                 const line = liveLines[Number(event.target.value)];

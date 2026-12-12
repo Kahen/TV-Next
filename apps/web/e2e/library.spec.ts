@@ -55,6 +55,26 @@ test("switches the active live channel to another line but not an identically na
   await expect(lines).toHaveCount(0);
 });
 
+test("player channel buttons skip alternate lines and wrap within the group", async ({page}) => {
+  await page.getByRole("textbox", {name: "播放列表内容"}).fill(
+    `News,#genre#\nFirst,${media}#${hls}\nSecond,${media}?second\nOther,#genre#\nThird,${media}?third`
+  );
+  await page.getByRole("button", {name: "导入频道", exact: true}).click();
+  const rows = page.locator("button.channel");
+  await expect(rows).toHaveCount(4);
+  await rows.first().click();
+  const next = page.getByRole("button", {name: "下一频道", exact: true});
+  const previous = page.getByRole("button", {name: "上一频道", exact: true});
+  await next.click();
+  await expect(page.locator(".player-header")).toContainText("Second");
+  await next.click();
+  await expect(page.locator(".player-header")).toContainText("First");
+  await previous.click();
+  await expect(page.locator(".player-header")).toContainText("Second");
+  await rows.nth(3).click();
+  await expect(next).toHaveCount(0);
+});
+
 test("number search tunes a unique channel without guessing a collision", async ({page}) => {
   await page.getByRole("textbox", {name: "播放列表内容"}).fill(
     `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}`
