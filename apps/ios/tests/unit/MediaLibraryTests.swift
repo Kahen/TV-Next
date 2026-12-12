@@ -80,6 +80,23 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertNil(store.liveLineSelection, "Replacing the playlist invalidates old ownership, even for identical URLs")
     }
 
+    func testMovesBetweenLiveChannelsWithoutTreatingAlternateLinesAsChannels() {
+        let one = channel("First", url: "http://127.0.0.1:8765/fixture.mp4")
+        let alternate = channel("First", url: "http://127.0.0.1:8765/fixture.mp4?alternate")
+        let two = channel("Second", url: "http://127.0.0.1:8765/fixture.mp4?second")
+        XCTAssertTrue(store.importChannels([one, alternate, two]))
+        store.playLibraryChannel(alternate)
+        let generation = store.playbackGeneration
+        store.moveLiveChannel(forward: true, generation: generation)
+        XCTAssertEqual(store.current, two)
+        store.moveLiveChannel(forward: false, generation: generation)
+        XCTAssertEqual(store.current, two, "A stale generation cannot move the current player")
+        store.moveLiveChannel(forward: true, generation: store.playbackGeneration)
+        XCTAssertEqual(store.current, one, "The final channel wraps to the first channel")
+        store.play(one)
+        XCTAssertNil(store.liveChannelNeighbors)
+    }
+
     private func fixture() throws -> URL {
         try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fixture", withExtension: "mp4"))
     }

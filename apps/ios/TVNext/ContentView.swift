@@ -137,6 +137,13 @@ struct ContentView: View {
         else { library.playLibraryChannel(channel) }
     }
 
+    private func moveLiveChannel(forward: Bool, generation: Int) {
+        guard library.playbackGeneration == generation else { return }
+        errorMessage = nil
+        captionFileName = nil
+        library.moveLiveChannel(forward: forward, generation: generation)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
@@ -722,6 +729,16 @@ struct ContentView: View {
                         }
                         .buttonStyle(.bordered)
                     }
+                }
+                if library.liveChannelNeighbors != nil {
+                    let generation = library.playbackGeneration
+                    HStack {
+                        Button("上一频道") { moveLiveChannel(forward: false, generation: generation) }
+                            .accessibilityIdentifier("previous-live-channel")
+                        Button("下一频道") { moveLiveChannel(forward: true, generation: generation) }
+                            .accessibilityIdentifier("next-live-channel")
+                    }
+                    .buttonStyle(.bordered)
                 }
                 if let lines = library.liveLineSelection {
                     let generation = library.playbackGeneration

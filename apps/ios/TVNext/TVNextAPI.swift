@@ -61,6 +61,46 @@ struct TVChannel: Codable, Identifiable, Equatable {
     }
 }
 
+private struct NativeLibraryChannelIdentity: Hashable {
+    let group: String
+    let name: String
+    let epgID: String
+    let declaredNumber: String?
+
+    init(_ channel: TVChannel) {
+        group = channel.group
+        name = channel.name
+        epgID = channel.tvgId ?? ""
+        declaredNumber = channel.declaredChannelNumber
+    }
+}
+
+private func playableLibraryChannel(_ channel: TVChannel) -> Bool {
+    channel.replay == nil && channel.headersRequired != true && MediaAddress.valid(channel.url)
+}
+
+struct NativeLiveChannelNeighbors {
+    let previous: TVChannel
+    let next: TVChannel
+
+    init?(playlist: [TVChannel], selected: TVChannel) {
+        guard playableLibraryChannel(selected), playlist.contains(selected) else { return nil }
+        let selectedIdentity = NativeLibraryChannelIdentity(selected)
+        var seen = Set<NativeLibraryChannelIdentity>()
+        var entries: [TVChannel] = []
+        var currentIndex: Int?
+        for channel in playlist where channel.group == selected.group && playableLibraryChannel(channel) {
+            let identity = NativeLibraryChannelIdentity(channel)
+            guard seen.insert(identity).inserted else { continue }
+            if identity == selectedIdentity { currentIndex = entries.count }
+            entries.append(channel)
+        }
+        guard let currentIndex, entries.count > 1 else { return nil }
+        previous = entries[(currentIndex + entries.count - 1) % entries.count]
+        next = entries[(currentIndex + 1) % entries.count]
+    }
+}
+
 struct NativeLiveLineSelection {
     let channels: [TVChannel]
     let index: Int
@@ -68,13 +108,11 @@ struct NativeLiveLineSelection {
     init?(playlist: [TVChannel], selected: TVChannel) {
         guard selected.replay == nil, !selected.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               playlist.contains(selected) else { return nil }
+        let identity = NativeLibraryChannelIdentity(selected)
         var seen = Set<String>()
         var entries: [TVChannel] = []
-        for channel in playlist where channel.name == selected.name && channel.group == selected.group {
-            guard (channel.tvgId ?? "") == (selected.tvgId ?? ""),
-                  channel.declaredChannelNumber == selected.declaredChannelNumber,
-                  channel.replay == nil, channel.headersRequired != true, MediaAddress.valid(channel.url),
-                  seen.insert(channel.url).inserted else { continue }
+        for channel in playlist where NativeLibraryChannelIdentity(channel) == identity {
+            guard playableLibraryChannel(channel), seen.insert(channel.url).inserted else { continue }
             entries.append(channel.url == selected.url ? selected : channel)
         }
         guard selected.headersRequired != true, entries.count > 1,

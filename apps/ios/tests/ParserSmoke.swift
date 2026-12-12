@@ -197,6 +197,12 @@ struct ParserSmoke {
         let routes = [declared, alternate, wrongGroup, alternate]
         precondition(NativeLiveLineSelection(playlist: routes, selected: declared)?.next == alternate)
         precondition(NativeLiveLineSelection(playlist: routes, selected: alternate)?.next == declared)
+        let otherChannel = TVChannel(name: "Other Channel", url: "https://example.org/another",
+                                      group: declared.group, logo: nil, tvgId: nil)
+        let list = routes + [otherChannel]
+        precondition(NativeLiveChannelNeighbors(playlist: list, selected: alternate)?.next == otherChannel)
+        precondition(NativeLiveChannelNeighbors(playlist: list, selected: otherChannel)?.previous == declared)
+        precondition(NativeLiveChannelNeighbors(playlist: list, selected: wrongGroup) == nil)
         alternate.headersRequired = true
         precondition(NativeLiveLineSelection(playlist: [declared, alternate, wrongGroup], selected: declared) == nil)
 
