@@ -5,7 +5,7 @@ const media="http://127.0.0.1:8765/fixture.mp4";
 const hls="http://127.0.0.1:8765/fixture.m3u8";
 const key="tv-next-library-v1";
 async function importPlaylist(page:Page){
-  await page.getByRole("textbox",{name:"M3U 内容"}).fill(`#EXTM3U\n#EXTINF:-1 group-title="Fixture",Fixture MP4\n${media}\n#EXTINF:-1 group-title="Fixture",Fixture HLS\n${hls}`);
+  await page.getByRole("textbox",{name:"播放列表内容"}).fill(`#EXTM3U\n#EXTINF:-1 group-title="Fixture",Fixture MP4\n${media}\n#EXTINF:-1 group-title="Fixture",Fixture HLS\n${hls}`);
   const response=page.waitForResponse(r=>r.url().endsWith("/api/v1/playlists/parse")&&r.request().method()==="POST");
   await page.getByRole("button",{name:"导入频道",exact:true}).click();expect((await response).status()).toBe(200);
   await expect(page.locator("button.channel").filter({hasText:"Fixture MP4"})).toBeVisible();
@@ -17,8 +17,27 @@ async function select(page:Page,name:string){
 }
 test.beforeEach(async({page})=>{await page.goto("/");});
 
+test("imports a local TXT playlist and preserves groups and URL alternatives", async ({page}) => {
+  await page.getByLabel("选择播放列表文件").setInputFiles({
+    name: "owned.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(`Fixture News,#genre#\nOwned TXT,${media}#${hls}\nOwned Other,#genre#\nOther TV,${media}?other`)
+  });
+  await expect(page.getByRole("textbox", {name: "播放列表内容"})).toHaveValue(/Fixture News/);
+  await page.getByRole("button", {name: "导入频道", exact: true}).click();
+  const rows = page.locator("button.channel");
+  await expect(rows).toHaveCount(3);
+  const search = page.getByRole("textbox", {name: "搜索频道"});
+  await search.fill("Fixture News");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Owned TXT");
+  await search.fill("Owned Other");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Other TV");
+});
+
 test("number search tunes a unique channel without guessing a collision", async ({page}) => {
-  await page.getByRole("textbox", {name: "M3U 内容"}).fill(
+  await page.getByRole("textbox", {name: "播放列表内容"}).fill(
     `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}`
   );
   await page.getByRole("button", {name: "导入频道", exact: true}).click();
@@ -179,7 +198,7 @@ test("HLS demux/decoding uses local synthetic segments and preserves the selecti
 
 test("invalid imports and inaccessible media report errors without erasing saved channels",async({page})=>{
   await importPlaylist(page);
-  await page.getByRole("textbox",{name:"M3U 内容"}).fill("#EXTM3U\n#EXTINF:-1,Unsupported\nfile:///private/video.mp4");
+  await page.getByRole("textbox",{name:"播放列表内容"}).fill("#EXTM3U\n#EXTINF:-1,Unsupported\nfile:///private/video.mp4");
   await page.getByRole("button",{name:"导入频道",exact:true}).click();
   await expect(page.getByRole("alert")).toContainText("未找到");
   await expect(page.locator("button.channel").filter({hasText:"Fixture MP4"})).toBeVisible();
@@ -272,21 +291,22 @@ test("keyboard users can skip navigation, identify active view and reach M3U fil
   await page.keyboard.press("Enter");
   await expect(page.locator("#main-content")).toBeFocused();
 
-  const playlist=page.getByRole("button",{name:/播放列表/});
-  const favorites=page.getByRole("button",{name:/我的收藏/});
+  const navigation=page.locator("aside.sidebar");
+  const playlist=navigation.getByRole("button",{name:/播放列表/});
+  const favorites=navigation.getByRole("button",{name:/我的收藏/});
   await expect(playlist).toHaveAttribute("aria-pressed","true");
   await favorites.click();
   await expect(favorites).toHaveAttribute("aria-pressed","true");
   await expect(playlist).toHaveAttribute("aria-pressed","false");
   await playlist.click();
 
-  await page.getByRole("textbox",{name:"M3U 内容"}).focus();
+  await page.getByRole("textbox",{name:"播放列表内容"}).focus();
   await page.keyboard.press("Tab");
-  const picker=page.getByLabel("选择 M3U 文件");
+  const picker=page.getByLabel("选择播放列表文件");
   await expect(picker).toBeFocused();
   await expect(page.locator(".file-picker").filter({has:picker})).toHaveCSS("outline-style","solid");
   await picker.setInputFiles({name:"owned.m3u",mimeType:"text/plain",buffer:Buffer.from(`#EXTM3U\n#EXTINF:-1,Fixture MP4\n${media}`)});
-  await expect(page.getByRole("textbox",{name:"M3U 内容"})).toHaveValue(/Fixture MP4/);
+  await expect(page.getByRole("textbox",{name:"播放列表内容"})).toHaveValue(/Fixture MP4/);
   await page.getByRole("button",{name:"导入频道",exact:true}).click();
   const channel=page.locator("button.channel").filter({hasText:"Fixture MP4"});
   await expect(channel).toBeVisible();
@@ -333,7 +353,7 @@ test("production PWA has raster icons and reloads its shell offline without cach
   await context.setOffline(true);
   try{
     await page.reload({waitUntil:"domcontentloaded"});
-    await expect(page.getByRole("textbox",{name:"M3U 内容"})).toBeVisible();
+    await expect(page.getByRole("textbox",{name:"播放列表内容"})).toBeVisible();
     await expect(page.locator("button.channel").filter({hasText:"Fixture MP4"})).toBeVisible();
   }finally{await context.setOffline(false);}
 });

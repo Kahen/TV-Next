@@ -25,6 +25,40 @@ class ImportTest {
     }
 
     @Test
+    fun importsPlainLiveTextThroughTheExistingControllerWithoutPrivateRoutes() {
+        val controller = ImportController(PlaylistParser(), ConfigInspector(jacksonObjectMapper()))
+        val text = "\uFEFF" + listOf(
+            "News,#genre#",
+            "Current News,https://example.org/primary.m3u8?args=a,b#https://example.org/backup.m3u8",
+            "Private,https://example.org/private|Referer=https://example.org",
+            "Credentials,https://user:pass@example.org/secret",
+            "Unsupported,rtsp://example.org/live",
+            "Documentaries,#GENRE#",
+            "Documentary,https://example.org/doc.mp4"
+        ).joinToString("\r\n")
+        val result = controller.parsePlaylist(TextImportRequest(text))
+        assertEquals(listOf("Current News", "Current News", "Documentary"), result.channels.map { it.name })
+        assertEquals(listOf("News", "News", "Documentaries"), result.channels.map { it.group })
+        assertEquals("https://example.org/primary.m3u8?args=a,b", result.channels.first().url)
+        assertTrue(result.channels.all { it.headers.isEmpty() })
+        assertEquals(null, result.epgSuggestion)
+    }
+
+    @Test
+    fun capsAlternativesAndKeepsM3uAndBareUrlImport() {
+        val parser = PlaylistParser()
+        val alternatives = (1..23).joinToString("#") { "https://example.org/$it" }
+        val txt = parser.parseImport("News,#genre#\nChannel,$alternatives")
+        assertEquals(20, txt.total)
+        assertEquals("https://example.org/20", txt.channels.last().url)
+        val url = "https://example.org/movie.mp4?reflect=https://example.org/a,b"
+        assertEquals(url, parser.parseImport(url).channels.single().url)
+        val m3u = "#EXTM3U\n#EXTINF:-1,Contains,comma\n$url"
+        assertEquals(parser.parse(m3u), parser.parseImport(m3u))
+        assertFailsWith<ResponseStatusException> { parser.parseImport("\n".repeat(20_000)) }
+    }
+
+    @Test
     fun titleTextCannotDeclareMediaHeadersOrCatchup() {
         val content = """
             #EXTM3U catchup-source='?start={utc:0}'
