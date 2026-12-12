@@ -1001,9 +1001,9 @@ struct ContentView: View {
     }
 
     private var importSection: some View {
-        GroupBox("导入 M3U 播放列表") {
+        GroupBox("导入 M3U / TXT 播放列表") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("默认直接在 iPhone/iPad 本机解析，不必部署服务器。导入会替换当前频道，但保留收藏和观看记录。")
+                Text("默认在本机解析 M3U 和无需请求头的 TXT 直播源。导入会替换当前频道，但保留收藏和观看记录。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -1031,7 +1031,7 @@ struct ContentView: View {
                 }
                 .disabled(playlistText.isEmpty)
                 .accessibilityIdentifier("clear-playlist-input")
-                Toggle("使用自建 API 解析", isOn: $useRemoteParser)
+                Toggle("使用自建 API 解析 M3U", isOn: $useRemoteParser)
                     .font(.subheadline)
 
                 if useRemoteParser {
@@ -1174,7 +1174,7 @@ struct ContentView: View {
                 }
                 parsed = try await TVNextAPI(server: server).parsePlaylist(playlistText)
             } else {
-                parsed = try M3UParser.parseDocument(playlistText)
+                parsed = try M3UParser.parseImport(playlistText)
             }
             guard importGeneration == generation else { return }
             guard library.importChannels(parsed.channels, epgSuggestion: parsed.epgSuggestion) else {

@@ -135,6 +135,30 @@ struct ParserSmoke {
         let legacyResult = try JSONDecoder().decode(TVPlaylistResponse.self, from: Data(#"{"channels":[],"total":0}"#.utf8))
         precondition(legacyResult.epgSuggestion == nil)
 
+        let liveText = "\u{FEFF}" + [
+            "新闻,#genre#",
+            "Current News,https://example.org/primary.m3u8?args=a,b#https://example.org/backup.m3u8",
+            "Credentials,https://user:pass@example.org/secret",
+            "Private,https://example.org/private|Cookie=hidden",
+            "Unsupported,rtsp://example.org/live",
+            "纪录片,#GENRE#",
+            "Documentary,https://example.org/doc.mp4"
+        ].joined(separator: "\r\n")
+        let localLive = try M3UParser.parseImport(liveText)
+        precondition(localLive.channels.map(\.name) == ["Current News", "Current News", "Documentary"])
+        precondition(localLive.channels.map(\.group) == ["新闻", "新闻", "纪录片"])
+        precondition(localLive.channels[0].url == "https://example.org/primary.m3u8?args=a,b")
+        precondition(localLive.channels.allSatisfy { $0.headers == nil })
+        precondition(localLive.epgSuggestion == nil)
+        let alternatives = (0..<23).map { "https://example.org/\($0)" }.joined(separator: "#")
+        let bounded = try M3UParser.parseImport("Group,#genre#\nNews," + alternatives)
+        precondition(bounded.channels.count == 20)
+        let withTags = try M3UParser.parseImport(playlist)
+        precondition(withTags.channels == channels)
+        let direct = "https://example.org/movie.mp4?reflect=https://example.org/a,b"
+        let bare = try M3UParser.parseImport(direct)
+        precondition(bare.channels.first?.url == direct)
+
         let fixture = try String(contentsOfFile: "../../fixtures/p1-m3u-golden.m3u", encoding: .utf8)
         let expectedData = try Data(contentsOf: URL(fileURLWithPath: "../../fixtures/p1-m3u-golden.json"))
         let expected = try JSONDecoder().decode([TVChannel].self, from: expectedData)
