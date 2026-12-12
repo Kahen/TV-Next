@@ -854,7 +854,7 @@ final class LibraryUITests: XCTestCase {
     }
 
     func testPlayerSwitchesBetweenTwoLivePlaylistLines() {
-        importPlaylist("News,#genre#\nOwned Lines,http://127.0.0.1:8765/fixture.mp4#http://127.0.0.1:8765/fixture.mp4?second")
+        importPlaylist("News,#genre#\nOwned Lines,http://127.0.0.1:8765/fixture.mp4#http://127.0.0.1:8765/fixture.mp4?second\nOwned Other,http://127.0.0.1:8765/fixture.mp4?other")
         jump("媒体库")
         let row = app.buttons.matching(identifier: "channel-Owned Lines").firstMatch
         reveal(row)
@@ -867,6 +867,12 @@ final class LibraryUITests: XCTestCase {
         next.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "直播线路 2/2"), object: position)
         XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        let nextChannel = app.buttons["next-live-channel"]
+        reveal(nextChannel)
+        nextChannel.tap()
+        let current = app.staticTexts["current-media"]
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在播放：Owned Other"), object: current)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
     }
 
     func testOfflineTxtLivePlaylistImportsNameAndGroup() {
