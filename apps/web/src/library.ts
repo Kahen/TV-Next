@@ -242,21 +242,21 @@ export function declaredChannelNumber(value: unknown): string | undefined {
 
 /** Number only the undeclared entries, in original playlist order. These
  * fallback numbers are UI state, not part of the source or sync snapshot. */
-export function effectiveChannelNumbers(channels: readonly Channel[]): ReadonlyMap<string, string> {
+export function effectiveChannelNumbers(channels: readonly Channel[]): ReadonlyMap<Channel, string> {
   let next = 0;
   return new Map(channels.map(channel => [
-    channel.url, declaredChannelNumber(channel.channelNumber) ?? String(++next)
+    channel, declaredChannelNumber(channel.channelNumber) ?? String(++next)
   ]));
 }
 
 export function exactChannelNumberMatch(
-  channels: readonly Channel[], numbers: ReadonlyMap<string, string>, query: string
+  channels: readonly Channel[], numbers: ReadonlyMap<Channel, string>, query: string
 ): Channel | undefined {
   const number = declaredChannelNumber(query);
   if (!number) return undefined;
   let match: Channel | undefined;
   for (const channel of channels) {
-    if (numbers.get(channel.url) !== number) continue;
+    if (numbers.get(channel) !== number) continue;
     if (match) return undefined;
     match = channel;
   }

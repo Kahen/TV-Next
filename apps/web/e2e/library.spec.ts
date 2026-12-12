@@ -19,7 +19,7 @@ test.beforeEach(async({page})=>{await page.goto("/");});
 
 test("number search tunes a unique channel without guessing a collision", async ({page}) => {
   await page.getByRole("textbox", {name: "M3U 内容"}).fill(
-    `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}?numbered`
+    `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}`
   );
   await page.getByRole("button", {name: "导入频道", exact: true}).click();
   const search = page.getByRole("textbox", {name: "搜索频道"});

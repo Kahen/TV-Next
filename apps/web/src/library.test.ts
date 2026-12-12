@@ -189,9 +189,23 @@ it("assigns numbers to non-numbered entries without mutating channels or guessin
   const numbers = effectiveChannelNumbers(entries);
   expect([...numbers.values()]).toEqual(["007.2", "1", "1", "2"]);
   expect(a.channelNumber).toBeUndefined();
-  expect(channelMatchesQuery(last, "2", numbers.get(last.url))).toBe(true);
+  expect(channelMatchesQuery(last, "2", numbers.get(last))).toBe(true);
   expect(exactChannelNumberMatch(entries, numbers, "1")).toBeUndefined();
   expect(exactChannelNumberMatch(entries, numbers, "007")).toBeUndefined();
   expect(exactChannelNumberMatch(entries, numbers, " 007.2 ")).toBe(numbered);
   expect(exactChannelNumberMatch(entries, numbers, "2")).toBe(last);
+});
+
+it("keeps numbers for distinct playlist entries that share a stream URL", () => {
+  const ten = { ...a, channelNumber: "10" };
+  const twenty = { ...a, channelNumber: "20" };
+  const firstAutomatic = { ...a };
+  const secondAutomatic = { ...a };
+  const entries = [ten, twenty, firstAutomatic, secondAutomatic];
+  const numbers = effectiveChannelNumbers(entries);
+  expect([...numbers.values()]).toEqual(["10", "20", "1", "2"]);
+  expect(exactChannelNumberMatch(entries, numbers, "10")).toBe(ten);
+  expect(exactChannelNumberMatch(entries, numbers, "20")).toBe(twenty);
+  expect(exactChannelNumberMatch(entries, numbers, "1")).toBe(firstAutomatic);
+  expect(exactChannelNumberMatch(entries, numbers, "2")).toBe(secondAutomatic);
 });

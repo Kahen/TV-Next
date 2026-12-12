@@ -190,7 +190,7 @@ export default function App() {
         const item = byUrl.get(url);
         return item ? [item] : [];
       }) : library.recent.map((entry) => entry.channel);
-    return items.filter((item) => channelMatchesQuery(item, filter, numbers.get(item.url)));
+    return items.filter((item) => channelMatchesQuery(item, filter, numbers.get(item)));
   }, [channels, library.favorites, library.recent, collection, filter, numbers]);
 
   function beginResourceRequest(kind: ResourceKind): AbortSignal {
@@ -1044,15 +1044,16 @@ export default function App() {
             </div>
             {displayed.length === 0 && <p className="hint">{collection === "favorites" ? "还没有收藏的频道。" : collection === "recent" ? "还没有播放记录。" : "频道列表为空，请导入 M3U。"}</p>}
             <div className="channel-list">{displayed.map((channel, index) => {
-              const number = numbers.get(channel.url) ?? declaredChannelNumber(channel.channelNumber);
+              const number = numbers.get(channel) ?? declaredChannelNumber(channel.channelNumber);
               return <div className="channel-line" key={channel.url + index}>
-              <button className={selected?.url === channel.url ? "channel selected" : "channel"} aria-pressed={selected?.url === channel.url} onClick={() => playChannel(channel)}>
-                <span className="channel-avatar">▶</span><span className="channel-name"><strong>{channel.name}</strong><small>{number && `频道 ${number} · `}{channel.group}{library.positions[channel.url] ? " · 已保存播放进度" : ""}</small></span><span className="channel-arrow">↗</span>
-              </button>
-              <button className="favorite-toggle" aria-label={library.favorites.includes(channel.url) ? "取消收藏 " + channel.name : "收藏 " + channel.name} aria-pressed={library.favorites.includes(channel.url)} onClick={() => setLibrary((state) => toggleFavorite(state, channel.url))}>
-                {library.favorites.includes(channel.url) ? "★" : "☆"}
-              </button>
-            </div>; })}</div>
+                <button className={selected?.url === channel.url ? "channel selected" : "channel"} aria-pressed={selected?.url === channel.url} onClick={() => playChannel(channel)}>
+                  <span className="channel-avatar">▶</span><span className="channel-name"><strong>{channel.name}</strong><small>{number && `频道 ${number} · `}{channel.group}{library.positions[channel.url] ? " · 已保存播放进度" : ""}</small></span><span className="channel-arrow">↗</span>
+                </button>
+                <button className="favorite-toggle" aria-label={library.favorites.includes(channel.url) ? "取消收藏 " + channel.name : "收藏 " + channel.name} aria-pressed={library.favorites.includes(channel.url)} onClick={() => setLibrary((state) => toggleFavorite(state, channel.url))}>
+                  {library.favorites.includes(channel.url) ? "★" : "☆"}
+                </button>
+              </div>;
+            })}</div>
           </section>
         </>}
         <footer>仅限你有权使用的媒体。收藏和播放进度保存在当前浏览器，可随时清空；共享设备请注意隐私。© 2026 TV-Next</footer>
