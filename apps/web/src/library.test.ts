@@ -243,3 +243,20 @@ it("moves between distinct playable channels in a group and wraps around from ei
   expect(libraryChannelNeighbors(rows, {...first})).toBeNull();
   expect(libraryChannelNeighbors(rows, other)).toBeNull();
 });
+
+it("crosses group boundaries in playlist order without selecting protected rows or alternate lines", () => {
+  const first = { ...b, name: "First", group: "News" };
+  const last = { ...first, name: "Last" };
+  const alternate = { ...last, url: "https://example.org/backup" };
+  const locked = { ...first, group: "Locked", headersRequired: true };
+  const sports = { ...a, group: "Sports", name: "Sports" };
+  const kids = { ...a, group: "Kids", name: "Kids" };
+  const rows = [first, locked, sports, last, alternate, kids];
+  expect(libraryChannelNeighbors(rows, alternate, true)).toEqual({previous: first, next: sports});
+  expect(libraryChannelNeighbors(rows, first, true)).toEqual({previous: kids, next: last});
+  expect(libraryChannelNeighbors(rows, sports, true)).toEqual({previous: last, next: kids});
+  expect(libraryChannelNeighbors(rows, kids, true)).toEqual({previous: sports, next: first});
+  expect(libraryChannelNeighbors([first, locked, last], first, true)).toEqual({previous: undefined, next: last});
+  expect(libraryChannelNeighbors([first, locked], first, true)).toBeNull();
+  expect(libraryChannelNeighbors(rows, {...first}, true)).toBeNull();
+});
