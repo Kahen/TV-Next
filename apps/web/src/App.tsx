@@ -9,7 +9,7 @@ import { postText, requestJson } from "./api";
 import type { Channel, CatalogPreview, ConfigPreview, PlaylistResult } from "./api";
 import {
   addRecent, channelMatchesQuery, emptyLibrary, loadLibrary, saveLibrary, declaredChannelNumber,
-  effectiveChannelNumbers, exactChannelNumberMatch,
+  effectiveChannelNumbers, exactChannelNumberMatch, libraryChannelLines,
   replacePlaylistChannels, setPosition, toggleFavorite, validMediaUrl
 } from "./library";
 import type { LibraryState } from "./library";
@@ -175,6 +175,8 @@ export default function App() {
   }, [library]);
 
   const groups = useMemo(() => [...new Set(channels.map((c) => c.group))], [channels]);
+  const liveLines = useMemo(() => libraryChannelLines(channels, selected), [channels, selected]);
+  const activeLiveLine = selected ? liveLines.indexOf(selected) : -1;
   const numbers = useMemo(() => effectiveChannelNumbers(channels), [channels]);
   const numberedTarget = useMemo(
     () => collection === "all" ? exactChannelNumberMatch(channels, numbers, filter) : undefined,
@@ -814,6 +816,14 @@ export default function App() {
                 <option value="cover">裁切（保持比例）</option>
               </select>
             </label>
+            {liveLines.length > 1 && activeLiveLine >= 0 && <label>直播线路
+              <select value={activeLiveLine} onChange={event => {
+                const line = liveLines[Number(event.target.value)];
+                if (line && line !== selected) playChannel(line);
+              }}>
+                {liveLines.map((_, index) => <option key={index} value={index}>线路 {index + 1}</option>)}
+              </select>
+            </label>}
             {hlsAudio && hlsAudio.tracks.length > 1 && <label>HLS 音轨
               <select value={hlsAudio.tracks[hlsAudio.selected] ? String(hlsAudio.selected) : ""}
                 onChange={event => selectHlsAudio(event.target.value)}>

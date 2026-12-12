@@ -36,6 +36,25 @@ test("imports a local TXT playlist and preserves groups and URL alternatives", a
   await expect(rows.first()).toContainText("Other TV");
 });
 
+test("switches the active live channel to another line but not an identically named group", async ({page}) => {
+  await page.getByRole("textbox", {name: "播放列表内容"}).fill(
+    `News,#genre#\nOwned Live,${media}#${hls}\nOther,#genre#\nOwned Live,${media}?other`
+  );
+  await page.getByRole("button", {name: "导入频道", exact: true}).click();
+  const rows = page.locator("button.channel");
+  await expect(rows).toHaveCount(3);
+  await rows.first().click();
+  const lines = page.getByLabel("直播线路");
+  await expect(lines).toHaveValue("0");
+  await expect(lines.locator("option")).toHaveCount(2);
+  await lines.selectOption("1");
+  await expect(lines).toHaveValue("1");
+  await expect(rows.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".player-header")).toContainText("Owned Live");
+  await rows.nth(2).click();
+  await expect(lines).toHaveCount(0);
+});
+
 test("number search tunes a unique channel without guessing a collision", async ({page}) => {
   await page.getByRole("textbox", {name: "播放列表内容"}).fill(
     `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}`
