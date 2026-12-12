@@ -566,14 +566,20 @@ final class MediaLibraryStore: ObservableObject {
         return NativeLiveLineSelection(playlist: channels, selected: requestedChannel)
     }
 
-    var liveChannelNeighbors: NativeLiveChannelNeighbors? {
-        guard libraryPlaybackGeneration == playbackGeneration, let requestedChannel else { return nil }
-        return NativeLiveChannelNeighbors(playlist: channels, selected: requestedChannel)
+    var canStepLiveChannel: Bool {
+        guard libraryPlaybackGeneration == playbackGeneration, let requestedChannel else { return false }
+        return channels.contains(requestedChannel) && playableLibraryChannel(requestedChannel)
     }
 
-    func moveLiveChannel(forward: Bool, generation: Int) {
-        guard generation == playbackGeneration, let neighbors = liveChannelNeighbors else { return }
-        playLibraryChannel(forward ? neighbors.next : neighbors.previous)
+    func liveChannelNeighbors(acrossGroups: Bool = false) -> NativeLiveChannelNeighbors? {
+        guard libraryPlaybackGeneration == playbackGeneration, let requestedChannel else { return nil }
+        return NativeLiveChannelNeighbors(playlist: channels, selected: requestedChannel, acrossGroups: acrossGroups)
+    }
+
+    func moveLiveChannel(forward: Bool, generation: Int, acrossGroups: Bool = false) {
+        guard generation == playbackGeneration, let neighbors = liveChannelNeighbors(acrossGroups: acrossGroups),
+              let target = forward ? neighbors.next : neighbors.previous else { return }
+        playLibraryChannel(target)
     }
 
     func playLibraryChannel(_ channel: TVChannel) {

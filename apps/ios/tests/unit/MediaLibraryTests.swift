@@ -94,7 +94,25 @@ final class MediaLibraryTests: XCTestCase {
         store.moveLiveChannel(forward: true, generation: store.playbackGeneration)
         XCTAssertEqual(store.current, one, "The final channel wraps to the first channel")
         store.play(one)
-        XCTAssertNil(store.liveChannelNeighbors)
+        XCTAssertNil(store.liveChannelNeighbors())
+    }
+
+    func testCrossGroupSteppingRequiresActivePlaylistAndCurrentGeneration() {
+        let one = channel("First", url: "http://127.0.0.1:8765/fixture.mp4")
+        let other = TVChannel(name: "Other", url: "http://127.0.0.1:8765/fixture.mp4?other",
+                              group: "Sports", logo: nil, tvgId: nil)
+        XCTAssertTrue(store.importChannels([one, other]))
+        store.playLibraryChannel(one)
+        XCTAssertTrue(store.canStepLiveChannel)
+        XCTAssertNil(store.liveChannelNeighbors())
+        let generation = store.playbackGeneration
+        store.moveLiveChannel(forward: true, generation: generation, acrossGroups: true)
+        XCTAssertEqual(store.current, other)
+        store.moveLiveChannel(forward: false, generation: generation, acrossGroups: true)
+        XCTAssertEqual(store.current, other)
+        XCTAssertTrue(store.importChannels([one, other]))
+        XCTAssertFalse(store.canStepLiveChannel)
+        XCTAssertNil(store.liveChannelNeighbors(acrossGroups: true))
     }
 
     private func fixture() throws -> URL {

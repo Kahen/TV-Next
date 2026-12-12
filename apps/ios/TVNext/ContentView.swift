@@ -58,6 +58,7 @@ struct ContentView: View {
     @StateObject private var remote = NativeRemoteControl()
     @AppStorage("tv-next-api-url") private var serverURL = "http://localhost:8080"
     @AppStorage("tv-next-native-picture-fit-v1") private var pictureFit: NativePictureFit = .fit
+    @AppStorage("tv-next-native-live-across-groups-v1") private var liveAcrossGroups = false
     @State private var homeSession: NativeHomeSession?
     @State private var danmaku: [DanmakuComment] = []
     @State private var danmakuOptions = DanmakuOptionsStore.load()
@@ -141,7 +142,7 @@ struct ContentView: View {
         guard library.playbackGeneration == generation else { return }
         errorMessage = nil
         captionFileName = nil
-        library.moveLiveChannel(forward: forward, generation: generation)
+        library.moveLiveChannel(forward: forward, generation: generation, acrossGroups: liveAcrossGroups)
     }
 
     var body: some View {
@@ -730,15 +731,21 @@ struct ContentView: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                if library.liveChannelNeighbors != nil {
+                if let neighbors = library.liveChannelNeighbors(acrossGroups: liveAcrossGroups) {
                     let generation = library.playbackGeneration
                     HStack {
                         Button("上一频道") { moveLiveChannel(forward: false, generation: generation) }
+                            .disabled(neighbors.previous == nil)
                             .accessibilityIdentifier("previous-live-channel")
                         Button("下一频道") { moveLiveChannel(forward: true, generation: generation) }
+                            .disabled(neighbors.next == nil)
                             .accessibilityIdentifier("next-live-channel")
                     }
                     .buttonStyle(.bordered)
+                }
+                if library.canStepLiveChannel {
+                    Toggle("跨分组切台", isOn: $liveAcrossGroups)
+                        .accessibilityIdentifier("live-across-groups")
                 }
                 if let lines = library.liveLineSelection {
                     let generation = library.playbackGeneration

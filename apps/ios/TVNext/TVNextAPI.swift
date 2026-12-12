@@ -75,29 +75,46 @@ private struct NativeLibraryChannelIdentity: Hashable {
     }
 }
 
-private func playableLibraryChannel(_ channel: TVChannel) -> Bool {
+func playableLibraryChannel(_ channel: TVChannel) -> Bool {
     channel.replay == nil && channel.headersRequired != true && MediaAddress.valid(channel.url)
 }
 
 struct NativeLiveChannelNeighbors {
-    let previous: TVChannel
-    let next: TVChannel
+    let previous: TVChannel?
+    let next: TVChannel?
 
-    init?(playlist: [TVChannel], selected: TVChannel) {
+    init?(playlist: [TVChannel], selected: TVChannel, acrossGroups: Bool = false) {
         guard playableLibraryChannel(selected), playlist.contains(selected) else { return nil }
         let selectedIdentity = NativeLibraryChannelIdentity(selected)
+        var groups: [String: [TVChannel]] = [:]
+        var groupOrder: [String] = []
         var seen = Set<NativeLibraryChannelIdentity>()
-        var entries: [TVChannel] = []
-        var currentIndex: Int?
-        for channel in playlist where channel.group == selected.group && playableLibraryChannel(channel) {
-            let identity = NativeLibraryChannelIdentity(channel)
-            guard seen.insert(identity).inserted else { continue }
-            if identity == selectedIdentity { currentIndex = entries.count }
-            entries.append(channel)
+        for channel in playlist where acrossGroups || channel.group == selected.group {
+            if groups[channel.group] == nil {
+                groupOrder.append(channel.group)
+                groups[channel.group] = []
+            }
+            guard playableLibraryChannel(channel), seen.insert(NativeLibraryChannelIdentity(channel)).inserted else { continue }
+            groups[channel.group, default: []].append(channel)
         }
-        guard let currentIndex, entries.count > 1 else { return nil }
-        previous = entries[(currentIndex + entries.count - 1) % entries.count]
-        next = entries[(currentIndex + 1) % entries.count]
+        guard let entries = groups[selected.group],
+              let current = entries.firstIndex(where: { NativeLibraryChannelIdentity($0) == selectedIdentity }) else { return nil }
+        let playableGroups = groupOrder.filter { groups[$0]?.isEmpty == false }
+        var beforeBoundary: TVChannel?
+        var afterBoundary: TVChannel?
+        if acrossGroups {
+            if playableGroups.count > 1, let index = playableGroups.firstIndex(of: selected.group) {
+                let count = playableGroups.count
+                beforeBoundary = groups[playableGroups[(index + count - 1) % count]]?.last
+                afterBoundary = groups[playableGroups[(index + 1) % count]]?.first
+            }
+        } else if entries.count > 1 {
+            beforeBoundary = entries.last
+            afterBoundary = entries.first
+        }
+        previous = current > 0 ? entries[current - 1] : beforeBoundary
+        next = current + 1 < entries.count ? entries[current + 1] : afterBoundary
+        guard previous != nil || next != nil else { return nil }
     }
 }
 

@@ -868,7 +868,7 @@ final class LibraryUITests: XCTestCase {
     }
 
     func testPlayerSwitchesBetweenTwoLivePlaylistLines() {
-        importPlaylist("News,#genre#\nOwned Lines,http://127.0.0.1:8765/fixture.mp4#http://127.0.0.1:8765/fixture.mp4?second\nOwned Other,http://127.0.0.1:8765/fixture.mp4?other")
+        importPlaylist("News,#genre#\nOwned Lines,http://127.0.0.1:8765/fixture.mp4#http://127.0.0.1:8765/fixture.mp4?second\nOwned Other,http://127.0.0.1:8765/fixture.mp4?other\nSports,#genre#\nOwned Sports,http://127.0.0.1:8765/fixture.mp4?sports")
         jump("媒体库")
         let row = app.buttons.matching(identifier: "channel-Owned Lines").firstMatch
         reveal(row)
@@ -887,6 +887,31 @@ final class LibraryUITests: XCTestCase {
         let current = app.staticTexts["current-media"]
         let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在播放：Owned Other"), object: current)
         XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
+        let across = app.switches["live-across-groups"]
+        let previous = app.buttons["previous-live-channel"]
+        func waitForValue(_ value: String) {
+            let state = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: across)
+            XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 5), .completed)
+        }
+        reveal(across)
+        if across.value as? String == "1" {
+            across.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        }
+        waitForValue("0")
+        across.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        waitForValue("1")
+        XCTAssertEqual(current.label, "正在播放：Owned Other", "Changing the preference must not change playback")
+        reveal(nextChannel)
+        nextChannel.tap()
+        let crossed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在播放：Owned Sports"), object: current)
+        XCTAssertEqual(XCTWaiter.wait(for: [crossed], timeout: 5), .completed)
+        reveal(previous)
+        previous.tap()
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在播放：Owned Other"), object: current)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+        reveal(across)
+        across.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        waitForValue("0")
     }
 
     func testOfflineTxtLivePlaylistImportsNameAndGroup() {

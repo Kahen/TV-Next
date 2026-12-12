@@ -206,6 +206,17 @@ struct ParserSmoke {
         alternate.headersRequired = true
         precondition(NativeLiveLineSelection(playlist: [declared, alternate, wrongGroup], selected: declared) == nil)
 
+        var lockedGroup = TVChannel(name: "Locked", url: "https://example.org/locked",
+                                    group: "Locked", logo: nil, tvgId: nil)
+        lockedGroup.headersRequired = true
+        let grouped = [declared, lockedGroup, wrongGroup, otherChannel]
+        precondition(NativeLiveChannelNeighbors(playlist: grouped, selected: declared, acrossGroups: true)?.previous == wrongGroup)
+        precondition(NativeLiveChannelNeighbors(playlist: grouped, selected: otherChannel, acrossGroups: true)?.next == wrongGroup)
+        precondition(NativeLiveChannelNeighbors(playlist: grouped, selected: wrongGroup, acrossGroups: true)?.previous == otherChannel)
+        let onlyOneGroup = [declared, lockedGroup, otherChannel]
+        precondition(NativeLiveChannelNeighbors(playlist: onlyOneGroup, selected: declared, acrossGroups: true)?.previous == nil)
+        precondition(NativeLiveChannelNeighbors(playlist: onlyOneGroup, selected: declared, acrossGroups: true)?.next == otherChannel)
+
         let pltv = try String(contentsOfFile: "../../fixtures/fongmi-pltv-fallback.m3u", encoding: .utf8)
         let pltvChannels = try M3UParser.parse(pltv)
         precondition(pltvChannels.count == 6)
