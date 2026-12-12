@@ -271,6 +271,37 @@ export function channelMatchesQuery(
     (term !== "" && number === term);
 }
 
+function channelIdentity(channel: Channel): string {
+  return JSON.stringify([channel.group, channel.name, channel.tvgId || "", declaredChannelNumber(channel.channelNumber)]);
+}
+
+function canPlayLibraryChannel(channel: Channel): boolean {
+  return !channel.replay && !channel.headersRequired && validMediaUrl(channel.url);
+}
+
+/** Default channel navigation wraps within the group's stable import order.
+ * Alternative sources for a logical channel are not another channel. */
+export function libraryChannelNeighbors(
+  channels: readonly Channel[], selected: Channel | null
+): { previous: Channel; next: Channel } | null {
+  if (!selected || !channels.includes(selected) || !canPlayLibraryChannel(selected)) return null;
+  const firstByIdentity = new Map<string, Channel>();
+  for (const channel of channels) {
+    if (channel.group !== selected.group || !canPlayLibraryChannel(channel)) continue;
+    const key = channelIdentity(channel);
+    if (!firstByIdentity.has(key)) firstByIdentity.set(key, channel);
+  }
+  if (firstByIdentity.size < 2) return null;
+  const keys = [...firstByIdentity.keys()];
+  const index = keys.indexOf(channelIdentity(selected));
+  if (index < 0) return null;
+  const entries = [...firstByIdentity.values()];
+  return {
+    previous: entries[(index + entries.length - 1) % entries.length],
+    next: entries[(index + 1) % entries.length]
+  };
+}
+
 /** Source rows for the same imported channel. Only the live library owns its
  * alternatives; a local file, manual URL or provider episode cannot join it. */
 export function libraryChannelLines(
@@ -278,12 +309,9 @@ export function libraryChannelLines(
 ): readonly Channel[] {
   if (!selected || !channels.includes(selected) || !selected.name.trim() || selected.replay) return [];
   const byUrl = new Map<string, Channel>();
-  const number = declaredChannelNumber(selected.channelNumber);
+  const identity = channelIdentity(selected);
   for (const channel of channels) {
-    if (channel.name !== selected.name || channel.group !== selected.group ||
-        (channel.tvgId || "") !== (selected.tvgId || "") ||
-        declaredChannelNumber(channel.channelNumber) !== number ||
-        channel.replay || channel.headersRequired || !validMediaUrl(channel.url)) continue;
+    if (channelIdentity(channel) !== identity || !canPlayLibraryChannel(channel)) continue;
     // Keep first occurrence order, but preserve the actual active source row.
     if (!byUrl.has(channel.url) || channel === selected) byUrl.set(channel.url, channel);
   }

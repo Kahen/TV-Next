@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "./api";
 import {
-  addRecent, channelMatchesQuery, clearLibrary, effectiveChannelNumbers, emptyLibrary, exactChannelNumberMatch, libraryChannelLines, loadLibrary, normalizeLibrary, saveLibrary,
+  addRecent, channelMatchesQuery, clearLibrary, effectiveChannelNumbers, emptyLibrary, exactChannelNumberMatch, libraryChannelLines, libraryChannelNeighbors, loadLibrary, normalizeLibrary, saveLibrary,
   replacePlaylistChannels, setPosition, STORAGE_KEY, toggleFavorite, validMediaUrl
 } from "./library";
 import type { StorageLike } from "./library";
@@ -228,4 +228,18 @@ it("offers scoped live lines without using ambiguous channel metadata or saved-o
   expect(libraryChannelLines(rows, second).map(line => line.url)).toEqual([first.url, second.url]);
   expect(libraryChannelLines(rows, { ...first })).toEqual([]);
   expect(libraryChannelLines(rows, null)).toEqual([]);
+});
+
+it("moves between distinct playable channels in a group and wraps around from either line", () => {
+  const first = { ...b, name: "First", channelNumber: "1" };
+  const alternative = { ...first, url: "https://example.org/alternate" };
+  const unavailable = { ...b, name: "Unavailable", url: "https://example.org/protected", headersRequired: true };
+  const second = { ...b, name: "Second", url: "https://example.org/2" };
+  const third = { ...b, name: "Third", url: "https://example.org/3" };
+  const other = { ...a, name: "Other" };
+  const rows = [first, other, unavailable, second, alternative, third];
+  expect(libraryChannelNeighbors(rows, alternative)).toEqual({previous: third, next: second});
+  expect(libraryChannelNeighbors(rows, third)).toEqual({previous: second, next: first});
+  expect(libraryChannelNeighbors(rows, {...first})).toBeNull();
+  expect(libraryChannelNeighbors(rows, other)).toBeNull();
 });
