@@ -43,18 +43,32 @@ final class LibraryUITests: XCTestCase {
         menu.tap()
         let destination = app.buttons[name]
         XCTAssertTrue(destination.waitForExistence(timeout: 5), "Navigation destination did not appear")
-        // A SwiftUI popover row can lack an XCTest accessibility activation
-        // point even when AVKit is playing and its visible frame is valid.
-        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard destination.exists && destination.isEnabled else { return false }
+        // A SwiftUI popover row can have valid bounds but no accessibility
+        // activation point. Anchoring a coordinate to the row still re-queries
+        // it during event synthesis, which can produce an infinite touch point.
+        func destinationOffset() -> CGVector? {
+            guard destination.exists && destination.isEnabled else { return nil }
             let frame = destination.frame
-            return !frame.isEmpty && !frame.isInfinite &&
-                self.app.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+            let viewport = app.frame
+            let midpoint = CGPoint(x: frame.midX, y: frame.midY)
+            guard !frame.isEmpty, !frame.isInfinite,
+                  !viewport.isEmpty, !viewport.isInfinite,
+                  midpoint.x.isFinite, midpoint.y.isFinite,
+                  viewport.contains(midpoint) else { return nil }
+            return CGVector(dx: (midpoint.x - viewport.minX) / viewport.width,
+                            dy: (midpoint.y - viewport.minY) / viewport.height)
+        }
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            destinationOffset() != nil
         }, object: destination)
         let ready = XCTWaiter.wait(for: [visible], timeout: 10)
         XCTAssertEqual(ready, .completed, "Navigation destination has no visible enabled row")
         guard ready == .completed else { return }
-        destination.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        guard let offset = destinationOffset() else {
+            XCTFail("Navigation destination disappeared before the tap")
+            return
+        }
+        app.coordinate(withNormalizedOffset: offset).tap()
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: destination)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed, "Navigation menu did not dismiss")
         currentSection = name
