@@ -240,8 +240,33 @@ export function declaredChannelNumber(value: unknown): string | undefined {
   return /^[0-9]{1,6}(?:\.[0-9]{1,3})?$/.test(number) ? number : undefined;
 }
 
-export function channelMatchesQuery(channel: Channel, query: string): boolean {
+/** Number only the undeclared entries, in original playlist order. These
+ * fallback numbers are UI state, not part of the source or sync snapshot. */
+export function effectiveChannelNumbers(channels: readonly Channel[]): ReadonlyMap<Channel, string> {
+  let next = 0;
+  return new Map(channels.map(channel => [
+    channel, declaredChannelNumber(channel.channelNumber) ?? String(++next)
+  ]));
+}
+
+export function exactChannelNumberMatch(
+  channels: readonly Channel[], numbers: ReadonlyMap<Channel, string>, query: string
+): Channel | undefined {
+  const number = declaredChannelNumber(query);
+  if (!number) return undefined;
+  let match: Channel | undefined;
+  for (const channel of channels) {
+    if (numbers.get(channel) !== number) continue;
+    if (match) return undefined;
+    match = channel;
+  }
+  return match;
+}
+
+export function channelMatchesQuery(
+  channel: Channel, query: string, number = declaredChannelNumber(channel.channelNumber)
+): boolean {
   const term = query.trim().toLowerCase();
   return (channel.name + " " + channel.group).toLowerCase().includes(term) ||
-    (term !== "" && declaredChannelNumber(channel.channelNumber) === term);
+    (term !== "" && number === term);
 }

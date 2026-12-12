@@ -17,6 +17,26 @@ async function select(page:Page,name:string){
 }
 test.beforeEach(async({page})=>{await page.goto("/");});
 
+test("number search tunes a unique channel without guessing a collision", async ({page}) => {
+  await page.getByRole("textbox", {name: "M3U 内容"}).fill(
+    `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}`
+  );
+  await page.getByRole("button", {name: "导入频道", exact: true}).click();
+  const search = page.getByRole("textbox", {name: "搜索频道"});
+  const channels = page.locator("button.channel");
+  await expect(channels).toHaveCount(3);
+  await search.fill("1");
+  await expect(channels).toHaveCount(2);
+  await expect(page.getByRole("button", {name: "播放此频道号"})).toHaveCount(0);
+  await search.press("Enter");
+  await expect(page.locator(".player-header")).not.toContainText(/Automatic One|Declared One/);
+  await search.fill("007.2");
+  await expect(channels).toHaveCount(1);
+  await expect(channels.first()).toContainText("频道 007.2");
+  await search.press("Enter");
+  await expect(page.locator(".player-header")).toContainText("Numbered");
+});
+
 test("video fit switches without reloading playback and stays local after reload", async ({page}) => {
   await importPlaylist(page);
   await select(page, "Fixture MP4");

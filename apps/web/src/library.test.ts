@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Channel } from "./api";
 import {
-  addRecent, channelMatchesQuery, clearLibrary, emptyLibrary, loadLibrary, normalizeLibrary, saveLibrary,
+  addRecent, channelMatchesQuery, clearLibrary, effectiveChannelNumbers, emptyLibrary, exactChannelNumberMatch, loadLibrary, normalizeLibrary, saveLibrary,
   replacePlaylistChannels, setPosition, STORAGE_KEY, toggleFavorite, validMediaUrl
 } from "./library";
 import type { StorageLike } from "./library";
@@ -178,4 +178,34 @@ it("preserves an explicit channel number and matches it exactly without replacin
   expect(channelMatchesQuery(loaded[0], "007.2")).toBe(true);
   expect(channelMatchesQuery(loaded[0], "007")).toBe(false);
   expect(channelMatchesQuery(loaded[0], "live")).toBe(true);
+});
+
+
+it("assigns numbers to non-numbered entries without mutating channels or guessing collisions", () => {
+  const numbered = { ...b, channelNumber: "007.2" };
+  const collision = { ...b, url: "https://example.org/c", channelNumber: "1" };
+  const last = { ...b, url: "https://example.org/d" };
+  const entries = [numbered, a, collision, last];
+  const numbers = effectiveChannelNumbers(entries);
+  expect([...numbers.values()]).toEqual(["007.2", "1", "1", "2"]);
+  expect(a.channelNumber).toBeUndefined();
+  expect(channelMatchesQuery(last, "2", numbers.get(last))).toBe(true);
+  expect(exactChannelNumberMatch(entries, numbers, "1")).toBeUndefined();
+  expect(exactChannelNumberMatch(entries, numbers, "007")).toBeUndefined();
+  expect(exactChannelNumberMatch(entries, numbers, " 007.2 ")).toBe(numbered);
+  expect(exactChannelNumberMatch(entries, numbers, "2")).toBe(last);
+});
+
+it("keeps numbers for distinct playlist entries that share a stream URL", () => {
+  const ten = { ...a, channelNumber: "10" };
+  const twenty = { ...a, channelNumber: "20" };
+  const firstAutomatic = { ...a };
+  const secondAutomatic = { ...a };
+  const entries = [ten, twenty, firstAutomatic, secondAutomatic];
+  const numbers = effectiveChannelNumbers(entries);
+  expect([...numbers.values()]).toEqual(["10", "20", "1", "2"]);
+  expect(exactChannelNumberMatch(entries, numbers, "10")).toBe(ten);
+  expect(exactChannelNumberMatch(entries, numbers, "20")).toBe(twenty);
+  expect(exactChannelNumberMatch(entries, numbers, "1")).toBe(firstAutomatic);
+  expect(exactChannelNumberMatch(entries, numbers, "2")).toBe(secondAutomatic);
 });
