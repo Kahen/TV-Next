@@ -45,6 +45,7 @@ type ResourceRequests = Partial<Record<ResourceKind, AbortController>>;
 type AutomaticDanmakuKind = "attached" | "search" | "combined";
 type DanmakuWithAttached = "only-attached" | "merge" | "replace";
 const pictureFitKey = "tv-next-picture-fit-v1";
+const liveAcrossGroupsKey = "tv-next-live-across-groups-v1";
 const providerDanmakuAutoKey = "tv-next-provider-danmaku-auto-v1";
 const providerDanmakuSearchKey = "tv-next-provider-danmaku-search-auto-v1";
 const approvedDanmakuProviderKey = "tv-next-danmaku-use-approved-provider-v1";
@@ -55,7 +56,7 @@ function withAttached(value: unknown): DanmakuWithAttached {
 function loadWithAttached() {
   try { return withAttached(localStorage.getItem(danmakuWithAttachedKey)); } catch { return "only-attached"; }
 }
-function loadDanmakuPreference(key: string) {
+function loadLocalToggle(key: string) {
   try { return localStorage.getItem(key) === "on"; } catch { return false; }
 }
 function pictureFit(value: unknown): "fill" | "cover" | "contain" {
@@ -78,10 +79,10 @@ export default function App() {
   useEffect(() => saveDanmakuTiming(danmakuTiming), [danmakuTiming]);
   const [danmakuModes, setDanmakuModes] = useState(loadDanmakuModes);
   useEffect(() => saveDanmakuModes(danmakuModes), [danmakuModes]);
-  const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(() => loadDanmakuPreference(providerDanmakuAutoKey));
-  const [providerDanmakuSearch, setProviderDanmakuSearch] = useState(() => loadDanmakuPreference(providerDanmakuSearchKey));
+  const [providerDanmakuAuto, setProviderDanmakuAuto] = useState(() => loadLocalToggle(providerDanmakuAutoKey));
+  const [providerDanmakuSearch, setProviderDanmakuSearch] = useState(() => loadLocalToggle(providerDanmakuSearchKey));
   const [useApprovedDanmakuProvider, setUseApprovedDanmakuProvider] =
-    useState(() => loadDanmakuPreference(approvedDanmakuProviderKey));
+    useState(() => loadLocalToggle(approvedDanmakuProviderKey));
   const [danmakuWithAttached, setDanmakuWithAttached] = useState<DanmakuWithAttached>(loadWithAttached);
   // An auto-next callback can outlive the render that started playback.
   const providerDanmakuPreferences = useRef({auto: providerDanmakuAuto, search: providerDanmakuSearch, withAttached: danmakuWithAttached, useApproved: useApprovedDanmakuProvider, display: danmakuSettings.enabled});
@@ -102,6 +103,7 @@ export default function App() {
   const [playbackGeneration, setPlaybackGeneration] = useState(0);
   const [selected, setSelected] = useState<Channel | null>(null);
   const [videoFit, setVideoFit] = useState(loadPictureFit);
+  const [liveAcrossGroups, setLiveAcrossGroups] = useState(() => loadLocalToggle(liveAcrossGroupsKey));
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [manualUrl, setManualUrl] = useState("");
   const [filter, setFilter] = useState("");
@@ -177,7 +179,7 @@ export default function App() {
   const groups = useMemo(() => [...new Set(channels.map((c) => c.group))], [channels]);
   const liveLines = useMemo(() => libraryChannelLines(channels, selected), [channels, selected]);
   const activeLiveLine = selected ? liveLines.indexOf(selected) : -1;
-  const liveNeighbors = useMemo(() => libraryChannelNeighbors(channels, selected), [channels, selected]);
+  const liveNeighbors = useMemo(() => libraryChannelNeighbors(channels, selected, liveAcrossGroups), [channels, selected, liveAcrossGroups]);
   const numbers = useMemo(() => effectiveChannelNumbers(channels), [channels]);
   const numberedTarget = useMemo(
     () => collection === "all" ? exactChannelNumberMatch(channels, numbers, filter) : undefined,
@@ -818,9 +820,19 @@ export default function App() {
               </select>
             </label>
             {liveNeighbors && <>
-              <button className="secondary" onClick={() => playChannel(liveNeighbors.previous)}>上一频道</button>
-              <button className="secondary" onClick={() => playChannel(liveNeighbors.next)}>下一频道</button>
+              <button className="secondary" disabled={!liveNeighbors.previous}
+                onClick={() => { if (liveNeighbors.previous) playChannel(liveNeighbors.previous); }}>上一频道</button>
+              <button className="secondary" disabled={!liveNeighbors.next}
+                onClick={() => { if (liveNeighbors.next) playChannel(liveNeighbors.next); }}>下一频道</button>
             </>}
+            {activeLiveLine >= 0 && <label>
+              <input type="checkbox" checked={liveAcrossGroups} onChange={event => {
+                const enabled = event.target.checked;
+                setLiveAcrossGroups(enabled);
+                try { localStorage.setItem(liveAcrossGroupsKey, enabled ? "on" : "off"); } catch { /* Still usable with storage disabled. */ }
+              }}/>
+              跨分组切台
+            </label>}
             {liveLines.length > 1 && activeLiveLine >= 0 && <label>直播线路
               <select value={activeLiveLine} onChange={event => {
                 const line = liveLines[Number(event.target.value)];
