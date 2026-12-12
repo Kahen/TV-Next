@@ -853,6 +853,18 @@ final class LibraryUITests: XCTestCase {
         app.buttons[name].tap()
     }
 
+    func testOfflineTxtLivePlaylistImportsNameAndGroup() {
+        importPlaylist("Local News,#genre#\nOwned TXT,https://example.org/live.m3u8")
+        jump("媒体库")
+        let channel = app.buttons["channel-Owned TXT"]
+        reveal(channel)
+        let search = app.textFields["library-search"]
+        enter(search, "Local News")
+        XCTAssertTrue(channel.waitForExistence(timeout: 5))
+        enter(search, "Missing group")
+        XCTAssertTrue(app.staticTexts["没有匹配的频道，请调整搜索。"].waitForExistence(timeout: 5))
+    }
+
     func testImportFavoritesSearchHistoryRelaunchAndInvalidImportRecovery() {
         importPlaylist("#EXTM3U\n#EXTINF:-1 group-title=\"Owned\" tvg-chno=\"007.2\",Fixture MP4\nhttp://127.0.0.1:8765/fixture.mp4\n#EXTINF:-1,Second\nhttp://127.0.0.1:8765/fixture.m3u8")
         jump("媒体库")

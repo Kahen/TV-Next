@@ -40,6 +40,63 @@ enum M3UParser {
         try parseDocument(text).channels
     }
 
+    /// The local import button accepts M3U (including bare stream URLs) and
+    /// the original TV's plain-text name,URL format. Neither parser fetches URLs.
+    static func parseImport(_ text: String) throws -> TVPlaylistResponse {
+        guard text.utf8.count <= 1_048_576 else { throw PlaylistError.tooLarge }
+        let input = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let lines = input.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.count <= 20_000 else { throw PlaylistError.tooManyLines }
+        let m3u = lines.contains { raw in
+            let line = raw.trimmingCharacters(in: .whitespaces).lowercased()
+            return line == "#extm3u" || line.hasPrefix("#extm3u ") || line.hasPrefix("#extm3u\t")
+                || line.hasPrefix("#extinf:") || line.hasPrefix("#extgrp:")
+        }
+        guard !m3u else { return try parseDocument(text) }
+        let txt = lines.contains { raw in
+            let fields = raw.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+            guard fields.count == 2 else { return false }
+            let name = fields[0].trimmingCharacters(in: .whitespaces)
+            let value = fields[1].trimmingCharacters(in: .whitespaces)
+            return !name.isEmpty && !name.hasPrefix("#") && !name.contains("://")
+                && (value.lowercased() == "#genre#" || value.contains("://"))
+        }
+        return txt ? parseLiveText(lines) : try parseDocument(text)
+    }
+
+    private static func parseLiveText(_ lines: [Substring]) -> TVPlaylistResponse {
+        var group = "Uncategorized"
+        var channels: [TVChannel] = []
+        for raw in lines {
+            let fields = raw.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+            guard fields.count == 2 else { continue }
+            let name = fields[0].trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, !name.hasPrefix("#"), !name.contains("://"),
+                  !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            else { continue }
+            let source = fields[1].trimmingCharacters(in: .whitespaces)
+            if source.lowercased() == "#genre#" {
+                group = String(name.prefix(100))
+                continue
+            }
+            for rawURL in source.split(separator: "#", maxSplits: 20, omittingEmptySubsequences: false).prefix(20) {
+                let url = rawURL.trimmingCharacters(in: .whitespaces)
+                // Header-dependent entries must use the server-backed import;
+                // dropping headers and playing the remainder is not equivalent.
+                guard !url.contains("|"),
+                      !url.unicodeScalars.contains(where: CharacterSet.whitespacesAndNewlines.contains),
+                      MediaAddress.valid(url) else { continue }
+                channels.append(TVChannel(name: String(name.prefix(200)), url: url, group: group, logo: nil, tvgId: nil))
+                if channels.count == 1500 {
+                    return TVPlaylistResponse(channels: channels, total: channels.count, epgSuggestion: nil)
+                }
+            }
+        }
+        return TVPlaylistResponse(channels: channels, total: channels.count, epgSuggestion: nil)
+    }
+
     /// Metadata-only hint. It cannot initiate a request or become a library record.
     static func guideSuggestion(_ raw: String?) -> String? {
         guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
