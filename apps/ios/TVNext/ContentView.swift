@@ -133,7 +133,8 @@ struct ContentView: View {
     private func playLibraryChannel(_ channel: TVChannel) {
         errorMessage = nil
         captionFileName = nil
-        library.play(channel)
+        if selection == .recent { library.play(channel) }
+        else { library.playLibraryChannel(channel) }
     }
 
     var body: some View {
@@ -720,6 +721,21 @@ struct ContentView: View {
                             )
                         }
                         .buttonStyle(.bordered)
+                    }
+                }
+                if let lines = library.liveLineSelection {
+                    let generation = library.playbackGeneration
+                    HStack {
+                        Text("直播线路 \(lines.index + 1)/\(lines.channels.count)")
+                            .accessibilityIdentifier("live-line-position")
+                        Button("下一线路") {
+                            guard library.playbackGeneration == generation else { return }
+                            errorMessage = nil
+                            captionFileName = nil
+                            library.nextLiveLine(generation: generation)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("next-live-line")
                     }
                 }
                 if let issue = library.playbackError {

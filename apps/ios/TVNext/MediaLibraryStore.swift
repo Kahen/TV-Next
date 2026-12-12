@@ -559,6 +559,27 @@ final class MediaLibraryStore: ObservableObject {
     private var durationObservation: NSKeyValueObservation?
     private var presentationSizeObservation: NSKeyValueObservation?
     private var requestedChannel: TVChannel?
+    private var libraryLineGeneration: Int?
+
+    var liveLineSelection: NativeLiveLineSelection? {
+        guard libraryLineGeneration == playbackGeneration, let requestedChannel else { return nil }
+        return NativeLiveLineSelection(playlist: channels, selected: requestedChannel)
+    }
+
+    func playLibraryChannel(_ channel: TVChannel) {
+        let belongsToPlaylist = channels.contains(channel) && channel.replay == nil
+        let before = playbackGeneration
+        play(channel)
+        if belongsToPlaylist, playbackGeneration != before {
+            libraryLineGeneration = playbackGeneration
+        }
+    }
+
+    func nextLiveLine(generation: Int) {
+        guard generation == playbackGeneration, let selection = liveLineSelection else { return }
+        playLibraryChannel(selection.next)
+    }
+
     private let createRelay: @MainActor (TVNextAPI, NativeRelayRequest) async throws -> NativeRelayResponse
     private let resolveReplay: @MainActor (TVNextAPI, NativeReplayRequest) async throws -> NativeReplaySession
     private var relayAPI: TVNextAPI?
@@ -668,6 +689,7 @@ final class MediaLibraryStore: ObservableObject {
             MediaAddress.valid($0.url) && seen.insert($0.url).inserted
         }.prefix(1500))
         guard !replacement.isEmpty else { return false }
+        libraryLineGeneration = nil
         channels = replacement.map(\.normalizingChannelNumber)
         playlistGuideSuggestion = M3UParser.guideSuggestion(epgSuggestion)
         persist()
@@ -1019,7 +1041,11 @@ final class MediaLibraryStore: ObservableObject {
         else if let requestedChannel {
             let segments = providerSkipGeneration == playbackGeneration && providerSkipURL == requestedChannel.url
                 ? providerSkipData : []
-            play(requestedChannel, providerSkipSegments: segments, speedTitle: playbackSpeedTitle)
+            if libraryLineGeneration == playbackGeneration {
+                playLibraryChannel(requestedChannel)
+            } else {
+                play(requestedChannel, providerSkipSegments: segments, speedTitle: playbackSpeedTitle)
+            }
         }
         else if let file = currentLocalFile, let name = localFileName {
             // Reuse the staged file; playLocalFile would discard it before reopening.
@@ -1257,6 +1283,7 @@ final class MediaLibraryStore: ObservableObject {
     }
     func restoreSnapshot(_ value: NativeLibrarySnapshot) throws {
         guard value.version == 1,value.channels.count<=1500,value.favorites.count<=300,value.recent.count<=100,value.positions.count<=250 else { throw NativeRequestError.message("备份版本或数量无效") }
+        libraryLineGeneration = nil
         channels=Array(value.channels.filter { MediaAddress.valid($0.url) }.prefix(1500)).map(\.normalizingChannelNumber)
         playlistGuideSuggestion = nil
         favorites=Array(value.favorites.filter { MediaAddress.valid($0) }.prefix(300))

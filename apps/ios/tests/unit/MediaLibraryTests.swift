@@ -59,6 +59,27 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(reloaded.channels.map(\.channelNumber), ["007.2", nil])
     }
 
+    func testLiveLineSelectionDoesNotLeakAcrossPlaybackAndPlaylistGenerations() {
+        let one = channel("Live", url: "http://127.0.0.1:8765/fixture.mp4")
+        let two = channel("Live", url: "http://127.0.0.1:8765/fixture.mp4?second")
+        XCTAssertTrue(store.importChannels([one, two]))
+        store.playLibraryChannel(one)
+        XCTAssertEqual(store.liveLineSelection?.next, two)
+        let generation = store.playbackGeneration
+        store.nextLiveLine(generation: generation)
+        XCTAssertEqual(store.current, two)
+        XCTAssertEqual(store.liveLineSelection?.index, 1)
+        store.nextLiveLine(generation: generation)
+        XCTAssertEqual(store.current, two, "An old control must not switch a newer playback")
+        store.play(one)
+        XCTAssertNil(store.liveLineSelection, "A non-library request must not acquire alternatives")
+        store.playLibraryChannel(one)
+        store.retryPlayback()
+        XCTAssertEqual(store.liveLineSelection?.next, two)
+        XCTAssertTrue(store.importChannels([one, two]))
+        XCTAssertNil(store.liveLineSelection, "Replacing the playlist invalidates old ownership, even for identical URLs")
+    }
+
     private func fixture() throws -> URL {
         try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fixture", withExtension: "mp4"))
     }
