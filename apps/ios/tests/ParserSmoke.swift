@@ -152,6 +152,18 @@ struct ParserSmoke {
         let aliasExport = try M3UParser.parse(M3UEncoder.serialize(actual))
         precondition(aliasExport.map(\.tvgName) == actual.map(\.tvgName), "M3U tvg-name export loses the source alias")
         precondition(aliasExport.map(\.channelNumber) == actual.map(\.channelNumber), "M3U tvg-chno export differs")
+        var declared = actual[0]
+        var collision = actual[2]
+        declared.channelNumber = "007.2"
+        collision.channelNumber = "1"
+        let automatic = actual[1]
+        let entries = NativeNumberedChannel.playlist([declared, automatic, collision, actual[3]])
+        precondition(entries.map(\.number) == ["007.2", "1", "1", "2"])
+        precondition(NativeNumberedChannel.uniqueMatch(entries, query: "1") == nil)
+        precondition(NativeNumberedChannel.uniqueMatch(entries, query: "007") == nil)
+        precondition(NativeNumberedChannel.uniqueMatch(entries, query: " 007.2 ") == declared)
+        precondition(NativeNumberedChannel.uniqueMatch(entries, query: "2") == actual[3])
+        precondition(automatic.channelNumber == nil)
         let pltv = try String(contentsOfFile: "../../fixtures/fongmi-pltv-fallback.m3u", encoding: .utf8)
         let pltvChannels = try M3UParser.parse(pltv)
         precondition(pltvChannels.count == 6)

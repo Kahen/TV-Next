@@ -857,6 +857,18 @@ final class LibraryUITests: XCTestCase {
         importPlaylist("#EXTM3U\n#EXTINF:-1 group-title=\"Owned\" tvg-chno=\"007.2\",Fixture MP4\nhttp://127.0.0.1:8765/fixture.mp4\n#EXTINF:-1,Second\nhttp://127.0.0.1:8765/fixture.m3u8")
         jump("媒体库")
         let channel = app.buttons["channel-Fixture MP4"]
+        enter(app.textFields["library-search"], "1")
+        XCTAssertTrue(app.buttons["channel-Second"].waitForExistence(timeout: 5))
+        let tune = app.buttons["play-library-channel-number"]
+        XCTAssertTrue(tune.exists)
+        enter(app.textFields["library-search"], "007.2")
+        reveal(tune)
+        tune.tap()
+        let current = app.staticTexts["current-media"]
+        jump("播放器")
+        reveal(current)
+        XCTAssertEqual(current.label, "正在播放：Fixture MP4")
+        jump("媒体库")
         reveal(channel)
         app.buttons["favorite-Fixture MP4"].tap()
         chooseCollection("收藏")

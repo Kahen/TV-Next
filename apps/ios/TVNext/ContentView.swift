@@ -102,26 +102,38 @@ struct ContentView: View {
     @State private var mediaGeneration = UUID()
     @State private var captionImportGeneration = UUID()
 
-    private var visibleChannels: [TVChannel] {
-        let entries: [TVChannel]
+    private func visibleChannels(_ playlist: [NativeNumberedChannel]) -> [NativeNumberedChannel] {
+        let entries: [NativeNumberedChannel]
         switch selection {
         case .channels:
-            entries = library.channels
+            entries = playlist
         case .favorites:
-            let available = library.channels + library.recent
+            let available = playlist + recentChannelEntries(offset: playlist.count)
             entries = library.favorites.compactMap { favorite in
-                available.first(where: { $0.url == favorite })
+                available.first(where: { $0.channel.url == favorite })
             }
         case .recent:
-            entries = library.recent
+            entries = recentChannelEntries(offset: 0)
         }
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return entries.filter { channel in
+        return entries.filter { entry in
             term.isEmpty ||
-            channel.name.localizedCaseInsensitiveContains(term) ||
-            channel.group.localizedCaseInsensitiveContains(term) ||
-            channel.declaredChannelNumber == term
+            entry.channel.name.localizedCaseInsensitiveContains(term) ||
+            entry.channel.group.localizedCaseInsensitiveContains(term) ||
+            entry.number == term
         }
+    }
+
+    private func recentChannelEntries(offset: Int) -> [NativeNumberedChannel] {
+        library.recent.enumerated().map { index, channel in
+            NativeNumberedChannel(id: offset + index, channel: channel, number: channel.declaredChannelNumber)
+        }
+    }
+
+    private func playLibraryChannel(_ channel: TVChannel) {
+        errorMessage = nil
+        captionFileName = nil
+        library.play(channel)
     }
 
     var body: some View {
@@ -1062,7 +1074,10 @@ struct ContentView: View {
     }
 
     private var librarySection: some View {
-        GroupBox {
+        let playlist = NativeNumberedChannel.playlist(library.channels)
+        let visible = visibleChannels(playlist)
+        let target = selection == .channels ? NativeNumberedChannel.uniqueMatch(playlist, query: search) : nil
+        return GroupBox {
             VStack(alignment: .leading, spacing: 14) {
                 Picker("媒体库", selection: $selection) {
                     ForEach(LibraryView.allCases) { tab in
@@ -1079,7 +1094,12 @@ struct ContentView: View {
                     .disabled(search.isEmpty)
                     .accessibilityIdentifier("clear-library-search")
 
-                if visibleChannels.isEmpty {
+                if let target {
+                    Button("播放此频道号") { playLibraryChannel(target) }
+                        .accessibilityIdentifier("play-library-channel-number")
+                }
+
+                if visible.isEmpty {
                     Text(!search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "没有匹配的频道，请调整搜索。" :
                             selection == .favorites ? "还没有收藏的频道。" :
                             selection == .recent ? "还没有播放记录。" : "请先导入播放列表。")
@@ -1087,12 +1107,11 @@ struct ContentView: View {
                 }
 
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(visibleChannels) { channel in
+                    ForEach(visible) { entry in
+                        let channel = entry.channel
                         HStack(spacing: 12) {
                             Button {
-                                errorMessage = nil
-                                captionFileName = nil
-                                library.play(channel)
+                                playLibraryChannel(channel)
                             } label: {
                                 HStack {
                                     Image(systemName: "play.circle")
@@ -1100,7 +1119,7 @@ struct ContentView: View {
                                         Text(channel.name)
                                             .font(.subheadline)
                                             .fontWeight(.semibold)
-                                        Text(channel.declaredChannelNumber.map { "频道 \($0) · " + channel.group } ?? channel.group)
+                                        Text(entry.number.map { "频道 \($0) · " + channel.group } ?? channel.group)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }

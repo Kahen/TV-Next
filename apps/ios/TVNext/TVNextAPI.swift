@@ -61,6 +61,33 @@ struct TVChannel: Codable, Identifiable, Equatable {
     }
 }
 
+struct NativeNumberedChannel: Identifiable {
+    let id: Int
+    let channel: TVChannel
+    let number: String?
+
+    static func playlist(_ channels: [TVChannel]) -> [Self] {
+        var next = 0
+        return channels.enumerated().map { index, channel in
+            if let number = channel.declaredChannelNumber {
+                return Self(id: index, channel: channel, number: number)
+            }
+            next += 1
+            return Self(id: index, channel: channel, number: String(next))
+        }
+    }
+
+    static func uniqueMatch(_ entries: [Self], query: String) -> TVChannel? {
+        guard let number = TVChannel.validChannelNumber(query) else { return nil }
+        var found: TVChannel?
+        for entry in entries where entry.number == number {
+            guard found == nil else { return nil }
+            found = entry.channel
+        }
+        return found
+    }
+}
+
 struct TVPlaylistResponse: Decodable {
     let channels: [TVChannel]
     let total: Int
