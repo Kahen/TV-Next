@@ -62,6 +62,7 @@ enum M3UParser {
         var logo: String?
         var tvgId: String?
         var tvgName: String?
+        var channelNumber: String?
         var lineCount = 0
         var defaultCatchup: NativeCatchup?
         var guide: String?
@@ -98,6 +99,7 @@ enum M3UParser {
                 group = attrs["group-title"].flatMap { $0.isEmpty ? nil : $0 } ?? group
                 logo = attrs["tvg-logo"]
                 tvgId = attrs["tvg-id"].flatMap { $0.isEmpty ? nil : $0 }
+                channelNumber = TVChannel.validChannelNumber(attrs["tvg-chno"])
                 tvgName = attrs["tvg-name"].flatMap { raw in
                     let alias = raw.trimmingCharacters(in: .whitespaces)
                     guard !alias.isEmpty, !alias.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
@@ -116,7 +118,7 @@ enum M3UParser {
                         group: String(group.prefix(100)),
                         logo: logo.flatMap { MediaAddress.valid($0) ? $0 : nil },
                         tvgId: tvgId.map { String($0.prefix(150)) },
-                        catchup: catchup ?? defaultCatchup ?? pltvCatchup(line), tvgName: tvgName
+                        catchup: catchup ?? defaultCatchup ?? pltvCatchup(line), tvgName: tvgName, channelNumber: channelNumber
                     ))
                 }
                 nextName = nil
@@ -124,6 +126,7 @@ enum M3UParser {
                 logo = nil
                 tvgId = nil
                 tvgName = nil
+                channelNumber = nil
                 catchup = nil
             }
         }

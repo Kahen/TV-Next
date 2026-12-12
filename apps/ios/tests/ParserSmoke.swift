@@ -102,7 +102,14 @@ struct ParserSmoke {
             name: "Line\nBreak", url: "https://example.org/stream.mp4",
             group: "TV\"Group", logo: nil, tvgId: nil
         )
-        let safe = M3UEncoder.serialize([sanitized])
+        var invalidNumber = sanitized
+        invalidNumber.channelNumber = "1\n#EXTINF"
+        let safe = M3UEncoder.serialize([invalidNumber])
+        precondition(!safe.contains("tvg-chno"))
+        for bad in ["", ".", "1.", ".1", "1..2", "1234567", "1.1234", "００１", "1\n2"] {
+            precondition(TVChannel.validChannelNumber(bad) == nil)
+        }
+        precondition(TVChannel.validChannelNumber(" 123456.789 ") == "123456.789")
         precondition(!safe.contains("TV\"Group"))
         precondition(safe.contains("TV Group"))
         // The same synthetic fixture is asserted in Kotlin API tests.
@@ -140,9 +147,11 @@ struct ParserSmoke {
             precondition(found.logo == wanted.logo, "Golden M3U logo differs")
             precondition(found.tvgId == wanted.tvgId, "Golden M3U tvg-id differs")
             precondition(found.tvgName == wanted.tvgName, "Golden M3U tvg-name differs")
+            precondition(found.channelNumber == wanted.channelNumber, "Golden M3U tvg-chno differs")
         }
         let aliasExport = try M3UParser.parse(M3UEncoder.serialize(actual))
         precondition(aliasExport.map(\.tvgName) == actual.map(\.tvgName), "M3U tvg-name export loses the source alias")
+        precondition(aliasExport.map(\.channelNumber) == actual.map(\.channelNumber), "M3U tvg-chno export differs")
         let pltv = try String(contentsOfFile: "../../fixtures/fongmi-pltv-fallback.m3u", encoding: .utf8)
         let pltvChannels = try M3UParser.parse(pltv)
         precondition(pltvChannels.count == 6)

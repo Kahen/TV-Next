@@ -34,13 +34,31 @@ struct TVChannel: Codable, Identifiable, Equatable {
     var timeshift: NativeTimeshift? = nil
     var catchup: NativeCatchup? = nil
     var tvgName: String? = nil
+    var channelNumber: String? = nil
     // A relay capability belongs to the active player only and is never encoded.
     var replay: NativeReplaySession? = nil
     // Ephemeral selection for retry. Never encoded or written to UserDefaults.
     var replaySelection: NativeReplaySelection? = nil
-    private enum CodingKeys: String, CodingKey { case name, url, group, logo, tvgId, headers, headersRequired, timeshift, catchup, tvgName }
+    private enum CodingKeys: String, CodingKey { case name, url, group, logo, tvgId, headers, headersRequired, timeshift, catchup, tvgName, channelNumber }
 
     var id: String { group + "|" + name + "|" + url }
+    var declaredChannelNumber: String? { Self.validChannelNumber(channelNumber) }
+    var normalizingChannelNumber: TVChannel {
+        var channel = self
+        channel.channelNumber = declaredChannelNumber
+        return channel
+    }
+
+    static func validChannelNumber(_ raw: String?) -> String? {
+        guard let number = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              (1...10).contains(number.utf8.count) else { return nil }
+        let parts = number.utf8.split(separator: 46, omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count),
+              (1...6).contains(parts[0].count),
+              parts.count == 1 || (1...3).contains(parts[1].count),
+              parts.allSatisfy({ $0.allSatisfy { (48...57).contains($0) } }) else { return nil }
+        return number
+    }
 }
 
 struct TVPlaylistResponse: Decodable {

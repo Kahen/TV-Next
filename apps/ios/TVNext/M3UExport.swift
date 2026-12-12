@@ -14,7 +14,8 @@ enum M3UEncoder {
             let title = cleaned(channel.name)
             let id = channel.tvgId.map { #" tvg-id=""# + cleaned($0) + #"""# } ?? ""
             let alias = channel.tvgName.map { #" tvg-name=""# + cleaned($0) + #"""# } ?? ""
-            text += #"#EXTINF:-1 group-title=""# + group + #"""# + id + alias + "," + title + "\n"
+            let number = channel.declaredChannelNumber.map { #" tvg-chno=""# + $0 + #"""# } ?? ""
+            text += #"#EXTINF:-1 group-title=""# + group + #"""# + id + alias + number + "," + title + "\n"
             text += channel.url + "\n"
         }
         return text
