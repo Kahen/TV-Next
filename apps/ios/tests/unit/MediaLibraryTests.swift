@@ -43,6 +43,22 @@ final class MediaLibraryTests: XCTestCase {
         TVChannel(name: name, url: url, group: "Test", logo: nil, tvgId: nil)
     }
 
+    func testDeclaredChannelNumberSurvivesLibraryAndSnapshotWithoutKeepingInvalidValues() throws {
+        var valid = channel("Numbered")
+        valid.channelNumber = " 007.2 "
+        var invalid = channel("Invalid", url: "https://example.invalid/second.mp4")
+        invalid.channelNumber = "1\n#EXTINF"
+        XCTAssertTrue(store.importChannels([valid, invalid]))
+        XCTAssertEqual(store.channels.map(\.channelNumber), ["007.2", nil])
+        let reloaded = MediaLibraryStore(defaults: defaults)
+        XCTAssertEqual(reloaded.channels.map(\.channelNumber), ["007.2", nil])
+        let snapshot = store.syncedSnapshot()
+        XCTAssertEqual(snapshot.channels.map(\.channelNumber), ["007.2", nil])
+        try reloaded.restoreSnapshot(NativeLibrarySnapshot(version: 1, channels: [valid, invalid],
+                                                         favorites: [], recent: [], positions: [:]))
+        XCTAssertEqual(reloaded.channels.map(\.channelNumber), ["007.2", nil])
+    }
+
     private func fixture() throws -> URL {
         try XCTUnwrap(Bundle(for: Self.self).url(forResource: "fixture", withExtension: "mp4"))
     }

@@ -668,7 +668,7 @@ final class MediaLibraryStore: ObservableObject {
             MediaAddress.valid($0.url) && seen.insert($0.url).inserted
         }.prefix(1500))
         guard !replacement.isEmpty else { return false }
-        channels = replacement
+        channels = replacement.map(\.normalizingChannelNumber)
         playlistGuideSuggestion = M3UParser.guideSuggestion(epgSuggestion)
         persist()
         return true
@@ -1239,13 +1239,13 @@ final class MediaLibraryStore: ObservableObject {
               let saved = try? JSONDecoder().decode(SavedLibrary.self, from: data),
               saved.version == 1 else { return }
         var seenChannels = Set<String>()
-        channels = Array(saved.channels.filter { MediaAddress.valid($0.url) && seenChannels.insert($0.url).inserted }.prefix(1500))
+        channels = Array(saved.channels.filter { MediaAddress.valid($0.url) && seenChannels.insert($0.url).inserted }.prefix(1500)).map(\.normalizingChannelNumber)
         var seenFavorites = Set<String>()
         favorites = Array(saved.favorites.filter {
             MediaAddress.valid($0) && seenFavorites.insert($0).inserted
         }.prefix(300))
         var seenRecent = Set<String>()
-        recent = Array(saved.recent.filter { MediaAddress.valid($0.url) && seenRecent.insert($0.url).inserted }.prefix(100))
+        recent = Array(saved.recent.filter { MediaAddress.valid($0.url) && seenRecent.insert($0.url).inserted }.prefix(100)).map(\.normalizingChannelNumber)
         recentTimes = (saved.recentTimes ?? [:]).filter { MediaAddress.valid($0.key) && $0.value.isFinite && $0.value >= 0 }
         positions = Dictionary(uniqueKeysWithValues: saved.positions.filter { MediaAddress.valid($0.key) && $0.value.isFinite &&
             $0.value >= 0 && $0.value < 604800 }.sorted { $0.key < $1.key }.prefix(250).map { ($0.key, $0.value) })
@@ -1257,16 +1257,16 @@ final class MediaLibraryStore: ObservableObject {
     }
     func restoreSnapshot(_ value: NativeLibrarySnapshot) throws {
         guard value.version == 1,value.channels.count<=1500,value.favorites.count<=300,value.recent.count<=100,value.positions.count<=250 else { throw NativeRequestError.message("备份版本或数量无效") }
-        channels=Array(value.channels.filter { MediaAddress.valid($0.url) }.prefix(1500))
+        channels=Array(value.channels.filter { MediaAddress.valid($0.url) }.prefix(1500)).map(\.normalizingChannelNumber)
         playlistGuideSuggestion = nil
         favorites=Array(value.favorites.filter { MediaAddress.valid($0) }.prefix(300))
-        recent=Array(value.recent.filter { MediaAddress.valid($0.channel.url) && $0.openedAt.isFinite && $0.openedAt>=0 }.map(\.channel).prefix(100))
+        recent=Array(value.recent.filter { MediaAddress.valid($0.channel.url) && $0.openedAt.isFinite && $0.openedAt>=0 }.map(\.channel).prefix(100)).map(\.normalizingChannelNumber)
         recentTimes=Dictionary(value.recent.map { ($0.channel.url,$0.openedAt) },uniquingKeysWith:max)
         positions=value.positions.filter { MediaAddress.valid($0.key) && $0.value.isFinite && $0.value>=0 && $0.value<604800 }
         persist()
     }
     private func safeSnapshot(_ channel: TVChannel) -> TVChannel {
-        var result = channel
+        var result = channel.normalizingChannelNumber
         result.headersRequired = channel.headersRequired == true || !(channel.headers ?? [:]).isEmpty
         result.headers = nil
         result.replay = nil

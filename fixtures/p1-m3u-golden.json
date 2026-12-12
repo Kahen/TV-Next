@@ -5,7 +5,8 @@
     "group": "News, World",
     "logo": "https://example.org/logo.png",
     "tvgId": "news.one",
-    "tvgName": "Fallback, News"
+    "tvgName": "Fallback, News",
+    "channelNumber": "007.2"
   },
   {
     "name": "Fallback, Title",

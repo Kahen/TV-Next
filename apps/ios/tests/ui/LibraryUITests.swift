@@ -854,15 +854,17 @@ final class LibraryUITests: XCTestCase {
     }
 
     func testImportFavoritesSearchHistoryRelaunchAndInvalidImportRecovery() {
-        importPlaylist("#EXTM3U\n#EXTINF:-1 group-title=\"Owned\",Fixture MP4\nhttp://127.0.0.1:8765/fixture.mp4\n#EXTINF:-1,Second\nhttp://127.0.0.1:8765/fixture.m3u8")
+        importPlaylist("#EXTM3U\n#EXTINF:-1 group-title=\"Owned\" tvg-chno=\"007.2\",Fixture MP4\nhttp://127.0.0.1:8765/fixture.mp4\n#EXTINF:-1,Second\nhttp://127.0.0.1:8765/fixture.m3u8")
         jump("媒体库")
         let channel = app.buttons["channel-Fixture MP4"]
         reveal(channel)
         app.buttons["favorite-Fixture MP4"].tap()
         chooseCollection("收藏")
         XCTAssertTrue(channel.exists)
-        enter(app.textFields["library-search"], "missing")
+        enter(app.textFields["library-search"], "007")
         XCTAssertTrue(app.staticTexts["没有匹配的频道，请调整搜索。"].exists)
+        enter(app.textFields["library-search"], "007.2")
+        XCTAssertTrue(channel.exists)
         enter(app.textFields["library-search"], "Fixture")
         reveal(channel)
         channel.tap()

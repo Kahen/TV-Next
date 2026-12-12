@@ -119,7 +119,8 @@ struct ContentView: View {
         return entries.filter { channel in
             term.isEmpty ||
             channel.name.localizedCaseInsensitiveContains(term) ||
-            channel.group.localizedCaseInsensitiveContains(term)
+            channel.group.localizedCaseInsensitiveContains(term) ||
+            channel.declaredChannelNumber == term
         }
     }
 
@@ -1071,7 +1072,7 @@ struct ContentView: View {
                 .pickerStyle(.menu)
                 .accessibilityIdentifier("library-collection")
 
-                TextField("按频道名称或分组搜索", text: $search)
+                TextField("按名称、分组或频道号搜索", text: $search)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("library-search")
                 Button("清空搜索") { search = "" }
@@ -1099,7 +1100,7 @@ struct ContentView: View {
                                         Text(channel.name)
                                             .font(.subheadline)
                                             .fontWeight(.semibold)
-                                        Text(channel.group)
+                                        Text(channel.declaredChannelNumber.map { "频道 \($0) · " + channel.group } ?? channel.group)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
