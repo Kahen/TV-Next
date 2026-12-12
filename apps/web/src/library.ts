@@ -279,27 +279,35 @@ function canPlayLibraryChannel(channel: Channel): boolean {
   return !channel.replay && !channel.headersRequired && validMediaUrl(channel.url);
 }
 
-/** Default channel navigation wraps within the group's stable import order.
- * Alternative sources for a logical channel are not another channel. */
+/** Step through logical channels in import order. Crossing a group boundary
+ * is optional and only considers groups with a directly playable channel. */
 export function libraryChannelNeighbors(
-  channels: readonly Channel[], selected: Channel | null
-): { previous: Channel; next: Channel } | null {
+  channels: readonly Channel[], selected: Channel | null, acrossGroups = false
+): { previous?: Channel; next?: Channel } | null {
   if (!selected || !channels.includes(selected) || !canPlayLibraryChannel(selected)) return null;
-  const firstByIdentity = new Map<string, Channel>();
+  const groups = new Map<string, Map<string, Channel>>();
   for (const channel of channels) {
-    if (channel.group !== selected.group || !canPlayLibraryChannel(channel)) continue;
+    if (!acrossGroups && channel.group !== selected.group) continue;
+    let group = groups.get(channel.group);
+    if (!group) groups.set(channel.group, group = new Map());
+    if (!canPlayLibraryChannel(channel)) continue;
     const key = channelIdentity(channel);
-    if (!firstByIdentity.has(key)) firstByIdentity.set(key, channel);
+    if (!group.has(key)) group.set(key, channel);
   }
-  if (firstByIdentity.size < 2) return null;
-  const keys = [...firstByIdentity.keys()];
-  const index = keys.indexOf(channelIdentity(selected));
+  const playableGroups = [...groups.values()].filter(group => group.size > 0);
+  const current = groups.get(selected.group);
+  if (!current) return null;
+  const groupIndex = playableGroups.indexOf(current);
+  const entries = [...current.values()];
+  const index = [...current.keys()].indexOf(channelIdentity(selected));
   if (index < 0) return null;
-  const entries = [...firstByIdentity.values()];
-  return {
-    previous: entries[(index + entries.length - 1) % entries.length],
-    next: entries[(index + 1) % entries.length]
-  };
+  const previousGroup = acrossGroups && playableGroups.length > 1
+    ? [...playableGroups[(groupIndex + playableGroups.length - 1) % playableGroups.length].values()] : [];
+  const nextGroup = acrossGroups && playableGroups.length > 1
+    ? playableGroups[(groupIndex + 1) % playableGroups.length].values().next().value : undefined;
+  const previous = entries[index - 1] ?? (acrossGroups ? previousGroup.at(-1) : entries.length > 1 ? entries.at(-1) : undefined);
+  const next = entries[index + 1] ?? (acrossGroups ? nextGroup : entries.length > 1 ? entries[0] : undefined);
+  return previous || next ? {previous, next} : null;
 }
 
 /** Source rows for the same imported channel. Only the live library owns its

@@ -75,6 +75,35 @@ test("player channel buttons skip alternate lines and wrap within the group", as
   await expect(next).toHaveCount(0);
 });
 
+test("cross-group channel stepping is opt-in, reversible, and persists locally", async ({page}) => {
+  await page.getByRole("textbox", {name: "播放列表内容"}).fill(
+    `News,#genre#\nNews One,${media}\nNews Two,${media}?two\nSports,#genre#\nSports One,${media}?sports`
+  );
+  await page.getByRole("button", {name: "导入频道", exact: true}).click();
+  const rows = page.locator("button.channel");
+  await expect(rows).toHaveCount(3);
+  await rows.filter({hasText: "News Two"}).click();
+  const across = page.getByRole("checkbox", {name: "跨分组切台"});
+  const next = page.getByRole("button", {name: "下一频道", exact: true});
+  const previous = page.getByRole("button", {name: "上一频道", exact: true});
+  const header = page.locator(".player-header");
+  await expect(across).not.toBeChecked();
+  await across.check();
+  await expect(header).toContainText("News Two");
+  await next.click();
+  await expect(header).toContainText("Sports One");
+  await next.click();
+  await expect(header).toContainText("News One");
+  await previous.click();
+  await expect(header).toContainText("Sports One");
+  await page.reload();
+  await rows.filter({hasText: "News Two"}).click();
+  await expect(across).toBeChecked();
+  await across.uncheck();
+  await next.click();
+  await expect(header).toContainText("News One");
+});
+
 test("number search tunes a unique channel without guessing a collision", async ({page}) => {
   await page.getByRole("textbox", {name: "播放列表内容"}).fill(
     `#EXTM3U\n#EXTINF:-1,Automatic One\n${media}\n#EXTINF:-1 tvg-chno="1",Declared One\n${hls}\n#EXTINF:-1 tvg-chno="007.2",Numbered\n${media}`
