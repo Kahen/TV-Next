@@ -1024,11 +1024,11 @@ export default function App() {
             {catalog.warnings.map((warning, i) => <p className="hint" key={i}>{warning}</p>)}
           </section>}
         </> : <>
-          <div className="section-heading"><h2>导入 M3U 播放列表</h2><span>{channels.length} CHANNELS</span></div>
+          <div className="section-heading"><h2>导入 M3U / TXT 播放列表</h2><span>{channels.length} CHANNELS</span></div>
           <section className="panel">
-            <p className="hint">导入 .m3u 或文本；新列表会替换当前频道，但不会清空收藏和历史。最多保存 1500 个频道。</p>
-            <textarea aria-label="M3U 内容" spellCheck={false} rows={5} value={rawText} onChange={(event) => setRawText(event.target.value)} placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Demo",My Channel\nhttps://example.org/stream.m3u8'}/>
-            <div className="panel-actions"><label className="file-picker">选择 M3U 文件<input type="file" accept=".m3u,.txt,text/plain" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }}/></label><div className="inline-controls"><button className="secondary" disabled={!channels.length} onClick={downloadPlaylist}>导出 M3U</button><button disabled={busy} className="primary" onClick={() => void importPlaylist()}>{busy ? "解析中…" : "导入频道"}</button></div></div>
+            <p className="hint">导入 .m3u 或无需请求头的 .txt 直播列表；新列表会替换当前频道，但不会清空收藏和历史。最多保存 1500 个频道。</p>
+            <textarea aria-label="播放列表内容" spellCheck={false} rows={5} value={rawText} onChange={(event) => setRawText(event.target.value)} placeholder={'#EXTM3U\n#EXTINF:-1 group-title="Demo",My Channel\nhttps://example.org/stream.m3u8'}/>
+            <div className="panel-actions"><label className="file-picker">选择播放列表文件<input type="file" accept=".m3u,.txt,text/plain" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }}/></label><div className="inline-controls"><button className="secondary" disabled={!channels.length} onClick={downloadPlaylist}>导出 M3U</button><button disabled={busy} className="primary" onClick={() => void importPlaylist()}>{busy ? "解析中…" : "导入频道"}</button></div></div>
           </section>
           <section className="results">
             <div className="section-heading"><h2>{collection === "favorites" ? "我的收藏" : collection === "recent" ? "最近播放" : "频道列表"}</h2><span>{collection === "all" ? groups.length + " GROUPS" : displayed.length + " ITEMS"}</span></div>

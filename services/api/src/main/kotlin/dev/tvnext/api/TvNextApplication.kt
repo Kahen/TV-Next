@@ -88,6 +88,50 @@ class PlaylistParser {
         LiveCatchup(attrs["catchup"] ?: "append", attrs["catchup-days"] ?: "7", it, replace = attrs["catchup-replace"].orEmpty())
     }
 
+    /** Parse a pasted/uploaded playlist without fetching any listed stream. */
+    fun parseImport(content: String): PlaylistResponse {
+        validateSize(content)
+        val lines = content.removePrefix("\uFEFF").lineSequence().take(MAX_LINES + 1).toList()
+        if (lines.size > MAX_LINES) fail("Too many lines")
+        val hasM3uTags = lines.any { raw ->
+            val line = raw.trim()
+            line.equals("#EXTM3U", true) || line.startsWith("#EXTM3U ", true) ||
+                line.startsWith("#EXTM3U\t", true) || line.startsWith("#EXTINF:", true) ||
+                line.startsWith("#EXTGRP:", true)
+        }
+        if (hasM3uTags) return parse(content)
+        val rows = lines.mapNotNull(::liveTextRow)
+        if (rows.none { (_, value) -> value.equals("#genre#", true) || value.contains("://") })
+            return parse(content)
+
+        var group = "Uncategorized"
+        val channels = mutableListOf<Channel>()
+        for ((name, value) in rows) {
+            if (value.equals("#genre#", true)) {
+                group = name.take(100)
+                continue
+            }
+            for (alternative in value.split('#', limit = 21).take(20)) {
+                val url = alternative.trim()
+                // Inline request metadata belongs to the explicit subscription
+                // path; do not drop required headers and silently play the URL.
+                if ('|' in url || safeHttpUri(url) == null) continue
+                if (channels.size >= MAX_CHANNELS) fail("Too many channels")
+                channels += Channel(name.take(200), url, group)
+            }
+        }
+        return PlaylistResponse(channels)
+    }
+
+    private fun liveTextRow(raw: String): Pair<String, String>? {
+        val separator = raw.indexOf(',')
+        if (separator < 1) return null
+        val name = raw.substring(0, separator).trim()
+        if (name.isEmpty() || name.startsWith('#') || name.contains("://") || name.any { Character.isISOControl(it) })
+            return null
+        return name to raw.substring(separator + 1).trim()
+    }
+
     fun parse(content: String, inheritedCatchup: LiveCatchup? = null): PlaylistResponse {
         validateSize(content)
         val channels = mutableListOf<Channel>()
@@ -208,7 +252,7 @@ class ImportController(private val playlists: PlaylistParser, private val config
     fun health() = mapOf("status" to "ok", "service" to "tv-next-api")
 
     @PostMapping("/playlists/parse")
-    fun parsePlaylist(@RequestBody request: TextImportRequest) = playlists.parse(request.content)
+    fun parsePlaylist(@RequestBody request: TextImportRequest) = playlists.parseImport(request.content)
 
     @PostMapping("/configs/inspect")
     fun inspectConfig(@RequestBody request: TextImportRequest) = configs.inspect(request.content)
