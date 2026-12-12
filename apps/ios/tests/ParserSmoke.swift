@@ -188,6 +188,18 @@ struct ParserSmoke {
         precondition(NativeNumberedChannel.uniqueMatch(entries, query: " 007.2 ") == declared)
         precondition(NativeNumberedChannel.uniqueMatch(entries, query: "2") == actual[3])
         precondition(automatic.channelNumber == nil)
+        var alternate = TVChannel(name: declared.name, url: "https://example.org/backup.m3u8",
+                                  group: declared.group, logo: nil, tvgId: declared.tvgId,
+                                  channelNumber: declared.channelNumber)
+        let wrongGroup = TVChannel(name: declared.name, url: "https://example.org/other",
+                                   group: "Other", logo: nil, tvgId: declared.tvgId,
+                                   channelNumber: declared.channelNumber)
+        let routes = [declared, alternate, wrongGroup, alternate]
+        precondition(NativeLiveLineSelection(playlist: routes, selected: declared)?.next == alternate)
+        precondition(NativeLiveLineSelection(playlist: routes, selected: alternate)?.next == declared)
+        alternate.headersRequired = true
+        precondition(NativeLiveLineSelection(playlist: [declared, alternate, wrongGroup], selected: declared) == nil)
+
         let pltv = try String(contentsOfFile: "../../fixtures/fongmi-pltv-fallback.m3u", encoding: .utf8)
         let pltvChannels = try M3UParser.parse(pltv)
         precondition(pltvChannels.count == 6)

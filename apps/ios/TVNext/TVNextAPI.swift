@@ -61,6 +61,31 @@ struct TVChannel: Codable, Identifiable, Equatable {
     }
 }
 
+struct NativeLiveLineSelection {
+    let channels: [TVChannel]
+    let index: Int
+
+    init?(playlist: [TVChannel], selected: TVChannel) {
+        guard selected.replay == nil, !selected.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              playlist.contains(selected) else { return nil }
+        var seen = Set<String>()
+        var entries: [TVChannel] = []
+        for channel in playlist where channel.name == selected.name && channel.group == selected.group {
+            guard (channel.tvgId ?? "") == (selected.tvgId ?? ""),
+                  channel.declaredChannelNumber == selected.declaredChannelNumber,
+                  channel.replay == nil, channel.headersRequired != true, MediaAddress.valid(channel.url),
+                  seen.insert(channel.url).inserted else { continue }
+            entries.append(channel.url == selected.url ? selected : channel)
+        }
+        guard selected.headersRequired != true, entries.count > 1,
+              let index = entries.firstIndex(of: selected) else { return nil }
+        channels = entries
+        self.index = index
+    }
+
+    var next: TVChannel { channels[(index + 1) % channels.count] }
+}
+
 struct NativeNumberedChannel: Identifiable {
     let id: Int
     let channel: TVChannel

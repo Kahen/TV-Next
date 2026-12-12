@@ -853,6 +853,22 @@ final class LibraryUITests: XCTestCase {
         app.buttons[name].tap()
     }
 
+    func testPlayerSwitchesBetweenTwoLivePlaylistLines() {
+        importPlaylist("News,#genre#\nOwned Lines,http://127.0.0.1:8765/fixture.mp4#http://127.0.0.1:8765/fixture.mp4?second")
+        jump("媒体库")
+        let row = app.buttons.matching(identifier: "channel-Owned Lines").firstMatch
+        reveal(row)
+        row.tap()
+        jump("播放器")
+        let next = app.buttons["next-live-line"]
+        reveal(next)
+        let position = app.staticTexts["live-line-position"]
+        XCTAssertEqual(position.label, "直播线路 1/2")
+        next.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "直播线路 2/2"), object: position)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+    }
+
     func testOfflineTxtLivePlaylistImportsNameAndGroup() {
         importPlaylist("Local News,#genre#\nOwned TXT,https://example.org/live.m3u8")
         jump("媒体库")
