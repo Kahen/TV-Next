@@ -17,3 +17,9 @@ it("keeps the programme alias separate in the portable M3U", () => {
     tvgName: 'News "HD"', url: "https://example.org/live.m3u8"}]);
   expect(text).toContain('tvg-id="news" tvg-name="News  HD ",My News');
 });
+
+it("round-trips only a bounded declared channel number into M3U", () => {
+  const channel = { name: "News", group: "TV", url: "https://example.org/live" };
+  expect(exportM3u([{ ...channel, channelNumber: "003.1" }])).toContain('tvg-chno="003.1",News');
+  expect(exportM3u([{ ...channel, channelNumber: "1\n#EXTINF" }])).not.toContain("tvg-chno");
+});

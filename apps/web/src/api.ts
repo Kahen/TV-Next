@@ -9,6 +9,7 @@ export interface Channel {
   logo?: string | null;
   tvgId?: string | null;
   tvgName?: string;
+  channelNumber?: string;
   headers?: Record<string, string>;
   headersRequired?: boolean;
   timeshift?: LiveTimeshift | null;

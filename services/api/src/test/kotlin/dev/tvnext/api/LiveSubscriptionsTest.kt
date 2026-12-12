@@ -72,6 +72,23 @@ class LiveSubscriptionsTest {
         }
     }
 
+    @Test fun preservesOnlyDeclaredChannelNumbersInM3uAndGroups() {
+        val playlist = """
+            #EXTM3U
+            #EXTINF:-1 tvg-chno='007.2',News
+            https://example.org/a
+            #EXTINF:-1,No number
+            https://example.org/b
+            #EXTINF:-1 tvg-chno='1234567',Malformed number
+            https://example.org/c
+        """.trimIndent()
+        val imported = service.load(LiveImportRequest(playlist))
+        assertEquals(listOf("007.2", null, null), imported.channels.map { it.channelNumber })
+        assertEquals("News", imported.channels.first().name)
+        val grouped = """[{"name":"Live","channel":[{"name":"News","number":12,"urls":["https://example.org/a"]},{"name":"Kids","number":"002","urls":["https://example.org/b"]}]}]"""
+        assertEquals(listOf("12", "002"), service.load(LiveImportRequest(grouped)).channels.map { it.channelNumber })
+    }
+
     @Test fun retainsGuideAliasAndChannelTitleIndependentlyInNestedGroups() {
         val input = """[{"name":"News","channel":[{"name":"Mine","tvgId":"news.id","tvgName":"News HD","urls":["https://example.org/live"]}]}]"""
         val channel = service.load(LiveImportRequest(input)).channels.single()

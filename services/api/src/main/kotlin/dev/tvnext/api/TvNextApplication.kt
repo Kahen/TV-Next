@@ -23,7 +23,12 @@ fun main(args: Array<String>) {
 data class TextImportRequest(val content: String = "")
 data class Channel(val name: String, val url: String, val group: String, val logo: String? = null, val tvgId: String? = null, val headers: Map<String,String> = emptyMap(), val timeshift: LiveTimeshift? = null, val catchup: LiveCatchup? = null,
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    val tvgName: String? = null)
+    val tvgName: String? = null,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val channelNumber: String? = null)
+
+private val declaredChannelNumber = Regex("""[0-9]{1,6}(?:\.[0-9]{1,3})?""")
+internal fun channelNumber(raw: String?): String? = raw?.trim()?.takeIf(declaredChannelNumber::matches)
 data class PlaylistResponse(val channels: List<Channel>, val total: Int = channels.size,
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     val epgSuggestion: String? = null)
@@ -91,6 +96,7 @@ class PlaylistParser {
         var logo: String? = null
         var tvgId: String? = null
         var tvgName: String? = null
+        var number: String? = null
         var mediaHeaders = emptyMap<String,String>()
         var globalCatchup: LiveCatchup? = null
         var epgSuggestion: String? = null
@@ -124,6 +130,7 @@ class PlaylistParser {
                     logo = attrs["tvg-logo"]?.takeIf { safeHttpUri(it) != null }
                     tvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
                     tvgName = epgAlias(attrs["tvg-name"])
+                    number = channelNumber(attrs["tvg-chno"])
                     attrs["http-user-agent"]?.let { mediaHeaders = mediaHeaders + ("User-Agent" to it) }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
@@ -146,13 +153,14 @@ class PlaylistParser {
                     if (uri != null) {
                         if (channels.size >= MAX_CHANNELS) fail("Too many channels")
                         channels += Channel(name?.take(200) ?: (uri.host ?: "Stream"),
-                            stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup ?: globalCatchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(stream), tvgName = tvgName)
+                            stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup ?: globalCatchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(stream), tvgName = tvgName, channelNumber = number)
                     }
                     name = null
                     group = "Uncategorized"
                     logo = null
                     tvgId = null
                     tvgName = null
+                    number = null
                     mediaHeaders = emptyMap()
                     catchup = null
                 }
