@@ -291,8 +291,9 @@ test("keyboard users can skip navigation, identify active view and reach M3U fil
   await page.keyboard.press("Enter");
   await expect(page.locator("#main-content")).toBeFocused();
 
-  const playlist=page.getByRole("button",{name:/播放列表/});
-  const favorites=page.getByRole("button",{name:/我的收藏/});
+  const navigation=page.locator("aside.sidebar");
+  const playlist=navigation.getByRole("button",{name:/播放列表/});
+  const favorites=navigation.getByRole("button",{name:/我的收藏/});
   await expect(playlist).toHaveAttribute("aria-pressed","true");
   await favorites.click();
   await expect(favorites).toHaveAttribute("aria-pressed","true");
