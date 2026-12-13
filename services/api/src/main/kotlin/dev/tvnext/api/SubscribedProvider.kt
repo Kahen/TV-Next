@@ -56,7 +56,15 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val target = entry.urls.getOrNull(r.lineIndex)?.getOrNull(r.episodeIndex) ?: reject("Unsupported episode", HttpStatus.UNPROCESSABLE_ENTITY)
         val headers = header(site.path("header"))
         if (type !in setOf(3,4)) {
-            if (site.path("playUrl").asText("").isNotBlank()) reject("This site requires an external parser", HttpStatus.UNPROCESSABLE_ENTITY)
+            // Legacy XML/JSON sites put the selector on the site, not in playerContent.
+            val configuredSelector = site.path("playUrl")
+            if (!configuredSelector.isMissingNode && !configuredSelector.isNull) {
+                val selector = configuredSelector.textValue() ?: unsupportedParser()
+                if (selector.isNotBlank()) {
+                    val resolved = resolveExplicitParser(selector, site, target, deadline)
+                    return MediaPlayback(resolved, episode.name, line.name, r.siteKey, emptyMap())
+                }
+            }
             Subscriptions.httpUri(target)
             return MediaPlayback(target, episode.name, line.name, r.siteKey, headers)
         }
@@ -88,13 +96,9 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
             if (root.path("parse").asText() != "1" && root.path("jx").asText() != "1")
                 reject("JSON parser requires an explicit parse flag", HttpStatus.UNPROCESSABLE_ENTITY)
             if (root.hasNonNull("drm")) reject("Parser cannot resolve protected playback", HttpStatus.UNPROCESSABLE_ENTITY)
-            val resolver = jsonParser
-                ?: reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)
-            when {
-                namedParser -> resolver.resolve(parseSelector.removePrefix("parse:"), site.path("__subscriptionParses"), resultUrl, deadline)
-                inlineParser -> resolver.resolveInline(parseSelector.removePrefix("json:"), resultUrl, deadline)
-                else -> resolver.resolveDefault(site.path("__subscriptionParses"), resultUrl, deadline)
-            }
+            if (defaultParser) (jsonParser ?: unsupportedParser())
+                .resolveDefault(site.path("__subscriptionParses"), resultUrl, deadline)
+            else resolveExplicitParser(parseSelector, site, resultUrl, deadline)
         } else {
             if (root.path("parse").asInt(0) != 0 || root.path("jx").asInt(0) == 1 || parseSelector.isNotBlank())
                 reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)
@@ -107,6 +111,18 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
             ProviderSkipSegments.normalize(root.path("skips")), choices,
             selectedIndex.takeIf { index -> choices.any { it.index == index } })
     }
+
+    private fun resolveExplicitParser(selector: String, site: JsonNode, target: String, deadline: Long): String {
+        val resolver = jsonParser ?: unsupportedParser()
+        return when {
+            selector.startsWith("parse:") -> resolver.resolve(selector.removePrefix("parse:"), site.path("__subscriptionParses"), target, deadline)
+            selector.startsWith("json:") -> resolver.resolveInline(selector.removePrefix("json:"), target, deadline)
+            else -> unsupportedParser()
+        }
+    }
+
+    private fun unsupportedParser(): Nothing =
+        reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)
 
     private fun playbackUrl(node: JsonNode, index: Int): String = when {
         index < 0 -> ""
