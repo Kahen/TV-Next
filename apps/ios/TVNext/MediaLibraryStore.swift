@@ -907,16 +907,50 @@ final class MediaLibraryStore: ObservableObject {
         mediaControls?.invalidate()
     }
 
+    /// An otherwise-ready VOD may not report a finite duration until later.
+    struct QualityResume {
+        let item: ObjectIdentifier
+        let generation: Int
+        private var position: Double?
+
+        init(item: ObjectIdentifier, generation: Int, position: Double) {
+            self.item = item
+            self.generation = generation
+            self.position = position.isFinite && position >= 0 ? position : nil
+        }
+
+        mutating func consume(item: ObjectIdentifier, generation: Int, ready: Bool, duration: Double) -> Double? {
+            guard item == self.item, generation == self.generation, ready,
+                  duration.isFinite, duration > 0, let position else { return nil }
+            self.position = nil
+            return position < duration ? position : nil
+        }
+    }
+
+    private var pendingQualityResume: QualityResume?
+
+    private func restoreQualityPosition(for item: AVPlayerItem, generation: Int) {
+        guard generation == playbackGeneration, player.currentItem === item,
+              let position = pendingQualityResume?.consume(item: ObjectIdentifier(item), generation: generation,
+                                                           ready: item.status == .readyToPlay,
+                                                           duration: item.duration.seconds) else { return }
+        player.seek(to: CMTime(seconds: position, preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
     /// Status callbacks may arrive after another selection, clear or relay cancellation.
     /// Only the currently installed item may change UI state or seek the player.
     private func observe(_ item: AVPlayerItem, resume: Double?, qualityPosition: Double? = nil) {
+        let generation = playbackGeneration
+        pendingQualityResume = qualityPosition.map { QualityResume(item: ObjectIdentifier(item), generation: generation, position: $0) }
         resetMediaSelections()
         statusObservation?.invalidate()
         durationObservation?.invalidate()
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observed, _ in
             Task { @MainActor [weak self] in
-                guard let self, self.player.currentItem === observed else { return }
+                guard let self, self.playbackGeneration == generation, self.player.currentItem === observed else { return }
                 if observed.status == .failed {
+                    self.pendingQualityResume = nil
                     self.endPlaybackSpeedHold()
                     self.playbackError = "播放失败：媒体不可访问或编解码不受支持。可重试或选择其他媒体。"
                     self.updateSystemMetadata()
@@ -926,13 +960,8 @@ final class MediaLibraryStore: ObservableObject {
                     self.refreshIntroOutroMarkers(for: observed)
                     self.discoverAudioTracks(for: observed)
                     self.discoverEmbeddedSubtitles(for: observed)
-                    if let qualityPosition, qualityPosition.isFinite {
-                        let duration = observed.duration.seconds
-                        if duration.isFinite, qualityPosition >= 0, qualityPosition < duration {
-                            self.player.seek(to: CMTime(seconds: qualityPosition, preferredTimescale: 600),
-                                             toleranceBefore: .zero, toleranceAfter: .zero)
-                        }
-                    } else if let resume, resume.isFinite, resume >= 5 {
+                    self.restoreQualityPosition(for: observed, generation: generation)
+                    if let resume, resume.isFinite, resume >= 5 {
                         let duration = observed.duration.seconds
                         guard duration.isFinite, duration >= 60, duration - resume >= 15 else { return }
                         self.player.seek(to: CMTime(seconds: resume, preferredTimescale: 600))
@@ -951,7 +980,9 @@ final class MediaLibraryStore: ObservableObject {
         }
         durationObservation = item.observe(\.duration, options: [.initial, .new]) { [weak self] observed, _ in
             Task { @MainActor [weak self] in
-                self?.refreshIntroOutroMarkers(for: observed)
+                guard let self, self.playbackGeneration == generation, self.player.currentItem === observed else { return }
+                self.refreshIntroOutroMarkers(for: observed)
+                self.restoreQualityPosition(for: observed, generation: generation)
             }
         }
     }
