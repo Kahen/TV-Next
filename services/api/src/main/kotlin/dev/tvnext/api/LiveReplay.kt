@@ -16,12 +16,13 @@ data class LiveTimeshift(val url: String, val start: Long, val window: Long)
 data class LiveCatchup(val type: String = "append", val days: String = "7", val source: String = "",
     val regex: String = "", val replace: String = "")
 data class LiveReplayRequest(val channel: Channel, val time: Long = 0, val stop: Long? = null, val timezone: String = "UTC")
+internal data class ResolvedLiveReplay(val media: MediaRelayRequest, val hls: Boolean)
 data class LiveReplaySession(val path: String, val expiresAt: Long, val hls: Boolean, val time: Long)
 
 /** FongMi TimeshiftPlayback fetches a Result, whereas Catchup formats a media URL. */
 @Service
 class LiveReplay(private val mapper: ObjectMapper, private val transport: ProviderTransport) {
-    fun resolve(r: LiveReplayRequest, now: Long = System.currentTimeMillis()): MediaRelayRequest {
+    internal fun resolve(r: LiveReplayRequest, now: Long = System.currentTimeMillis()): ResolvedLiveReplay {
         Subscriptions.httpUri(r.channel.url)
         ProviderTransport.validateHeaders(r.channel.headers)
         val shift = r.channel.timeshift
@@ -45,12 +46,16 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
             if (header.isObject && header.fields().asSequence().any { !it.value.isTextual }) fail("Invalid timeshift headers", HttpStatus.BAD_GATEWAY)
             val headers = if (header.isObject) header.fields().asSequence().associate { it.key to it.value.asText() } else emptyMap()
             ProviderTransport.validateHeaders(headers)
-            return MediaRelayRequest(url, headers)
+            return resolved(url, headers, root.path("format").textValue())
         }
-        if (r.time == 0L && r.stop == null) return MediaRelayRequest(r.channel.url, r.channel.headers)
+        if (r.time == 0L && r.stop == null) return resolved(r.channel.url, r.channel.headers)
         val catchup = r.channel.catchup ?: pltvCatchup(r.channel.url) ?: fail("This channel does not declare programme catchup", HttpStatus.UNPROCESSABLE_ENTITY)
-        return MediaRelayRequest(catchupUrl(r.channel.url, catchup, r.time, r.stop ?: now, r.timezone, now), r.channel.headers)
+        return resolved(catchupUrl(r.channel.url, catchup, r.time, r.stop ?: now, r.timezone, now), r.channel.headers)
     }
+
+    private fun resolved(url: String, headers: Map<String, String>, format: String? = null): ResolvedLiveReplay =
+        ResolvedLiveReplay(MediaRelayRequest(url, headers),
+            isHlsMimeType(format) || java.net.URI(url).path.lowercase().endsWith(".m3u8"))
 
     companion object {
         private const val MAX_RESULT_VARIANTS = 32
@@ -198,8 +203,8 @@ class LiveReplayController(private val accounts: HomeAccounts, private val repla
     fun replay(@RequestHeader("Authorization", required = false) auth: String?, @RequestBody r: LiveReplayRequest, response: jakarta.servlet.http.HttpServletResponse): LiveReplaySession {
         response.setHeader("Cache-Control", "no-store, private")
         val principal = accounts.principal(auth) // Authorize before provider I/O.
-        val media = replay.resolve(r)
-        val result = relay.create(principal, media)
-        return LiveReplaySession(result.path, result.expiresAt, java.net.URI(media.url).path.lowercase().endsWith(".m3u8"), r.time)
+        val resolved = replay.resolve(r)
+        val result = relay.create(principal, resolved.media)
+        return LiveReplaySession(result.path, result.expiresAt, resolved.hls, r.time)
     }
 }

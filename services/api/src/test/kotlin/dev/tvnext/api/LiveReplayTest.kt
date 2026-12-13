@@ -35,8 +35,9 @@ class LiveReplayTest {
         val result=LiveReplay(mapper,transport).resolve(LiveReplayRequest(Channel("Live",live,"Live",headers=mapOf("Cookie" to "live-only"),timeshift=shift),time),now)
         assertEquals(golden.path("expectedEndpoint").asText(),transport.called.toString())
         assertTrue(transport.suppliedHeaders!!.isEmpty())
-        assertEquals("https://example.org/replay.m3u8",result.url)
-        assertEquals(mapOf("Cookie" to "replay-only"),result.headers)
+        assertEquals("https://example.org/replay.m3u8",result.media.url)
+        assertEquals(mapOf("Cookie" to "replay-only"),result.media.headers)
+        assertTrue(result.hls)
     }
     @Test fun timeshiftSelectsTheOriginalFongMiUrlVariantWithoutTryingOtherUrls() {
         val channel = Channel("Live", live, "Live", headers=mapOf("Cookie" to "live-only"), timeshift=shift)
@@ -52,12 +53,34 @@ class LiveReplayTest {
             // Use the new response forms for both a seek and the return-to-live sentinel.
             for (whenToPlay in listOf(time, 0L)) {
                 val result = replay.resolve(LiveReplayRequest(channel, whenToPlay), now)
-                assertEquals("https://example.org/$selected", result.url)
-                assertEquals(mapOf("Cookie" to "replay-only"), result.headers)
+                assertEquals("https://example.org/$selected", result.media.url)
+                assertEquals(mapOf("Cookie" to "replay-only"), result.media.headers)
                 assertTrue(transport.suppliedHeaders?.isEmpty() == true)
                 assertEquals(LiveReplay.timeshiftUrl(shift,whenToPlay,now), transport.called.toString())
             }
         }
+    }
+
+    @Test fun timeshiftUsesAnExplicitHlsFormatForAnExtensionlessResult() {
+        val url = "https://example.org/variant?signature=a%2Bb"
+        val channel = Channel("Live", "https://example.org/live.m3u8", "Live", timeshift = shift)
+        val transport = Transport()
+        val resolver = LiveReplay(mapper, transport)
+        for (position in listOf(time, 0L)) {
+            for ((format, hls) in listOf(
+                "\"application/vnd.apple.mpegurl\"" to true,
+                "\" Audio/X-MpegURL \"" to true,
+                "\"video/mp4\"" to false, "null" to false, "{}" to false
+            )) {
+                transport.body = """{"url":"$url","format":$format}"""
+                val result = resolver.resolve(LiveReplayRequest(channel, position), now)
+                assertEquals(url, result.media.url)
+                assertEquals(hls, result.hls)
+                assertTrue(transport.suppliedHeaders?.isEmpty() == true)
+            }
+        }
+        transport.body = """{"url":"$url","format":"application/vnd.apple.mpegurl","playUrl":"parse:owned"}"""
+        assertFailsWith<ResponseStatusException> { resolver.resolve(LiveReplayRequest(channel, time), now) }
     }
 
     @Test fun timeshiftDoesNotFallbackFromInvalidOrUnplayableVariants() {
@@ -198,7 +221,7 @@ class LiveReplayTest {
     @Test fun programmeCatchupDoesNotCallTimeshiftRpc() {
         val transport=Transport()
         val result=LiveReplay(mapper,transport).resolve(LiveReplayRequest(Channel("Live",live,"Live",timeshift=shift,catchup=catchup),time,stop,"Asia/Hong_Kong"),now)
-        assertNull(transport.called);assertEquals(golden.path("expectedHongKong").asText(),result.url)
+        assertNull(transport.called);assertEquals(golden.path("expectedHongKong").asText(),result.media.url)
     }
     @Test fun m3uAndNestedJsonRetainCatchupAndTimeshiftWithoutCrossChannelBleed() {
         val m3u=PlaylistParser().parse("#EXTM3U catchup=\"append\" catchup-source=\"?b={utc:0}\"\n#EXTINF:-1,One\nhttps://example.org/a\n#EXTINF:-1 catchup=\"default\" catchup-source=\"https://example.org/b?time={utc:0}\",Two\nhttps://example.org/b\n#EXTINF:-1,Three\nhttps://example.org/c")
@@ -225,7 +248,7 @@ class LiveReplayTest {
         val end = begin + 1_800_000
         val transport = Transport()
         val replay = LiveReplay(mapper, transport)
-        fun replayUrl(ch: Channel) = replay.resolve(LiveReplayRequest(ch, begin, end, "Asia/Hong_Kong"), end).url
+        fun replayUrl(ch: Channel) = replay.resolve(LiveReplayRequest(ch, begin, end, "Asia/Hong_Kong"), end).media.url
         assertEquals("https://example.org/iptv/TVOD/news.m3u8?token=x%2By&marker=/PLTV/&playseek=20261025150000-20261025153000", replayUrl(signed))
         assertEquals("https://example.org/TVOD/news.m3u8?playseek=20261025150000-20261025153000", replayUrl(plain.copy(catchup = null)))
         assertEquals("https://example.org/PLTV/sports.m3u8?custom=${begin / 1000}", replayUrl(explicit))
