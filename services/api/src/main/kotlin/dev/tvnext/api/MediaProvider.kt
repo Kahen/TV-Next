@@ -65,8 +65,11 @@ data class MediaPlayback(
     val subtitles: List<PlaybackResource> = emptyList(),
     val danmaku: List<PlaybackResource> = emptyList(),
     val timeshift: LiveTimeshift? = null,
-    val skipSegments: List<PlaybackSkipSegment> = emptyList()
+    val skipSegments: List<PlaybackSkipSegment> = emptyList(),
+    val qualities: List<PlaybackQuality> = emptyList(),
+    val selectedQualityIndex: Int? = null
 )
+data class PlaybackQuality(val index: Int, val name: String)
 data class PlaybackResource(val name: String, val url: String, val lang: String? = null)
 data class MediaContent(val categories: List<MediaCategory>, val entries: List<MediaEntry>)
 data class MediaEntry(

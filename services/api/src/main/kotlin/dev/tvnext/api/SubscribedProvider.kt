@@ -13,7 +13,8 @@ import org.springframework.web.server.ResponseStatusException
 
 data class SiteRequest(val content: String = "", val url: String = "", val siteKey: String = "", val categoryId: String? = null,
     val query: String? = null, val vodId: String? = null, val page: Int = 1, val lineIndex: Int = 0,
-    val episodeIndex: Int = 0, val action: String? = null, val filters: Map<String, String> = emptyMap(), val quick: Boolean = false, val bypassCache: Boolean = false)
+    val episodeIndex: Int = 0, val action: String? = null, val filters: Map<String, String> = emptyMap(), val quick: Boolean = false, val bypassCache: Boolean = false,
+    val quality: PlaybackQuality? = null)
 data class ProviderPage(val categories: List<MediaCategory>, val items: List<MediaItem>, val total: Int, val page: Int,
     val pageSize: Int, val hasMore: Boolean, val provider: String, val filters: JsonNode)
 
@@ -45,6 +46,8 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
     fun play(r: SiteRequest): MediaPlayback {
         val site = site(r)
         val type = site.path("type").asInt()
+        if (r.quality != null && (type != 4 || r.quality.index !in 0 until 32 ||
+                    qualityName(r.quality.name) != r.quality.name)) reject("Invalid playback quality")
         val deadline = System.nanoTime() + 15_000_000_000L
         val data = parser.read(fetch(site, "detail", r, deadline=deadline).toString(), type in setOf(3,4), true)
         val entry = data.entries.firstOrNull { it.item.id == r.vodId } ?: reject("Unknown video", HttpStatus.NOT_FOUND)
@@ -71,14 +74,16 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
                 (jx.isMissingNode || jx.isNull || jx.asText() == "0") &&
                 matchesSubscriptionParserFlag(root.path("flag"), line.name, site.path("__spiderFlags"))))
         val usesJsonParser = namedParser || inlineParser || defaultParser
-        val resultUrl = root.path("url").let { node ->
-            when {
-                node.isTextual -> node.asText()
-                node.isArray -> node.get(1)?.asText().orEmpty() // UrlAdapter: name,url,name,url
-                node.isObject -> node.path("values").get(node.path("position").asInt(0))?.path("v")?.asText().orEmpty()
-                else -> ""
-            }
-        }
+        val urls = root.path("url")
+        val defaultIndex = if (urls.isObject) urls.path("position").asInt(0) else 0
+        val directQuality = type == 4 && hasNoSelector && !usesJsonParser &&
+            directFlag(root.path("parse")) && directFlag(jx) && !root.hasNonNull("drm")
+        val choices = if (directQuality) playbackQualities(urls) else emptyList()
+        val selectedIndex = r.quality?.let { quality ->
+            if (quality !in choices) reject("Playback quality is unavailable or has changed", HttpStatus.UNPROCESSABLE_ENTITY)
+            quality.index
+        } ?: defaultIndex
+        val resultUrl = playbackUrl(urls, selectedIndex)
         val activeUrl = if (usesJsonParser) {
             if (root.path("parse").asText() != "1" && root.path("jx").asText() != "1")
                 reject("JSON parser requires an explicit parse flag", HttpStatus.UNPROCESSABLE_ENTITY)
@@ -99,8 +104,42 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val resultHeaders = if (!usesJsonParser) header(root.path("header")).ifEmpty { headers } else emptyMap()
         return MediaPlayback(activeUrl, episode.name, line.name, r.siteKey, resultHeaders,
             resources(root.path("subs")), resources(root.path("danmaku")), LiveReplay.timeshift(root.path("timeshift"), mapper),
-            ProviderSkipSegments.normalize(root.path("skips")))
+            ProviderSkipSegments.normalize(root.path("skips")), choices,
+            selectedIndex.takeIf { index -> choices.any { it.index == index } })
     }
+
+    private fun playbackUrl(node: JsonNode, index: Int): String = when {
+        index < 0 -> ""
+        node.isTextual && index == 0 -> node.asText()
+        node.isArray && index < node.size() / 2 -> node.get(index * 2 + 1)?.asText().orEmpty()
+        node.isObject -> node.path("values").get(index)?.path("v")?.asText().orEmpty()
+        else -> ""
+    }
+
+    private fun directFlag(node: JsonNode): Boolean = node.isMissingNode || node.isNull || node.asText() == "0"
+
+    private fun qualityName(raw: String): String? = raw.trim().takeIf {
+        it.isNotEmpty() && it.length <= 80 && it.none(Char::isISOControl)
+    }
+
+    private fun playbackQualities(node: JsonNode): List<PlaybackQuality> {
+        val count = when {
+            node.isArray -> node.size() / 2
+            node.isObject && node.path("values").isArray -> node.path("values").size()
+            else -> 0
+        }
+        if (count !in 2..32) return emptyList()
+        val safe = (0 until count).mapNotNull { index ->
+            val row = if (node.isArray) node.path(index * 2) else node.path("values").path(index).path("n")
+            val name = row.textValue()?.let(::qualityName) ?: return@mapNotNull null
+            val url = playbackUrl(node, index)
+            if (runCatching { Subscriptions.httpUri(url) }.isFailure) return@mapNotNull null
+            PlaybackQuality(index, name)
+        }
+        val counts = safe.groupingBy { it.name }.eachCount()
+        return safe.filter { counts[it.name] == 1 }.takeIf { it.size >= 2 }.orEmpty()
+    }
+
     fun action(r: SiteRequest): JsonNode {
         val site = site(r)
         if (site.path("type").asInt() != 4) reject("Only HTTP Spider actions are supported",HttpStatus.UNPROCESSABLE_ENTITY)
