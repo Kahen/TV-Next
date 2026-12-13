@@ -30,8 +30,15 @@ existing device-private catalog/search cache.
 
 Returned direct HTTP(S) playback goes through the existing media model and
 capability relay paths. Unimplemented parser/WebView chains are still rejected.
-This first bridge uses fresh instances per invocation. Interactive actions,
-stateful cloud login/session reuse, plugin `proxy://` or Android-loopback media,
+Each request still uses a fresh instance. A playback request runs detail
+selection and `playerContent` in the **same** short-lived host session so the
+provider can carry in-memory detail state into playback. This follows
+[original SiteApi detail](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/SiteApi.java#L153-L156)
+and [player](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/SiteApi.java#L220-L224)
+lookups, and the [host's reusable loaded instance](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/server/process/SpiderTest.java#L317-L333).
+A missing or invalid episode never invokes the player. Session data is not
+reused across HTTP requests or users. Interactive actions, persistent cloud
+login, plugin `proxy://` or Android-loopback media,
 live callbacks, arbitrary uploads, file access, JS/Python/Node entry points and
 runtime installation are **not supported**. A stateless contract test does not
 establish actual site compatibility.
@@ -84,7 +91,7 @@ do not interrupt its thread.
 Tests emulate the pinned original session state machine and verify all five
 operation mappings, opaque IDs, inherited JAR/flags, auth/revocation, binding
 changes, invalid session tokens, timeout/interruption, error redaction, cleanup,
-and client capability selection. These are **synthetic HTTP contract tests**.
+same-instance detail/player ordering and the shared deadline. These are **synthetic HTTP contract tests**.
 
 The real supplied subscription loads through the built API in
 [run 40675302304](https://github.com/Kahen/TV-Next/actions/runs/40675302304):

@@ -67,6 +67,36 @@ class AndroidSpiderBridge(private val mapper: ObjectMapper, private val transpor
 
     fun invoke(spec: SpiderSpec, op: String, request: SiteRequest, extra: Map<String,String> = emptyMap(), requestDeadline: Long = Long.MAX_VALUE): JsonNode {
         if (op !in setOf("home", "category", "search", "detail", "play")) fail("Unsupported Spider method", HttpStatus.UNPROCESSABLE_ENTITY)
+        return withSession(spec, requestDeadline) { run ->
+            when (op) {
+                "home" -> {
+                    val root = run("home", listOf(true), false)
+                    if (root.path("list").isMissingNode || root.path("list").isEmpty) {
+                        val videos = run("homeVod", emptyList(), true)
+                        if (videos.path("list").isArray) (root as ObjectNode).set<JsonNode>("list", videos.path("list"))
+                    }
+                    root
+                }
+                "category" -> run("category", listOf(requireNotNull(request.categoryId), request.page.toString(), true, request.filters), false)
+                "search" -> run("search", listOf(requireNotNull(request.query).trim(), request.quick, request.page.toString()), false)
+                "detail" -> run("detail", listOf(listOf(requireNotNull(request.vodId))), false)
+                "play" -> run("play", listOf(requireNotNull(extra["flag"]), requireNotNull(extra["play"]), spec.flags), false)
+                // Interactive/action side effects require a separate permission/UI contract.
+                else -> fail("Unsupported Spider method", HttpStatus.UNPROCESSABLE_ENTITY)
+            }
+        }
+    }
+
+    // Keep the catalog-selected opaque episode in the same initialized host instance.
+    internal fun playEpisode(spec: SpiderSpec, vodId: String, deadline: Long,
+        select: (JsonNode) -> SelectedSubscriptionEpisode): Pair<SelectedSubscriptionEpisode, JsonNode> =
+        withSession(spec, deadline) { run ->
+            val episode = select(run("detail", listOf(listOf(vodId)), false))
+            episode to run("play", listOf(episode.line, episode.target, spec.flags), false)
+        }
+
+    private fun <T> withSession(spec: SpiderSpec, requestDeadline: Long,
+        execute: ((String, List<Any>, Boolean) -> JsonNode) -> T): T {
         if (!policy.allows(spec)) fail("Spider binding is not enabled on this server", HttpStatus.UNPROCESSABLE_ENTITY)
         if (Thread.currentThread().isInterrupted) fail("Spider request cancelled", HttpStatus.REQUEST_TIMEOUT)
         if (!permits.tryAcquire()) fail("Spider concurrency limit", HttpStatus.TOO_MANY_REQUESTS)
@@ -105,22 +135,7 @@ class AndroidSpiderBridge(private val mapper: ObjectMapper, private val transpor
             }
             val loaded = await(exchange("/load", "POST", mapOf("api" to spec.api, "ext" to spec.ext, "jar" to spec.jar, "timeout" to 8)), "loaded")
             if (!loaded.path("loaded").asBoolean(false)) fail("Spider host did not load provider")
-            return when (op) {
-                "home" -> {
-                    val root = run("home", listOf(true))
-                    if (root.path("list").isMissingNode || root.path("list").isEmpty) {
-                        val videos = run("homeVod", emptyList(), true)
-                        if (videos.path("list").isArray) (root as ObjectNode).set<JsonNode>("list", videos.path("list"))
-                    }
-                    root
-                }
-                "category" -> run("category", listOf(requireNotNull(request.categoryId), request.page.toString(), true, request.filters))
-                "search" -> run("search", listOf(requireNotNull(request.query).trim(), request.quick, request.page.toString()))
-                "detail" -> run("detail", listOf(listOf(requireNotNull(request.vodId))))
-                "play" -> run("play", listOf(requireNotNull(extra["flag"]), requireNotNull(extra["play"]), spec.flags))
-                // Interactive/action side effects require a separate permission/UI contract.
-                else -> fail("Unsupported Spider method", HttpStatus.UNPROCESSABLE_ENTITY)
-            }
+            return execute(::run)
         } catch (error: InterruptedException) {
             Thread.currentThread().interrupt()
             fail("Spider request cancelled", HttpStatus.REQUEST_TIMEOUT)
