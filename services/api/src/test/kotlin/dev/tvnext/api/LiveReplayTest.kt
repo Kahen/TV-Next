@@ -114,6 +114,14 @@ class LiveReplayTest {
             """{"url":"https://example.org/a","drm":{}}""", """{"url":"https://example.org/a","header":[]}""", """{"url":"https://example.org/a","header":{"Cookie":{}}}""")
             .forEach { body -> assertFailsWith<ResponseStatusException> { LiveReplay(mapper,Transport(body)).resolve(LiveReplayRequest(Channel("Live",live,"Live",timeshift=shift),time),now) } }
     }
+    @Test fun goingLiveUsesPlaylistHlsHintButCatchupDoesNotInheritIt() {
+        val service = LiveReplay(mapper, ProviderTransport())
+        val channel = Channel("Owned", "https://example.org/live", "Live", hlsHint = true,
+            catchup = LiveCatchup(type = "default", days = "7", source = "https://example.org/archive.mp4?t={utc:0}"))
+        assertTrue(service.resolve(LiveReplayRequest(channel), now).hls)
+        assertFalse(service.resolve(LiveReplayRequest(channel, time, stop), now).hls)
+    }
+
     @Test fun catchupUsesOriginalAppendReplacementAndExplicitTimezone() {
         assertEquals(golden.path("expectedHongKong").asText(),LiveReplay.catchupUrl(live,catchup,time,stop,"Asia/Hong_Kong",now))
         assertEquals(golden.path("expectedUTC").asText(),LiveReplay.catchupUrl(live,catchup.copy(source=catchup.source.replace("yyyyMMddHHmmss}","yyyyMMddHHmmss|UTC}")),time,stop,"Asia/Hong_Kong",now))

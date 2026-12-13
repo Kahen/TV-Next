@@ -44,6 +44,44 @@ class LiveSubscriptionsTest {
         assertEquals(Channel("New Channel", "https://three.example/live", "Uncategorized"), next)
         assertEquals(Channel("bare.example", "https://bare.example/live", "Uncategorized"), bare)
     }
+    @Test fun originalManifestOptionsOnlyMarkTheCorrespondingClearHlsLine() {
+        val input = """
+            #EXTM3U
+            #EXTINF:-1,News
+            #KODIPROP:inputstream.adaptive.manifest_type=hls
+            https://owned.example/live
+            https://owned.example/alternate
+            #EXTINF:-1,Music
+            format=application/vnd.apple.mpegurl
+            https://owned.example/music
+            #EXTINF:-1,DASH
+            #KODIPROP:inputstream.adaptive.manifest_type=mpd
+            https://owned.example/dash
+            #EXTINF:-1,Protected
+            #KODIPROP:inputstream.adaptive.manifest_type=hls
+            #KODIPROP:inputstream.adaptive.license_type=widevine
+            https://owned.example/protected
+            #EXTINF:-1,Invalid
+            format=hls
+            javascript:alert(1)
+            https://owned.example/fallback
+        """.trimIndent()
+        val channels = service.load(LiveImportRequest(input)).channels
+        assertEquals(listOf(true, null, true, null, null, null), channels.map { it.hlsHint })
+        assertEquals(listOf("News", "News", "Music", "DASH", "Protected", "owned.example"), channels.map { it.name })
+        assertEquals("https://owned.example/live", channels.first().url)
+    }
+    @Test fun syncedLibraryKeepsOnlyTheLiteralTrueHlsHint() {
+        val raw = mapper.readTree("""{"version":1,"channels":[
+            {"name":"Valid","url":"https://owned.example/live","group":"News","hlsHint":true},
+            {"name":"String","url":"https://owned.example/text","group":"News","hlsHint":"true"},
+            {"name":"False","url":"https://owned.example/false","group":"News","hlsHint":false}
+        ],"favorites":[],"recent":[],"positions":{}}""")
+        val channels = LibrarySync(org.springframework.jdbc.core.JdbcTemplate(), mapper).normalize(raw).path("channels")
+        assertTrue(channels[0].path("hlsHint").booleanValue())
+        assertFalse(channels[1].has("hlsHint"))
+        assertFalse(channels[2].has("hlsHint"))
+    }
     @Test fun utf8SignatureKeepsExtendedPlaylistRoutingReplayAndGrouping() {
         val input = "\uFEFF#EXTM3U catchup-source=\"?start={utc:0}\"\r\n" +
             "#EXTGRP:Sports\r\n#EXTINF:-1 tvg-id=\"stadium\",Stadium\r\nhttps://example.org/a\r\n" +

@@ -79,3 +79,11 @@ display name, group, guide metadata, number and declared catchup template, in
 source order. The API consumes request headers per URL; it does not copy a
 line's Cookie, Referer or other headers to its alternatives. Import remains
 HTTP(S)-only; the native offline parser does not implement header directives.
+
+For clear streams, the API recognizes `format=hls` and
+`#KODIPROP:inputstream.adaptive.manifest_type=hls` from
+[FongMi's stream settings](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/parser/LiveParser.java#L266-L271).
+The Web library preserves this HLS hint across reloads and synchronized
+snapshots, so URLs without a file extension still use HLS playback.
+The hint belongs to one URL and is never inherited by alternate lines or
+catchup URLs. This does not add DASH, DRM or a native Apple MIME override.

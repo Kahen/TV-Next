@@ -76,6 +76,7 @@ class LibrarySync(private val db: JdbcTemplate, private val mapper: ObjectMapper
         raw.path("tvgId").takeIf { it.isTextual }?.let { out.put("tvgId",it.asText().take(150)) }
         epgAlias(raw.path("tvgName").takeIf { it.isTextual }?.asText())?.let { out.put("tvgName", it) }
         channelNumber(raw.path("channelNumber").takeIf { it.isTextual }?.asText())?.let { out.put("channelNumber", it) }
+        if (raw.path("hlsHint").booleanValue()) out.put("hlsHint",true)
         // Never upload access cookies, bearer tokens, or arbitrary playback header maps.
         val safe=out.putObject("headers");var omitted=raw.path("headersRequired").asBoolean(false)
         raw.path("headers").takeIf { it.isObject }?.fields()?.forEach { (key,value) ->
