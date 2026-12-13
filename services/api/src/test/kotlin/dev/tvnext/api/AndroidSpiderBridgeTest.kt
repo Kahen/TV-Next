@@ -21,6 +21,8 @@ class AndroidSpiderBridgeTest {
         var failLoad = false
         var malformedResult = false
         var badSession = false
+        var requireDetailBeforePlay = false
+        private var deliveredDetail = false
         private var loading = true
         var currentMethod = ""
         val results = mapOf(
@@ -38,13 +40,18 @@ class AndroidSpiderBridgeTest {
             sessions += headers
             return when {
                 method == "DELETE" -> "{}"
-                uri.path.endsWith("/load") -> { loading=true; """{"state":"loading"}""" }
+                uri.path.endsWith("/load") -> { loading=true;deliveredDetail=false; """{"state":"loading"}""" }
                 uri.path.endsWith("/run") -> {
                     loading=false;currentMethod=mapper.readTree(body).path("method").asText()
-                    """{"state":"running"}"""
+                    if (currentMethod == "play" && requireDetailBeforePlay && !deliveredDetail)
+                        """{"state":"error","result":"private state lost"}"""
+                    else """{"state":"running"}"""
                 }
                 method == "GET" -> if (loading) mapper.writeValueAsString(mapOf("state" to if(failLoad) "error" else "loaded","loaded" to !failLoad,"result" to "private stack token"))
-                    else mapper.writeValueAsString(mapOf("state" to "done","result" to if(malformedResult) "{} {}" else results[currentMethod]))
+                    else {
+                        if (currentMethod == "detail") deliveredDetail = true
+                        mapper.writeValueAsString(mapOf("state" to "done","result" to if(malformedResult) "{} {}" else results[currentMethod]))
+                    }
                 else -> mapper.writeValueAsString(mapOf("session" to if(badSession) "../secret" else sid))
             }
         }
@@ -137,8 +144,8 @@ class AndroidSpiderBridgeTest {
         // Failed transports release permits as well as successful invocations.
         assertEquals(502,assertFailsWith<ResponseStatusException> { bridge.invoke(spec,"home",SiteRequest()) }.statusCode.value())
     }
-    @Test fun subscribedProviderRoutesApprovedOpaqueEpisodesThroughAndroidInsteadOfHttpApis() {
-        val host=Host();val policy=policy()
+    @Test fun subscribedPlaybackUsesOneInitializedInstanceForDetailAndPlayer() {
+        val host=Host().apply { requireDetailBeforePlay=true };val policy=policy()
         val content=mapper.writeValueAsString(mapOf("spider" to spec.jar,"flags" to spec.flags,"sites" to listOf(mapOf("key" to spec.key,"type" to 3,"api" to spec.api,"ext" to mapper.readTree(spec.ext)))))
         val subscriptions=Subscriptions(mapper,host,policy)
         assertEquals("android-spider",subscriptions.load(SubscriptionRequest(content)).sites.single().support)
@@ -146,6 +153,42 @@ class AndroidSpiderBridgeTest {
         val request=SiteRequest(content=content,siteKey=spec.key,vodId="v1")
         assertTrue(provider.requiresAuthentication(request))
         assertTrue(provider.detail(request).lines.single().episodes.single().playable)
-        assertEquals("https://cdn.example/own.m3u8",provider.play(request).url)
+        host.calls.clear()
+        host.sessions.clear()
+        val played = provider.play(request)
+        assertEquals("https://cdn.example/own.m3u8", played.url)
+        assertEquals("E1", played.name)
+        assertEquals("line", played.lineName)
+        val operations = host.calls.filter { it.second.endsWith("/run") }.map { it.third!! }
+        assertEquals(listOf("detail", "play"), operations.map { it.path("method").asText() })
+        assertEquals(mapper.readTree("""[["v1"]]"""), operations[0].path("args"))
+        assertEquals(mapper.readTree("""["line","opaque-id",["own"]]"""), operations[1].path("args"))
+        assertEquals(1, host.calls.count { it.first == "POST" && it.second == "/spider-api" })
+        assertEquals(1, host.calls.count { it.second.endsWith("/load") })
+        assertTrue(host.sessions.drop(1).all { it["X-Spider-Session"] == sid })
+        assertEquals(1, host.calls.count { it.first == "DELETE" })
+        assertEquals("DELETE", host.calls.last().first)
+
+        host.calls.clear()
+        assertEquals(400, assertFailsWith<ResponseStatusException> {
+            provider.play(request.copy(episodeIndex = 4))
+        }.statusCode.value())
+        assertEquals(listOf("detail"), host.calls.filter { it.second.endsWith("/run") }.map { it.third!!.path("method").asText() })
+        assertEquals("DELETE", host.calls.last().first)
+    }
+
+    @Test fun playbackDoesNotSendPlayerAfterTheSharedDeadlineAndClosesTheHostSession() {
+        val host = Host().apply { requireDetailBeforePlay = true }
+        var clock = 0L
+        val bridge = bridge(host).apply { nanoTime = { clock } }
+        val error = assertFailsWith<ResponseStatusException> {
+            bridge.playEpisode(spec, "v1", 1_000_000_000L) {
+                clock = 1_000_000_000L
+                SelectedSubscriptionEpisode("E1", "line", "opaque-id")
+            }
+        }
+        assertEquals(504, error.statusCode.value())
+        assertEquals(listOf("detail"), host.calls.filter { it.second.endsWith("/run") }.map { it.third!!.path("method").asText() })
+        assertEquals("DELETE", host.calls.last().first)
     }
 }

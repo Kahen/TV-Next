@@ -15,6 +15,7 @@ data class SiteRequest(val content: String = "", val url: String = "", val siteK
     val query: String? = null, val vodId: String? = null, val page: Int = 1, val lineIndex: Int = 0,
     val episodeIndex: Int = 0, val action: String? = null, val filters: Map<String, String> = emptyMap(), val quick: Boolean = false, val bypassCache: Boolean = false,
     val quality: PlaybackQuality? = null)
+internal data class SelectedSubscriptionEpisode(val name: String, val line: String, val target: String)
 data class ProviderPage(val categories: List<MediaCategory>, val items: List<MediaItem>, val total: Int, val page: Int,
     val pageSize: Int, val hasMore: Boolean, val provider: String, val filters: JsonNode)
 
@@ -48,13 +49,19 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val type = site.path("type").asInt()
         if (r.quality != null && (type != 4 || r.quality.index !in 0 until 32 ||
                     qualityName(r.quality.name) != r.quality.name)) reject("Invalid playback quality")
-        val deadline = System.nanoTime() + 15_000_000_000L
-        val data = parser.read(fetch(site, "detail", r, deadline=deadline).toString(), type in setOf(3,4), true)
-        val entry = data.entries.firstOrNull { it.item.id == r.vodId } ?: reject("Unknown video", HttpStatus.NOT_FOUND)
-        val line = entry.lines.getOrNull(r.lineIndex) ?: reject("Invalid lineIndex")
-        val episode = line.episodes.getOrNull(r.episodeIndex) ?: reject("Invalid episodeIndex")
-        val target = entry.urls.getOrNull(r.lineIndex)?.getOrNull(r.episodeIndex) ?: reject("Unsupported episode", HttpStatus.UNPROCESSABLE_ENTITY)
         val headers = header(site.path("header"))
+        val deadline = System.nanoTime() + 15_000_000_000L
+        val (selected, playerResult) = if (type == 3) {
+            val vodId = r.vodId?.takeIf { it.isNotBlank() } ?: reject("Missing Spider request argument")
+            val bridge = androidSpider
+                ?: reject("This site requires a server Spider adapter", HttpStatus.UNPROCESSABLE_ENTITY)
+            bridge.playEpisode(SpiderSpec.from(site, flags=site.path("__spiderFlags")), vodId, deadline) {
+                selectEpisode(it, type, r)
+            }
+        } else {
+            selectEpisode(fetch(site, "detail", r, deadline=deadline), type, r) to null
+        }
+        val (episodeName, lineName, target) = selected
         if (type !in setOf(3,4)) {
             // Legacy XML/JSON sites put the selector on the site, not in playerContent.
             val configuredSelector = site.path("playUrl")
@@ -62,13 +69,13 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
                 val selector = configuredSelector.textValue() ?: unsupportedParser()
                 if (selector.isNotBlank()) {
                     val resolved = resolveExplicitParser(selector, site, target, deadline)
-                    return MediaPlayback(resolved, episode.name, line.name, r.siteKey, emptyMap())
+                    return MediaPlayback(resolved, episodeName, lineName, r.siteKey, emptyMap())
                 }
             }
             Subscriptions.httpUri(target)
-            return MediaPlayback(target, episode.name, line.name, r.siteKey, headers)
+            return MediaPlayback(target, episodeName, lineName, r.siteKey, headers)
         }
-        val root = fetch(site, "play", r, mapOf("play" to target, "flag" to line.name),deadline)
+        val root = playerResult ?: fetch(site, "play", r, mapOf("play" to target, "flag" to lineName),deadline)
         val rawSelector = root.path("playUrl")
         val parseSelector = rawSelector.asText("")
         val namedParser = parseSelector.startsWith("parse:")
@@ -80,7 +87,7 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val defaultParser = hasNoSelector && (jx.asText() == "1" ||
             (root.path("parse").asText() == "1" &&
                 (jx.isMissingNode || jx.isNull || jx.asText() == "0") &&
-                matchesSubscriptionParserFlag(root.path("flag"), line.name, site.path("__spiderFlags"))))
+                matchesSubscriptionParserFlag(root.path("flag"), lineName, site.path("__spiderFlags"))))
         val usesJsonParser = namedParser || inlineParser || defaultParser
         val urls = root.path("url")
         val defaultIndex = if (urls.isObject) urls.path("position").asInt(0) else 0
@@ -106,11 +113,21 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
             resultUrl
         }
         val resultHeaders = if (!usesJsonParser) header(root.path("header")).ifEmpty { headers } else emptyMap()
-        return MediaPlayback(activeUrl, episode.name, line.name, r.siteKey, resultHeaders,
+        return MediaPlayback(activeUrl, episodeName, lineName, r.siteKey, resultHeaders,
             resources(root.path("subs")), resources(root.path("danmaku")), LiveReplay.timeshift(root.path("timeshift"), mapper),
             ProviderSkipSegments.normalize(root.path("skips")), choices,
             selectedIndex.takeIf { index -> choices.any { it.index == index } },
             hlsHint = true.takeIf { !usesJsonParser && !root.hasNonNull("drm") && isHlsMimeType(root.path("format").textValue()) })
+    }
+
+    private fun selectEpisode(root: JsonNode, type: Int, r: SiteRequest): SelectedSubscriptionEpisode {
+        val data = parser.read(root.toString(), type in setOf(3,4), true)
+        val entry = data.entries.firstOrNull { it.item.id == r.vodId } ?: reject("Unknown video", HttpStatus.NOT_FOUND)
+        val line = entry.lines.getOrNull(r.lineIndex) ?: reject("Invalid lineIndex")
+        val episode = line.episodes.getOrNull(r.episodeIndex) ?: reject("Invalid episodeIndex")
+        val target = entry.urls.getOrNull(r.lineIndex)?.getOrNull(r.episodeIndex)
+            ?: reject("Unsupported episode", HttpStatus.UNPROCESSABLE_ENTITY)
+        return SelectedSubscriptionEpisode(episode.name, line.name, target)
     }
 
     private fun resolveExplicitParser(selector: String, site: JsonNode, target: String, deadline: Long): String {
