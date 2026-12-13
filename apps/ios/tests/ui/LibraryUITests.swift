@@ -202,7 +202,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
     }
 
-    private func loadProviderSkipFixture() {
+    private func loadProviderSkipFixture(showPlayer: Bool = true) {
         app.terminate()
         app.launchArguments += ["-tv-next-api-url", "http://127.0.0.1:8769"]
         app.launch()
@@ -221,7 +221,29 @@ final class LibraryUITests: XCTestCase {
         let first = app.buttons["带来源标记"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         reveal(first); first.tap()
+        if showPlayer { jump("播放器") }
+    }
+
+    func testSubscriptionQualitySelectionKeepsCurrentEpisodeOnUnavailableChoice() {
+        loadProviderSkipFixture(showPlayer: false)
+        let selected = app.staticTexts["subscription-selected-quality"]
+        func expectQuality(_ quality: String) {
+            reveal(selected)
+            let state = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "站点清晰度：" + quality), object: selected)
+            XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 10), .completed)
+        }
+        expectQuality("SD")
+        let high = app.buttons["subscription-quality-1"]
+        reveal(high); high.tap()
+        expectQuality("HD")
+        let unavailable = app.buttons["subscription-quality-2"]
+        reveal(unavailable); unavailable.tap()
+        XCTAssertTrue(app.staticTexts["Quality unavailable"].waitForExistence(timeout: 10))
+        expectQuality("HD")
         jump("播放器")
+        let media = app.staticTexts["current-media"]
+        reveal(media)
+        XCTAssertTrue(media.label.contains("带来源标记"))
     }
 
     func testProviderSegmentsCanBeSkippedAndAreClearedForTheNextEpisode() {

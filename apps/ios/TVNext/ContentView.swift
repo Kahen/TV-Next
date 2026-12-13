@@ -169,9 +169,11 @@ struct ContentView: View {
                                         onCaption: loadWebDAVCaption).id("webdav")
                     NativeDLNASection(library: library, navigationRequest: navigationRequest,
                                       navigationDestination: scrollDestination).id("dlna")
-                    SubscriptionSection(serverURL: serverURL, session:homeSession, onPlay: { playback, title, danmakuQuery, speedTitle in
+                    SubscriptionSection(serverURL: serverURL, session:homeSession, onPlay: { playback, title, danmakuQuery, speedTitle, qualityOwner in
                         let previousGeneration = library.playbackGeneration
-                        library.play(TVChannel(name: title.isEmpty ? "订阅剧集" : title, url: playback.url, group: playback.lineName, logo: nil, tvgId: nil, headers:playback.headers, timeshift:playback.timeshift), providerSkipSegments: playback.skipSegments?.values ?? [], speedTitle: speedTitle)
+                        if let qualityOwner, qualityOwner != previousGeneration { return nil }
+                        let qualityHandoff = qualityOwner.map { _ in library.captureQualityHandoff() }
+                        library.play(TVChannel(name: title.isEmpty ? "订阅剧集" : title, url: playback.url, group: playback.lineName, logo: nil, tvgId: nil, headers:playback.headers, timeshift:playback.timeshift), providerSkipSegments: playback.skipSegments?.values ?? [], speedTitle: speedTitle, qualityHandoff: qualityHandoff)
                         guard library.playbackGeneration != previousGeneration else { return nil }
                         remoteResourceKey = playback.url
                         remoteDanmaku = playback.danmaku

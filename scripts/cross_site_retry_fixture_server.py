@@ -201,8 +201,16 @@ class Handler(BaseHTTPRequestHandler):
         index = body.get("episodeIndex", 0)
         if type(index) is not int or index not in (0, 1, 2):
             return self.respond(400, {"error": "invalid fixture episode"})
+        qualities = [{"index": 0, "name": "SD"}, {"index": 1, "name": "HD"},
+                     {"index": 2, "name": "Unavailable"}] if index == 0 else []
+        quality = body.get("quality")
+        if quality is not None and (not isinstance(quality, dict) or type(quality.get("index")) is not int
+                                    or quality not in qualities or quality["index"] == 2 or body.get("lineIndex") != 0):
+            return self.respond(422, {"error": "Quality unavailable"})
+        selected = quality["index"] if quality else 0
         return self.respond(200, {
-            "url": "http://127.0.0.1:8765/fixture.mp4",
+            "url": "http://127.0.0.1:8765/fixture.mp4" + ("?quality=1" if selected == 1 else ""),
+            "qualities": qualities, "selectedQualityIndex": selected if qualities else None,
             "name": "Owned next episode" if index == 2 else "Owned episode",
             "lineName": "Owned", "headers": {}, "subtitles": [], "danmaku": [],
             "timeshift": None,

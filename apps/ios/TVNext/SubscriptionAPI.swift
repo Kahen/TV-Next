@@ -25,17 +25,38 @@ struct NativeMediaDetail: Decodable {
     let item: NativeMediaItem; let description: String?; let lines: [Line]
 }
 struct NativePlaybackResource: Decodable, Identifiable { let name: String; let url: String; var id: String { url } }
+struct NativePlaybackQuality: Codable, Identifiable, Equatable {
+    let index: Int
+    let name: String
+    var id: Int { index }
+
+    static func usable(_ raw: [Self]?) -> [Self] {
+        guard let raw, (2...32).contains(raw.count) else { return [] }
+        let valid = raw.filter {
+            (0..<32).contains($0.index) && !$0.name.isEmpty && $0.name.count <= 80 &&
+                $0.name.trimmingCharacters(in: .whitespacesAndNewlines) == $0.name &&
+                $0.name.rangeOfCharacter(from: .controlCharacters) == nil
+        }
+        let unique = valid.filter { choice in
+            valid.filter { $0.index == choice.index || $0.name == choice.name }.count == 1
+        }
+        return unique.count >= 2 ? unique : []
+    }
+}
 struct NativeMediaPlayback: Decodable {
     let timeshift: NativeTimeshift?
     let url: String; let name: String; let lineName: String; let headers: [String:String]
     let danmaku: [NativePlaybackResource]; let subtitles: [NativePlaybackResource]
     let skipSegments: NativeProviderSkipSegments?
+    let qualities: [NativePlaybackQuality]?
+    let selectedQualityIndex: Int?
 }
 struct NativeSiteRequest: Encodable {
     var content = ""; var url = ""; var siteKey = ""; var categoryId: String?; var query: String?; var vodId: String?
     var page = 1; var lineIndex = 0; var episodeIndex = 0; var action: String?
     var filters: [String:String] = [:]
     var bypassCache = false
+    var quality: NativePlaybackQuality?
 }
 struct NativeSubscriptionRequest: Encodable { let content: String; let url: String }
 struct NativeResourceRequest: Encodable { let url: String }
