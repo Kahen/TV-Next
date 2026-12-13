@@ -161,6 +161,51 @@ class LiveSubscriptionsTest {
         assertEquals("News HD", channel.tvgName)
     }
 
+    @Test fun originalJsonChannelsUsePerChannelHeadersAndClearHlsFormat() {
+        val input = """
+            {"lives":[{"name":"Owned","ua":"default-agent","referer":"https://owned.example/default",
+            "origin":"https://owned.example","groups":[{"name":"Live","channel":[
+              {"name":"News","urls":["https://owned.example/live","https://owned.example/backup"],
+               "ua":"news-agent","origin":"https://owned.example/channel","header":{"user-agent":"legacy",
+               "referer":"https://owned.example/news"},"format":"application/x-mpegURL"},
+              {"name":"Music","urls":["https://owned.example/music"],"format":"mpd"},
+              {"name":"Protected","urls":["https://owned.example/protected"],"format":"hls","drm":{}}
+            ]}]}]}
+        """.trimIndent()
+        val (primary, alternate, music, protected) = service.load(LiveImportRequest(input)).channels
+        assertEquals(true, primary.hlsHint)
+        assertEquals(primary.copy(url = alternate.url), alternate)
+        assertEquals(mapOf("User-Agent" to "news-agent", "referer" to "https://owned.example/news",
+            "Origin" to "https://owned.example/channel"), primary.headers)
+        assertEquals(mapOf("User-Agent" to "default-agent", "Referer" to "https://owned.example/default",
+            "Origin" to "https://owned.example"), music.headers)
+        assertNull(music.hlsHint)
+        assertNull(protected.hlsHint)
+    }
+
+    @Test fun channelHeaderDoesNotAffectTheExternalPlaylistFetch() {
+        val requests = mutableListOf<Map<String, String>>()
+        val stub = object : ProviderTransport() {
+            override fun get(uri: java.net.URI, headers: Map<String, String>, form: String?): String {
+                assertEquals("https://owned.example/channels.json", uri.toString())
+                requests += headers
+                return """[{"name":"Live","channel":[{"name":"News","ua":"media-agent","urls":["https://owned.example/live"]}]}]"""
+            }
+        }
+        val live = LiveSubscriptions(mapper, Subscriptions(mapper, stub), stub, PlaylistParser())
+        val input = """{"lives":[{"url":"https://owned.example/channels.json","ua":"fetch-agent"}]}"""
+        assertEquals(mapOf("User-Agent" to "media-agent"), live.load(LiveImportRequest(input)).channels.single().headers)
+        assertEquals(listOf(mapOf("User-Agent" to "fetch-agent")), requests)
+    }
+
+    @Test fun rejectsUnsafeJsonChannelHeadersBeforeReturningMedia() {
+        val template = """[{"name":"Live","channel":[{"name":"Owned","urls":["https://owned.example/live"],%s}]}]"""
+        for (field in listOf(""""ua":"unsafe\nvalue"""", """"header":{"Host":"other.example"}""",
+            """"header":{"User-Agent":"one","user-agent":"two"}""")) {
+            val error = assertFailsWith<ResponseStatusException> { service.load(LiveImportRequest(template.format(field))) }
+            assertEquals(400, error.statusCode.value())
+        }
+    }
     @Test fun originalNestedGroupJsonAndPlainM3u() {
         val content="""{"lives":[{"name":"IPTV","groups":[{"name":"News","channel":[{"name":"One","urls":["https://example.org/live","rtsp://example.org/live"]}]}]}]}"""
         val result=service.load(LiveImportRequest(content))

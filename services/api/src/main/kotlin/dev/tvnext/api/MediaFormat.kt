@@ -6,3 +6,6 @@ private val hlsMimeTypes = setOf(
 
 internal fun isHlsMimeType(value: String?): Boolean =
     value?.trim()?.lowercase() in hlsMimeTypes
+
+internal fun isDeclaredLiveHls(value: String?): Boolean =
+    value?.trim().equals("hls", ignoreCase = true) || isHlsMimeType(value)
