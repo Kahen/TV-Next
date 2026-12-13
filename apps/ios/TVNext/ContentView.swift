@@ -744,8 +744,16 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
                 }
                 if library.canStepLiveChannel {
-                    Toggle("跨分组切台", isOn: $liveAcrossGroups)
-                        .accessibilityIdentifier("live-across-groups")
+                    HStack {
+                        Text("跨分组切台")
+                            .accessibilityHidden(true)
+                        Spacer(minLength: 12)
+                        Toggle("跨分组切台", isOn: $liveAcrossGroups)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .fixedSize()
+                            .accessibilityIdentifier("live-across-groups")
+                    }
                 }
                 if let lines = library.liveLineSelection {
                     let generation = library.playbackGeneration

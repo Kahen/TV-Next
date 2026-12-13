@@ -895,10 +895,10 @@ final class LibraryUITests: XCTestCase {
         }
         reveal(across)
         if across.value as? String == "1" {
-            across.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            across.tap()
         }
         waitForValue("0")
-        across.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        across.tap()
         waitForValue("1")
         XCTAssertEqual(current.label, "正在播放：Owned Other", "Changing the preference must not change playback")
         reveal(nextChannel)
@@ -910,7 +910,7 @@ final class LibraryUITests: XCTestCase {
         let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "正在播放：Owned Other"), object: current)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
         reveal(across)
-        across.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        across.tap()
         waitForValue("0")
     }
 
