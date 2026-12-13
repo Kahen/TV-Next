@@ -292,7 +292,7 @@ export default function App() {
     const positionKey=selected?.url ?? url;
     if (!isLocal && !validMediaUrl(url)) return;
     // A replay can use MP4 even when the live source was HLS.
-    const isHls = !isLocal && mediaUsesHls(selected!.url, relay.hls);
+    const isHls = !isLocal && mediaUsesHls(selected!.url, relay.hls, selected!.hlsHint);
     let hls: Hls | null = null;
     let disposeNativeAudio: (() => void) | undefined;
     let lastSavedAt = 0;
@@ -379,9 +379,12 @@ export default function App() {
       startContinuation();
     };
     const playbackHeaders=relay.url?{}:selected?.headers||{};
-    if (Object.keys(playbackHeaders).length && !(isHls && Hls.isSupported())) {
+    // Newly recognized extensionless HLS must not send private headers directly
+    // to child playlists or segments; the relay scopes those by origin.
+    const hintedOnlyHls = selected?.hlsHint === true && !mediaUsesHls(selected.url);
+    if (Object.keys(playbackHeaders).length && (hintedOnlyHls || !(isHls && Hls.isSupported()))) {
       setPlayerError("此来源要求额外请求头；请先登录家庭服务器，启用当前浏览器的媒体中转适配。");
-    } else if (isHls && !Object.keys(playbackHeaders).length && video.canPlayType("application/vnd.apple.mpegurl")) {
+    } else if (isHls && !Object.keys(playbackHeaders).length && (!hintedOnlyHls || !Hls.isSupported()) && video.canPlayType("application/vnd.apple.mpegurl")) {
       loadNative();
     } else if (isHls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, xhrSetup: (xhr) => { for (const [key, value] of Object.entries(playbackHeaders)) xhr.setRequestHeader(key, value); } });

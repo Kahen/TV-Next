@@ -33,6 +33,17 @@ it("uses the resolved replay format instead of the original live URL", async () 
   expect(mediaUsesHls(live.url, hook.result.current.hls)).toBe(false);
   expect(mediaUsesHls("https://example.org/live.mp4", true)).toBe(true);
 });
+it("uses an explicit HLS hint for an extensionless relay even when HEAD lacks a media type", async () => {
+  const hinted = {...channel, hlsHint: true};
+  vi.mocked(homeRequest).mockResolvedValue({path});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ok:false,headers:new Headers()}));
+  const hook = renderHook(() => useMediaRelay(hinted, session));
+  await waitFor(() => expect(hook.result.current.url).toContain(path));
+  expect(hook.result.current.hls).toBe(true);
+  expect(mediaUsesHls(hinted.url, false, hinted.hlsHint)).toBe(false);
+  expect(mediaUsesHls(hinted.url, undefined, hinted.hlsHint)).toBe(true);
+  expect(mediaUsesHls(hinted.url)).toBe(false);
+});
 it("closes a late session response after switching media without replacing the new selection",async()=>{
   let finish:(v:{path:string})=>void=()=>{};
   vi.mocked(homeRequest).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;})).mockResolvedValue({closed:true});

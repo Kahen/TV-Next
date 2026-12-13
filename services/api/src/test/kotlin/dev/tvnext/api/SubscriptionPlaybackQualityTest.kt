@@ -23,6 +23,24 @@ class SubscriptionPlaybackQualityTest {
         }
     }
 
+    @Test fun exposesOnlyRecognizedHlsHintsForDirectProviderMedia() {
+        val t = Transport()
+        val service = SubscribedProvider(Subscriptions(mapper, t), mapper, StaticFongMiProvider(mapper), t, XmlVodAdapter(mapper))
+        val extensionless = "https://media.example/manifest?variant=owned"
+        for (format in listOf("application/vnd.apple.mpegurl", " Application/X-MpegURL ", "audio/mpegurl", "audio/x-mpegurl")) {
+            t.player = mapper.writeValueAsString(mapOf("url" to extensionless, "format" to format))
+            val result = service.play(request)
+            assertEquals(extensionless, result.url)
+            assertEquals(true, result.hlsHint)
+        }
+        for (raw in listOf("null", "{}", "true", "\"text/html\"", "\"video/mp4\"", "\"application/dash+xml\"")) {
+            t.player = """{"url":"$extensionless","format":$raw}"""
+            assertEquals(null, service.play(request).hlsHint)
+        }
+        t.player = """{"url":"$extensionless","format":"application/vnd.apple.mpegurl","drm":{}}"""
+        assertEquals(null, service.play(request).hlsHint)
+    }
+
     @Test fun handlesBothOriginalNamedQualityFormatsAndNeverReturnsOtherAddresses() {
         val t = Transport()
         val service = SubscribedProvider(Subscriptions(mapper, t), mapper, StaticFongMiProvider(mapper), t, XmlVodAdapter(mapper))

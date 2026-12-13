@@ -67,7 +67,8 @@ data class MediaPlayback(
     val timeshift: LiveTimeshift? = null,
     val skipSegments: List<PlaybackSkipSegment> = emptyList(),
     val qualities: List<PlaybackQuality> = emptyList(),
-    val selectedQualityIndex: Int? = null
+    val selectedQualityIndex: Int? = null,
+    val hlsHint: Boolean? = null
 )
 data class PlaybackQuality(val index: Int, val name: String)
 data class PlaybackResource(val name: String, val url: String, val lang: String? = null)

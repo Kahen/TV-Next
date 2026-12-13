@@ -42,6 +42,18 @@ Filter source mapping: original `gson/FilterAdapter.java`, `bean/Filter.java` an
 
 Live replay mapping (2026-10-28): original FongMi/TV `123cc086159b0f13bf54bdf64bacbc259ca47c88`, `bean/Timeshift.java`, `player/TimeshiftPlayback.java`, `bean/Catchup.java`, `bean/Channel.java`, `api/parser/LiveParser.java` → `LiveReplay.kt`, M3U/live normalization, Web/native replay controls and historical XMLTV. Timeshift RPC resolution is separate from Catchup media URL formatting; original millisecond bounds and zero sentinel are preserved. The explicit supported subset and exclusions are documented in LIVE_REPLAY.md.
 
+### Explicit HLS playback format on Web
+
+[Android Result and PlaySpec](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/player/media/PlaySpec.java#L61-L66)
+carry the provider's format to the media engine. The TV-Next API exposes a
+boolean hint for direct type 3/4 results with a recognized HLS MIME type
+(`application/vnd.apple.mpegurl`, `application/x-mpegurl`, or either
+`audio/` equivalent). Web can play these HLS manifests even without a
+`.m3u8` path. Newly recognized extensionless streams that need custom
+headers still require the authenticated relay. The hint is not stored in the
+library, does not carry from parser or DRM results, and does not override the
+format of a resolved replay. This does not add DASH or native format overrides.
+
 ### Approved JSON parsers (type 1)
 
 An operator can set `TV_NEXT_SUBSCRIPTION_JSON_PARSERS` to a JSON array of up to 16 authorized HTTPS prefixes, with the last query parameter reserved for the page address, e.g. `["https://parser.example/resolve?url="]`. Nothing is enabled by default. A type 3/4 playback result with `parse: 1` or `jx: 1` and `playUrl: "parse:name"` can use exactly one matching subscription `parses` entry with numeric `type: 1` and an exactly approved URL. Alternatively, `playUrl: "json:<prefix>"` selects the exact same operator-approved prefix directly, still requiring the parse flag. The API encodes the HTTPS page address as one parameter, then accepts a direct HTTP(S) URL from the root `url` or `data.url`. The request uses bounded DNS-pinned transport without redirects or forwarding any site, playback, or parser headers. Only HTTPS page URLs on the exact parser origin are accepted. No parser/result headers reach the returned media URL. It is a single step, not chained parsers, DRM, or WebView sniffing.

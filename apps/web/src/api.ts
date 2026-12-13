@@ -12,6 +12,7 @@ export interface Channel {
   channelNumber?: string;
   headers?: Record<string, string>;
   headersRequired?: boolean;
+  hlsHint?: boolean;
   timeshift?: LiveTimeshift | null;
   catchup?: LiveCatchup | null;
   replay?: LiveReplaySession;
@@ -84,7 +85,7 @@ export interface MediaDetail {
   actors: string | null; lines: MediaLine[]; provider: string;
 }
 export interface PlaybackQuality { index: number; name: string }
-export interface MediaPlayback { qualities?: PlaybackQuality[]; selectedQualityIndex?: number | null; timeshift?: LiveTimeshift | null; url: string; name: string; lineName: string; provider: string; headers?: Record<string, string>; subtitles?: PlaybackResource[]; danmaku?: PlaybackResource[]; skipSegments?: import("./providerSkips").ProviderSkipSegment[] }
+export interface MediaPlayback { hlsHint?: boolean | null; qualities?: PlaybackQuality[]; selectedQualityIndex?: number | null; timeshift?: LiveTimeshift | null; url: string; name: string; lineName: string; provider: string; headers?: Record<string, string>; subtitles?: PlaybackResource[]; danmaku?: PlaybackResource[]; skipSegments?: import("./providerSkips").ProviderSkipSegment[] }
 export interface MediaQuery {
   content: string; categoryId?: string; query?: string; vodId?: string;
   page?: number; pageSize?: number; lineIndex?: number; episodeIndex?: number;
