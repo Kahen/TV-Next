@@ -46,4 +46,12 @@ Live replay mapping (2026-10-28): original FongMi/TV `123cc086159b0f13bf54bdf64b
 
 An operator can set `TV_NEXT_SUBSCRIPTION_JSON_PARSERS` to a JSON array of up to 16 authorized HTTPS prefixes, with the last query parameter reserved for the page address, e.g. `["https://parser.example/resolve?url="]`. Nothing is enabled by default. A type 3/4 playback result with `parse: 1` or `jx: 1` and `playUrl: "parse:name"` can use exactly one matching subscription `parses` entry with numeric `type: 1` and an exactly approved URL. Alternatively, `playUrl: "json:<prefix>"` selects the exact same operator-approved prefix directly, still requiring the parse flag. The API encodes the HTTPS page address as one parameter, then accepts a direct HTTP(S) URL from the root `url` or `data.url`. The request uses bounded DNS-pinned transport without redirects or forwarding any site, playback, or parser headers. Only HTTPS page URLs on the exact parser origin are accepted. No parser/result headers reach the returned media URL. It is a single step, not chained parsers, DRM, or WebView sniffing.
 
+For type 0 (XML) and types 1/2 (JSON), an explicit site-level `playUrl` of
+`parse:name` or `json:<prefix>` uses the same approved type-1 parser. This
+matches where [Android SiteApi reads the selector](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/SiteApi.java#L239-L246).
+No extra player operation is sent to the legacy site, and no provider headers
+are carried into the parser or the resolved media. Legacy sites without an
+explicit selector keep direct playback; unknown selectors, WebView and other
+parser types remain unsupported.
+
 Separately, an operator can set `TV_NEXT_SUBSCRIPTION_JSON_DEFAULT=true` (default `false`). A type 3/4 result with no `playUrl` selector can then use the subscription’s **first** parser declaration if it has `jx: 1`, or if it has `parse: 1` and its result flag (falling back to the selected line when absent or empty) exactly matches a subscription `flags` entry. Matching a flag alone never sends a request to a parser. The first entry must be an approved type-1 prefix under the same origin and transport rules; an unsupported entry fails without trying another. Explicit selectors take precedence. This does not implement per-user parser selection, flag-only parsing, or the flag-based WebView path.

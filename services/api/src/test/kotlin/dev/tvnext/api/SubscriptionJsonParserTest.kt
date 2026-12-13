@@ -12,7 +12,7 @@ class SubscriptionJsonParserTest {
     private val page = "https://parser.example/item/one?a=1&b=x%2By"
     private val media = "https://cdn.example/movie.m3u8"
     private val fixture = """{"list":[{"vod_id":"v1","vod_name":"Owned","vod_play_from":"line","vod_play_url":"E1${'$'}opaque-id"}]}"""
-    private class Transport(private val detail: String) : ProviderTransport() {
+    private class Transport(var detail: String) : ProviderTransport() {
         var player = "{}"
         var resolved = "{}"
         var parserCalls = mutableListOf<URI>()
@@ -27,6 +27,59 @@ class SubscriptionJsonParserTest {
 
     private fun declarations(endpoint: String = prefix, type: Int = 1) =
         """[{"name":"owned","type":$type,"url":"$endpoint","ext":{"header":{"Cookie":"never-forward"}}}]"""
+
+    @Test fun legacyXmlAndJsonSitesUseOnlyExplicitApprovedSiteSelectors() {
+        val detail = fixture.replace("opaque-id", page)
+        val xml = """<rss><list><video><id>v1</id><name>Owned</name><dl>
+            <dd flag="line"><![CDATA[E1${'$'}$page]]></dd>
+            </dl></video></list></rss>"""
+        for (type in 0..2) {
+            val transport = Transport(if (type == 0) xml else detail)
+            val service = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper), transport,
+                XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, """["$prefix"]""", true))
+            fun request(selector: String?): SiteRequest {
+                val field = selector?.let { ""","playUrl":$it""" }.orEmpty()
+                return SiteRequest(content = """{"sites":[{"key":"test","type":$type,
+                    "api":"https://video.example/api","header":{"Cookie":"site-private"}$field}],
+                    "flags":["line"],"parses":${declarations()}}""", siteKey = "test", vodId = "v1")
+            }
+
+            assertTrue(service.detail(request(null)).lines.single().episodes.single().playable)
+            val direct = service.play(request(null))
+            assertEquals(page, direct.url)
+            assertEquals(mapOf("Cookie" to "site-private"), direct.headers)
+            assertTrue(transport.parserCalls.isEmpty())
+
+            transport.resolved = """{"data":{"url":"$media"},"Cookie":"ignore-me"}"""
+            for (selector in listOf("parse:owned", "json:$prefix")) {
+                val parsed = service.play(request(mapper.writeValueAsString(selector)))
+                assertEquals(media, parsed.url)
+                assertEquals("E1", parsed.name)
+                assertEquals("line", parsed.lineName)
+                assertTrue(parsed.headers.isEmpty())
+                assertTrue(parsed.qualities.isEmpty())
+                assertEquals(page, URLDecoder.decode(transport.parserCalls.last().rawQuery.substringAfter("&url="), Charsets.UTF_8))
+            }
+            for (selector in listOf("parse:missing", "json:${prefix}changed", "https://parser.example/sniff?url=")) {
+                assertEquals(422, assertFailsWith<ResponseStatusException> {
+                    service.play(request(mapper.writeValueAsString(selector)))
+                }.statusCode.value())
+            }
+            assertEquals(422, assertFailsWith<ResponseStatusException> { service.play(request("{}")) }.statusCode.value())
+            assertEquals(2, transport.parserCalls.size)
+
+            val sameOriginDetail = transport.detail
+            transport.detail = sameOriginDetail.replace(page, "https://other.example/item")
+            assertEquals(422, assertFailsWith<ResponseStatusException> {
+                service.play(request(mapper.writeValueAsString("json:$prefix")))
+            }.statusCode.value())
+            assertEquals(2, transport.parserCalls.size)
+            transport.detail = sameOriginDetail
+
+            transport.resolved = """{"url":"$media","jx":1}"""
+            assertEquals(502, assertFailsWith<ResponseStatusException> { service.play(request(mapper.writeValueAsString("parse:owned"))) }.statusCode.value())
+        }
+    }
 
     @Test fun explicitApprovedParserHandlesTopLevelAndNestedResultsThroughPlayback() {
         val transport = Transport(fixture)
