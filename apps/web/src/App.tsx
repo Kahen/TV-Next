@@ -120,7 +120,7 @@ export default function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playbackSelection = useRef(new AbortController());
   const episodeOwner = useRef<{
-    continuation: EpisodeContinuation; controller: AbortController; ended: boolean; attemptedStart: boolean; qualityResumeApplied: boolean;
+    continuation: EpisodeContinuation; controller: AbortController; ended: boolean; attemptedStart: boolean;
   } | null>(null);
   const externalSubtitleRef = useRef<HTMLTrackElement | null>(null);
   const hlsOwner = useRef<Hls | null>(null);
@@ -227,7 +227,7 @@ export default function App() {
     const controller = new AbortController();
     playbackSelection.current = controller;
     episodeOwner.current = continuation ? {
-      continuation, controller, ended: false, attemptedStart: false, qualityResumeApplied: false
+      continuation, controller, ended: false, attemptedStart: false
     } : null;
   }
 
@@ -297,6 +297,8 @@ export default function App() {
     let disposeNativeAudio: (() => void) | undefined;
     let lastSavedAt = 0;
     const ownerAtLoad = episodeOwner.current;
+    // Relay/session changes can attach a fresh media source for the same episode.
+    let qualityResumeApplied = false;
 
     const remember = (force: boolean) => {
       if (selected?.replay || isLocal || !Number.isFinite(video.duration) || !Number.isFinite(video.currentTime)) return;
@@ -308,9 +310,9 @@ export default function App() {
     const resumeQuality = () => {
       const handoff = ownerAtLoad?.continuation.resumeAt;
       if (!ownerAtLoad || episodeOwner.current !== ownerAtLoad || ownerAtLoad.controller.signal.aborted ||
-          ownerAtLoad.qualityResumeApplied || handoff === undefined || isLocal || selected?.replay || selected?.timeshift ||
+          qualityResumeApplied || handoff === undefined || isLocal || selected?.replay || selected?.timeshift ||
           video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0) return;
-      ownerAtLoad.qualityResumeApplied = true;
+      qualityResumeApplied = true;
       if (handoff >= 0 && handoff < video.duration) {
         try { video.currentTime = handoff; } catch { /* non-seekable stream */ }
       }
