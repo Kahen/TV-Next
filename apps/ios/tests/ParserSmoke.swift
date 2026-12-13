@@ -209,10 +209,10 @@ struct ParserSmoke {
         var lockedGroup = TVChannel(name: "Locked", url: "https://example.org/locked",
                                     group: "Locked", logo: nil, tvgId: nil)
         lockedGroup.headersRequired = true
-        let grouped = [declared, lockedGroup, wrongGroup, otherChannel]
-        precondition(NativeLiveChannelNeighbors(playlist: grouped, selected: declared, acrossGroups: true)?.previous == wrongGroup)
-        precondition(NativeLiveChannelNeighbors(playlist: grouped, selected: otherChannel, acrossGroups: true)?.next == wrongGroup)
-        precondition(NativeLiveChannelNeighbors(playlist: grouped, selected: wrongGroup, acrossGroups: true)?.previous == otherChannel)
+        let channelSteppingPlaylist = [declared, lockedGroup, wrongGroup, otherChannel]
+        precondition(NativeLiveChannelNeighbors(playlist: channelSteppingPlaylist, selected: declared, acrossGroups: true)?.previous == wrongGroup)
+        precondition(NativeLiveChannelNeighbors(playlist: channelSteppingPlaylist, selected: otherChannel, acrossGroups: true)?.next == wrongGroup)
+        precondition(NativeLiveChannelNeighbors(playlist: channelSteppingPlaylist, selected: wrongGroup, acrossGroups: true)?.previous == otherChannel)
         let onlyOneGroup = [declared, lockedGroup, otherChannel]
         precondition(NativeLiveChannelNeighbors(playlist: onlyOneGroup, selected: declared, acrossGroups: true)?.previous == nil)
         precondition(NativeLiveChannelNeighbors(playlist: onlyOneGroup, selected: declared, acrossGroups: true)?.next == otherChannel)
