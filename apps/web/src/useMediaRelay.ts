@@ -3,8 +3,8 @@ import { homeRequest } from "./homeApi";
 import type { HomeSession } from "./homeApi";
 import type { Channel } from "./api";
 
-export function mediaUsesHls(url: string, resolvedHls?: boolean): boolean {
-  return resolvedHls ?? new URL(url).pathname.toLowerCase().endsWith(".m3u8");
+export function mediaUsesHls(url: string, resolvedHls?: boolean, hlsHint?: boolean): boolean {
+  return resolvedHls ?? (hlsHint === true || new URL(url).pathname.toLowerCase().endsWith(".m3u8"));
 }
 
 export function mediaRelayAddress(path:string):{url:string;ticket:string} {
@@ -27,7 +27,7 @@ export function useMediaRelay(channel:Channel|null,session:HomeSession|null){
         const response=channel.replay ?? await homeRequest<{path:string}>("media/sessions",{url:channel.url,headers:channel.headers},token);
         const address=mediaRelayAddress(response.path);ticket=address.ticket;
         if(stopped){close();return;}
-        let hls=channel.replay?.hls ?? new URL(channel.url).pathname.toLowerCase().endsWith(".m3u8");
+        let hls=mediaUsesHls(channel.url,channel.replay?.hls,channel.hlsHint);
         try{const head=await fetch(address.url,{method:"HEAD",credentials:"omit",signal:AbortSignal.timeout(10000)});if(head.ok&&/mpegurl/i.test(head.headers.get("Content-Type")||""))hls=true;}catch{/* GET remains usable when a source rejects HEAD. */}
         if(stopped){close();return;}
         setResult({channel,token,url:address.url,hls});

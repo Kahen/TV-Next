@@ -109,8 +109,14 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         return MediaPlayback(activeUrl, episode.name, line.name, r.siteKey, resultHeaders,
             resources(root.path("subs")), resources(root.path("danmaku")), LiveReplay.timeshift(root.path("timeshift"), mapper),
             ProviderSkipSegments.normalize(root.path("skips")), choices,
-            selectedIndex.takeIf { index -> choices.any { it.index == index } })
+            selectedIndex.takeIf { index -> choices.any { it.index == index } },
+            hlsHint = true.takeIf { !usesJsonParser && !root.hasNonNull("drm") && isHlsFormat(root.path("format")) })
     }
+
+    private fun isHlsFormat(node: JsonNode): Boolean =
+        node.textValue()?.trim()?.lowercase() in setOf(
+            "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl"
+        )
 
     private fun resolveExplicitParser(selector: String, site: JsonNode, target: String, deadline: Long): String {
         val resolver = jsonParser ?: unsupportedParser()

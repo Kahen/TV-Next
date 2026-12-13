@@ -162,7 +162,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       owner: continuation
     } : null);
     latestContinuation.current = continuation;
-    onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey, continuation);
+    onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, hlsHint: p.hlsHint === true || undefined, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey, continuation);
     setLastEpisode(index);
   }
   async function play(index: number, options: PlaybackOptions = {}) {

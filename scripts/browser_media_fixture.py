@@ -37,6 +37,9 @@ with tempfile.TemporaryDirectory(prefix="tv-next-browser-media-") as temporary:
 
         def serve(self, body):
             name = urllib.parse.urlsplit(self.path).path.lstrip("/")
+            extensionless_hls = name == "owned-manifest"
+            if extensionless_hls:
+                name = "fixture.m3u8"
             if not re.fullmatch(r"fixture\.(mp4|m3u8)|segment-[0-9]{3}\.ts", name):
                 self.send_error(404)
                 return
@@ -60,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix="tv-next-browser-media-") as temporary:
             self.send_response(status)
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Expose-Headers", "Content-Length,Content-Range,Accept-Ranges")
-            self.send_header("Content-Type", "application/vnd.apple.mpegurl" if name.endswith("m3u8") else "video/mp2t" if name.endswith("ts") else "video/mp4")
+            self.send_header("Content-Type", "application/octet-stream" if extensionless_hls else "application/vnd.apple.mpegurl" if name.endswith("m3u8") else "video/mp2t" if name.endswith("ts") else "video/mp4")
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(end - start + 1))
             if status == 206:
