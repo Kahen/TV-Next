@@ -18,6 +18,32 @@ class LiveSubscriptionsTest {
         assertEquals("https://example.org/",result.channels[0].headers["Referer"])
         assertTrue(result.channels[1].headers.isEmpty())
     }
+    @Test fun originalM3uAlternatesRetainMetadataButNeverEachOthersHeaders() {
+        val playlist = """
+            #EXTM3U
+            #EXTINF:-1 group-title="News" tvg-id="station" tvg-chno="007.2" catchup-source="?start={utc:0}",News One
+            #EXTVLCOPT:http-cookie=owned
+            https://one.example/live
+            #EXTVLCOPT:http-referrer=https://two.example/
+            https://two.example/live
+            #EXTINF:-1,New Channel
+            https://three.example/live
+            javascript:alert(1)
+            https://bare.example/live
+        """.trimIndent()
+        val result = service.load(LiveImportRequest(playlist))
+        assertEquals(4, result.total)
+        val (primary, alternate, next, bare) = result.channels
+        assertEquals(primary.copy(url = "https://two.example/live", headers = mapOf("Referer" to "https://two.example/")), alternate)
+        assertEquals(mapOf("Cookie" to "owned"), primary.headers)
+        assertEquals("News One", alternate.name)
+        assertEquals("News", alternate.group)
+        assertEquals("station", alternate.tvgId)
+        assertEquals("007.2", alternate.channelNumber)
+        assertEquals("?start={utc:0}", alternate.catchup?.source)
+        assertEquals(Channel("New Channel", "https://three.example/live", "Uncategorized"), next)
+        assertEquals(Channel("bare.example", "https://bare.example/live", "Uncategorized"), bare)
+    }
     @Test fun utf8SignatureKeepsExtendedPlaylistRoutingReplayAndGrouping() {
         val input = "\uFEFF#EXTM3U catchup-source=\"?start={utc:0}\"\r\n" +
             "#EXTGRP:Sports\r\n#EXTINF:-1 tvg-id=\"stadium\",Stadium\r\nhttps://example.org/a\r\n" +

@@ -125,6 +125,18 @@ enum M3UParser {
         var guide: String?
         var seenHeader = false
         var catchup: NativeCatchup?
+        var usedDescriptor = false
+
+        func resetDescriptor() {
+            nextName = nil
+            group = "Uncategorized"
+            logo = nil
+            tvgId = nil
+            tvgName = nil
+            channelNumber = nil
+            catchup = nil
+            usedDescriptor = false
+        }
 
         for raw in text.components(separatedBy: .newlines) {
             lineCount += 1
@@ -135,6 +147,7 @@ enum M3UParser {
                 ? String(raw.dropFirst()) : raw
             let line = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.lowercased().hasPrefix("#extm3u") {
+                if usedDescriptor { resetDescriptor() }
                 let pairs = attributePairs(in: line)
                 defaultCatchup = parseCatchup(Dictionary(pairs, uniquingKeysWith: { _, last in last }))
                 if !seenHeader {
@@ -144,6 +157,7 @@ enum M3UParser {
                     if candidates.count == 1 { guide = guideSuggestion(candidates[0].1) }
                 }
             } else if line.lowercased().hasPrefix("#extinf") {
+                if usedDescriptor { resetDescriptor() }
                 let end = metadataEnd(in: line)
                 let attrs = attributes(in: String(line[..<end]))
                 let title = end == line.endIndex ? "" : String(line[line.index(after: end)...])
@@ -164,10 +178,12 @@ enum M3UParser {
                     return String(alias.prefix(150))
                 }
             } else if line.lowercased().hasPrefix("#extgrp:") {
+                if usedDescriptor { resetDescriptor() }
                 let extracted = String(line.dropFirst(8)).trimmingCharacters(in: .whitespacesAndNewlines)
                 group = extracted.isEmpty ? "Uncategorized" : extracted
             } else if !line.isEmpty && !line.hasPrefix("#") {
-                if MediaAddress.valid(line) && result.count < 1500 {
+                let accepted = MediaAddress.valid(line)
+                if accepted && result.count < 1500 {
                     let displayName = nextName ?? URLComponents(string: line)?.host ?? "Stream"
                     result.append(TVChannel(
                         name: String(displayName.prefix(200)),
@@ -178,13 +194,8 @@ enum M3UParser {
                         catchup: catchup ?? defaultCatchup ?? pltvCatchup(line), tvgName: tvgName, channelNumber: channelNumber
                     ))
                 }
-                nextName = nil
-                group = "Uncategorized"
-                logo = nil
-                tvgId = nil
-                tvgName = nil
-                channelNumber = nil
-                catchup = nil
+                // Like the original TV, consecutive URLs share the channel metadata.
+                if accepted && nextName != nil { usedDescriptor = true } else { resetDescriptor() }
             }
         }
         return TVPlaylistResponse(channels: result, total: result.count,
