@@ -25,7 +25,7 @@ class AndroidSpiderBridgeTest {
         private var deliveredDetail = false
         private var loading = true
         var currentMethod = ""
-        val results = mapOf(
+        val results = mutableMapOf(
             "home" to """{"class":[{"type_id":"movie","type_name":"电影"}]}""",
             "homeVod" to """{"list":[{"vod_id":"v1","vod_name":"Fixture"}]}""",
             "category" to """{"list":[],"pagecount":3}""",
@@ -175,6 +175,54 @@ class AndroidSpiderBridgeTest {
         }.statusCode.value())
         assertEquals(listOf("detail"), host.calls.filter { it.second.endsWith("/run") }.map { it.third!!.path("method").asText() })
         assertEquals("DELETE", host.calls.last().first)
+    }
+
+    @Test fun approvedAndroidDirectResultsExposeAndSelectOnlyExactQualities() {
+        val host = Host().apply { requireDetailBeforePlay = true }
+        val content = mapper.writeValueAsString(mapOf("spider" to spec.jar, "flags" to spec.flags, "sites" to listOf(
+            mapOf("key" to spec.key, "type" to 3, "api" to spec.api, "ext" to mapper.readTree(spec.ext)))))
+        val subscriptions = Subscriptions(mapper, host, policy())
+        val provider = SubscribedProvider(subscriptions, mapper, StaticFongMiProvider(mapper), host, XmlVodAdapter(mapper), bridge(host))
+        val request = SiteRequest(content = content, siteKey = spec.key, vodId = "v1")
+        assertTrue(provider.requiresAuthentication(request))
+        val sd = "https://cdn.example/sd.m3u8"
+        val hd = "https://cdn.example/hd.m3u8"
+        val urls = """{"position":1,"values":[{"n":"SD","v":"$sd"},{"n":"HD","v":"$hd"}]}"""
+        host.results["play"] = """{"url":$urls,"parse":0,"danmaku":"https://cdn.example/dm.xml"}"""
+        val default = provider.play(request)
+        assertEquals(hd, default.url)
+        assertEquals(1, default.selectedQualityIndex)
+        assertEquals(listOf(PlaybackQuality(0, "SD"), PlaybackQuality(1, "HD")), default.qualities)
+        assertFalse(mapper.writeValueAsString(default).contains(sd))
+
+        val choice = request.copy(quality = PlaybackQuality(0, "SD"))
+        val switched = provider.play(choice)
+        assertEquals(sd, switched.url)
+        assertEquals(0, switched.selectedQualityIndex)
+        assertEquals("https://cdn.example/dm.xml", switched.danmaku.single().url)
+        assertFalse(mapper.writeValueAsString(switched).contains(hd))
+        assertEquals(listOf("detail", "play", "detail", "play"),
+            host.calls.filter { it.second.endsWith("/run") }.map { it.third!!.path("method").asText() })
+        assertEquals(2, host.calls.count { it.second.endsWith("/load") })
+        assertEquals(2, host.calls.count { it.first == "DELETE" })
+
+        val stale = request.copy(quality = PlaybackQuality(0, "HD"))
+        assertEquals(422, assertFailsWith<ResponseStatusException> { provider.play(stale) }.statusCode.value())
+        for (extra in listOf(mapOf("parse" to 1, "playUrl" to "parse:owned"),
+            mapOf("drm" to emptyMap<String, String>()), mapOf("jx" to 1))) {
+            host.results["play"] = mapper.writeValueAsString(extra + ("url" to mapper.readTree(urls)))
+            assertEquals(422, assertFailsWith<ResponseStatusException> { provider.play(choice) }.statusCode.value())
+            assertEquals("DELETE", host.calls.last().first)
+        }
+        host.calls.clear()
+        assertEquals(400, assertFailsWith<ResponseStatusException> {
+            provider.play(request.copy(quality = PlaybackQuality(32, "SD")))
+        }.statusCode.value())
+        assertTrue(host.calls.isEmpty())
+
+        val unapproved = request.copy(content = content.replace("csp_Fixture", "csp_Other"), quality = choice.quality)
+        assertEquals(422, assertFailsWith<ResponseStatusException> { provider.play(unapproved) }.statusCode.value())
+        assertTrue(host.calls.isEmpty())
     }
 
     @Test fun playbackDoesNotSendPlayerAfterTheSharedDeadlineAndClosesTheHostSession() {
