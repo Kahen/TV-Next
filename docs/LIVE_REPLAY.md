@@ -68,3 +68,14 @@ Only synthetic fixtures are used. This increment does not establish real-provide
 - Web XMLTV programme buttons share a guide-scoped request owner. When a newer programme is selected, a slower previous response is discarded and its returned relay ticket is closed. Switching guides/channels or leaving the view invalidates pending selections. This does not assert real-provider or physical-device playback.
 
 - Native iOS XMLTV programme buttons also share a guide-scoped selection owner; a later programme selection or guide change invalidates older in-flight responses, which close any returned capability instead of replacing playback.
+
+
+## Multiple stream URLs under one M3U entry
+
+Like [FongMi's LiveParser](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/parser/LiveParser.java#L114-L131),
+the API import and native offline import keep consecutive valid stream URLs
+under a single `#EXTINF` as alternate lines of the same channel. They share the
+display name, group, guide metadata, number and declared catchup template, in
+source order. The API consumes request headers per URL; it does not copy a
+line's Cookie, Referer or other headers to its alternatives. Import remains
+HTTP(S)-only; the native offline parser does not implement header directives.

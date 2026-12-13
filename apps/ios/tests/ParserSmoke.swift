@@ -73,6 +73,23 @@ struct ParserSmoke {
         precondition(grouped[2].group == "Explicit", "Explicit group-title must override EXTGRP")
         precondition(grouped[3].group == "Uncategorized", "Invalid media line must clear pending group")
 
+        let alternates = try M3UParser.parseImport("""
+        #EXTM3U
+        #EXTINF:-1 group-title="News" tvg-id="station" tvg-chno="007.2" catchup-source="?start={utc:0}",News One
+        https://one.example/live
+        https://two.example/live
+        #EXTINF:-1,New Channel
+        https://three.example/live
+        javascript:alert(1)
+        https://bare.example/live
+        """).channels
+        precondition(alternates.map(\.name) == ["News One", "News One", "New Channel", "bare.example"])
+        precondition(alternates.map(\.group) == ["News", "News", "Uncategorized", "Uncategorized"])
+        precondition(alternates[1].url == "https://two.example/live")
+        precondition(alternates[1].tvgId == "station" && alternates[1].channelNumber == "007.2")
+        precondition(alternates[1].catchup?.source == "?start={utc:0}")
+        precondition(alternates[2].tvgId == nil && alternates[2].catchup == nil)
+
         // Some authorized IPTV exports use single-quoted EXTINF metadata.
         // A comma inside either quote style must not become the channel title.
         let quoted = try M3UParser.parse("""

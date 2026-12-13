@@ -146,6 +146,17 @@ class PlaylistParser {
         var epgSuggestion: String? = null
         var guideHeaderSeen = false
         var catchup: LiveCatchup? = null
+        var usedDescriptor = false
+        fun resetDescriptor() {
+            name = null
+            group = "Uncategorized"
+            logo = null
+            tvgId = null
+            tvgName = null
+            number = null
+            catchup = null
+            usedDescriptor = false
+        }
         var lines = 0
         // A UTF-8 signature is metadata only at the very start, not part of a URL.
         content.removePrefix("\uFEFF").lineSequence().forEach { raw ->
@@ -154,6 +165,7 @@ class PlaylistParser {
             val line = raw.trim()
             when {
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                    if (usedDescriptor) resetDescriptor()
                     globalCatchup = m3uCatchup(attributes(line))
                     if (!guideHeaderSeen) {
                         guideHeaderSeen = true
@@ -165,6 +177,7 @@ class PlaylistParser {
                     }
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
+                    if (usedDescriptor) resetDescriptor()
                     val end = metadataEnd(line)
                     val attrs = attributes(line.substring(0, end))
                     catchup = m3uCatchup(attrs)
@@ -178,6 +191,7 @@ class PlaylistParser {
                     attrs["http-user-agent"]?.let { mediaHeaders = mediaHeaders + ("User-Agent" to it) }
                 }
                 line.startsWith("#EXTGRP:", ignoreCase = true) -> {
+                    if (usedDescriptor) resetDescriptor()
                     group = line.substringAfter(":").trim().ifBlank { "Uncategorized" }
                 }
                 line.startsWith("#EXTVLCOPT:",true) -> {
@@ -199,14 +213,10 @@ class PlaylistParser {
                         channels += Channel(name?.take(200) ?: (uri.host ?: "Stream"),
                             stream, group.take(100), logo, tvgId?.take(150), (mediaHeaders + extra).also { ProviderTransport.validateHeaders(it) }, catchup = catchup ?: globalCatchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(stream), tvgName = tvgName, channelNumber = number)
                     }
-                    name = null
-                    group = "Uncategorized"
-                    logo = null
-                    tvgId = null
-                    tvgName = null
-                    number = null
+                    // A named EXTINF can describe several consecutive stream URLs.
+                    // Request headers are consumed per URL, never inherited by an alternate.
+                    if (uri != null && name != null) usedDescriptor = true else resetDescriptor()
                     mediaHeaders = emptyMap()
-                    catchup = null
                 }
             }
         }
