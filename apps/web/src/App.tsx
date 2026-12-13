@@ -120,7 +120,7 @@ export default function App() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playbackSelection = useRef(new AbortController());
   const episodeOwner = useRef<{
-    continuation: EpisodeContinuation; controller: AbortController; ended: boolean; attemptedStart: boolean;
+    continuation: EpisodeContinuation; controller: AbortController; ended: boolean; attemptedStart: boolean; qualityResumeApplied: boolean;
   } | null>(null);
   const externalSubtitleRef = useRef<HTMLTrackElement | null>(null);
   const hlsOwner = useRef<Hls | null>(null);
@@ -227,7 +227,7 @@ export default function App() {
     const controller = new AbortController();
     playbackSelection.current = controller;
     episodeOwner.current = continuation ? {
-      continuation, controller, ended: false, attemptedStart: false
+      continuation, controller, ended: false, attemptedStart: false, qualityResumeApplied: false
     } : null;
   }
 
@@ -305,13 +305,20 @@ export default function App() {
       lastSavedAt = now;
       setLibrary((state) => setPosition(state, positionKey, video.currentTime, video.duration));
     };
+    const resumeQuality = () => {
+      const handoff = ownerAtLoad?.continuation.resumeAt;
+      if (!ownerAtLoad || episodeOwner.current !== ownerAtLoad || ownerAtLoad.controller.signal.aborted ||
+          ownerAtLoad.qualityResumeApplied || handoff === undefined || isLocal || selected?.replay || selected?.timeshift ||
+          video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0) return;
+      ownerAtLoad.qualityResumeApplied = true;
+      if (handoff >= 0 && handoff < video.duration) {
+        try { video.currentTime = handoff; } catch { /* non-seekable stream */ }
+      }
+    };
     const resume = () => {
       if (isLocal || selected?.replay) return;
-      const handoff = ownerAtLoad?.continuation.resumeAt;
-      if (handoff !== undefined && !ownerAtLoad?.controller.signal.aborted && !selected?.timeshift) {
-        if (Number.isFinite(video.duration) && handoff >= 0 && handoff < video.duration) {
-          try { video.currentTime = handoff; } catch { /* non-seekable stream */ }
-        }
+      if (ownerAtLoad?.continuation.resumeAt !== undefined) {
+        resumeQuality();
         return;
       }
       if (ownerAtLoad?.continuation.skipSavedPosition) return;
@@ -356,6 +363,7 @@ export default function App() {
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibilityChange);
     video.addEventListener("loadedmetadata", resume);
+    video.addEventListener("durationchange", resumeQuality);
     video.addEventListener("error", onError);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("pause", onPause);
@@ -453,6 +461,7 @@ export default function App() {
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       video.removeEventListener("loadedmetadata", resume);
+      video.removeEventListener("durationchange", resumeQuality);
       video.removeEventListener("error", onError);
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("pause", onPause);
