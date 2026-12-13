@@ -5,7 +5,7 @@ import AVFoundation
 struct SubscriptionSection: View {
     let serverURL: String
     var session: NativeHomeSession? = nil
-    let onPlay: (NativeMediaPlayback, String, NativeDanmakuSearchRequest?, NativePlaybackSpeedTitle?) -> Int?
+    let onPlay: (NativeMediaPlayback, String, NativeDanmakuSearchRequest?, NativePlaybackSpeedTitle?, Int?) -> Int?
     /// Track ownership before a relayed player item is ready.
     let activePlaybackGeneration: () -> Int
     let activePlayerItem: () -> AVPlayerItem?
@@ -44,6 +44,8 @@ struct SubscriptionSection: View {
     @State private var lastPlayedEpisode: Int?
     @State private var autoAdvance = false
     @State private var ownedPlaybackGeneration: Int?
+    @State private var qualityChoices: [NativePlaybackQuality] = []
+    @State private var selectedQualityIndex: Int?
     @State private var episodeQuery = ""
     @State private var reverseEpisodeList = false
     @State private var reverseEpisodePlayback = false
@@ -396,7 +398,13 @@ struct SubscriptionSection: View {
         if let matchingEpisode { play(matchingEpisode) }
     }
 
-    private func play(_ index: Int) {
+    private func play(_ index: Int, quality: NativePlaybackQuality? = nil) {
+        let qualityOwner = quality == nil ? nil : ownedPlaybackGeneration
+        if let quality {
+            guard !busy, let qualityOwner, qualityOwner == activePlaybackGeneration(),
+                  lastPlayedEpisode == index, quality.index != selectedQualityIndex,
+                  qualityChoices.contains(quality) else { return }
+        }
         guard let detail, detail.lines.indices.contains(line),
               detail.lines[line].episodes.indices.contains(index),
               detail.lines[line].episodes[index].playable else { return }
@@ -404,17 +412,26 @@ struct SubscriptionSection: View {
         let selectedEpisode = detail.lines[selectedLine].episodes[index]
         let playbackTitle = NativeFongMiEpisodeTitle.compose(
             series: detail.item.name, episode: selectedEpisode.name)
-        var r = request(); r.vodId = detail.item.id; r.lineIndex = selectedLine; r.episodeIndex = index
+        var r = request(); r.vodId = detail.item.id; r.lineIndex = selectedLine; r.episodeIndex = index; r.quality = quality
         let search = NativeDanmakuSearchRequest.forEpisode(
             siteAllowsSearch: document?.sites.first(where: { $0.key == r.siteKey })?.danmakuSearch,
             name: detail.item.name, episode: selectedEpisode.name, approvedProviderId: document?.danmakuProviderId)
         run { api, id in
             let result: NativeMediaPlayback = try await api.request("subscriptions/play",body:r)
             guard generation == id, !Task.isCancelled, line == selectedLine else { return }
-            lastPlayedEpisode = index
+            if let quality, let qualityOwner {
+                guard qualityOwner == activePlaybackGeneration(), qualityOwner == ownedPlaybackGeneration else { return }
+                guard result.selectedQualityIndex == quality.index else {
+                    throw NativeRequestError.message("站点未返回所选清晰度。")
+                }
+            }
             let speedTitle = NativePlaybackSpeedTitle(subscription: r.content.isEmpty ? r.url : r.content,
                                                      site: r.siteKey, title: detail.item.id)
-            ownedPlaybackGeneration = onPlay(result, playbackTitle, search, speedTitle)
+            guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner) else { return }
+            lastPlayedEpisode = index
+            ownedPlaybackGeneration = committed
+            qualityChoices = NativePlaybackQuality.usable(result.qualities)
+            selectedQualityIndex = result.selectedQualityIndex
         }
     }
     @ViewBuilder private func actionView(_ result: NativeSubscriptionAction) -> some View {
@@ -559,6 +576,21 @@ struct SubscriptionSection: View {
                 }
                 .disabled(busy || NativeEpisodeNavigation.adjacent(to: lastPlayedEpisode, playable: playable, direction: 1, reversed: reverseEpisodePlayback) == nil)
                 .accessibilityIdentifier("next-subscription-episode")
+            }
+            if let episode = lastPlayedEpisode, !qualityChoices.isEmpty,
+               NativeEpisodeNavigation.ownsPlayback(ownedPlaybackGeneration, current: activePlaybackGeneration()) {
+                Text("站点清晰度：" + (qualityChoices.first { $0.index == selectedQualityIndex }?.name ?? "站点默认"))
+                    .accessibilityIdentifier("subscription-selected-quality")
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(qualityChoices) { quality in
+                            Button(quality.name) { play(episode, quality: quality) }
+                                .buttonStyle(.bordered)
+                                .disabled(busy || quality.index == selectedQualityIndex)
+                                .accessibilityIdentifier("subscription-quality-\(quality.index)")
+                        }
+                    }
+                }
             }
             let episodes = detail.lines[line].episodes
             TextField("筛选当前线路的剧集", text: $episodeQuery)

@@ -727,8 +727,20 @@ final class MediaLibraryStore: ObservableObject {
         favorites.contains(channel.url)
     }
 
+    struct QualityHandoff {
+        let position: Double?
+        let shouldPlay: Bool
+    }
+
+    func captureQualityHandoff() -> QualityHandoff {
+        let time = player.currentTime().seconds
+        let duration = player.currentItem?.duration.seconds
+        let position: Double? = duration.map { $0.isFinite && time.isFinite && time >= 0 && time < $0 } == true ? time : nil
+        return QualityHandoff(position: position, shouldPlay: player.timeControlStatus != .paused)
+    }
+
     func play(_ channel: TVChannel, providerSkipSegments: [NativeProviderSkipSegment] = [],
-              speedTitle: NativePlaybackSpeedTitle? = nil) {
+              speedTitle: NativePlaybackSpeedTitle? = nil, qualityHandoff: QualityHandoff? = nil) {
         playbackError = nil
         guard MediaAddress.valid(channel.url), let url = URL(string: channel.url) else { return }
         playbackGeneration += 1
@@ -772,14 +784,14 @@ final class MediaLibraryStore: ObservableObject {
                     let address=try MediaRelayAddress.resolve(result.path,server:api.server)
                     guard !Task.isCancelled,relayGeneration==generation else { release(api,address.ticket);return }
                     activeRelay=(api,address.ticket)
-                    playResolved(channel,address.url)
+                    playResolved(channel,address.url, qualityHandoff: qualityHandoff)
                 } catch { if !Task.isCancelled,relayGeneration==generation { playbackError=error.localizedDescription } }
             }
             return
         }
-        playResolved(channel,url)
+        playResolved(channel,url, qualityHandoff: qualityHandoff)
     }
-    private func playResolved(_ channel: TVChannel,_ url: URL) {
+    private func playResolved(_ channel: TVChannel,_ url: URL, qualityHandoff: QualityHandoff? = nil) {
         savePosition()
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -801,9 +813,11 @@ final class MediaLibraryStore: ObservableObject {
 
         guard prepareAudioSession() else { return }
         let item = AVPlayerItem(url: url)
-        observe(item, resume: channel.replay == nil ? positions[channel.url] : nil)
+        let handoff = channel.timeshift == nil && channel.replay == nil ? qualityHandoff : nil
+        observe(item, resume: channel.replay == nil && handoff == nil ? positions[channel.url] : nil,
+                qualityPosition: handoff?.position)
         player.replaceCurrentItem(with: item)
-        player.playImmediately(atRate: playbackSpeed)
+        if handoff?.shouldPlay != false { player.playImmediately(atRate: playbackSpeed) }
         activateSystemControls()
         persist()
     }
@@ -895,7 +909,7 @@ final class MediaLibraryStore: ObservableObject {
 
     /// Status callbacks may arrive after another selection, clear or relay cancellation.
     /// Only the currently installed item may change UI state or seek the player.
-    private func observe(_ item: AVPlayerItem, resume: Double?) {
+    private func observe(_ item: AVPlayerItem, resume: Double?, qualityPosition: Double? = nil) {
         resetMediaSelections()
         statusObservation?.invalidate()
         durationObservation?.invalidate()
@@ -912,7 +926,13 @@ final class MediaLibraryStore: ObservableObject {
                     self.refreshIntroOutroMarkers(for: observed)
                     self.discoverAudioTracks(for: observed)
                     self.discoverEmbeddedSubtitles(for: observed)
-                    if let resume, resume.isFinite, resume >= 5 {
+                    if let qualityPosition, qualityPosition.isFinite {
+                        let duration = observed.duration.seconds
+                        if duration.isFinite, qualityPosition >= 0, qualityPosition < duration {
+                            self.player.seek(to: CMTime(seconds: qualityPosition, preferredTimescale: 600),
+                                             toleranceBefore: .zero, toleranceAfter: .zero)
+                        }
+                    } else if let resume, resume.isFinite, resume >= 5 {
                         let duration = observed.duration.seconds
                         guard duration.isFinite, duration >= 60, duration - resume >= 15 else { return }
                         self.player.seek(to: CMTime(seconds: resume, preferredTimescale: 600))
