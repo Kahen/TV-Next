@@ -47,7 +47,8 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
     fun play(r: SiteRequest): MediaPlayback {
         val site = site(r)
         val type = site.path("type").asInt()
-        if (r.quality != null && (type != 4 || r.quality.index !in 0 until 32 ||
+        val spiderPlayback = type == 3 || type == 4
+        if (r.quality != null && (!spiderPlayback || r.quality.index !in 0 until 32 ||
                     qualityName(r.quality.name) != r.quality.name)) reject("Invalid playback quality")
         val headers = header(site.path("header"))
         val deadline = System.nanoTime() + 15_000_000_000L
@@ -62,7 +63,7 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
             selectEpisode(fetch(site, "detail", r, deadline=deadline), type, r) to null
         }
         val (episodeName, lineName, target) = selected
-        if (type !in setOf(3,4)) {
+        if (!spiderPlayback) {
             // Legacy XML/JSON sites put the selector on the site, not in playerContent.
             val configuredSelector = site.path("playUrl")
             if (!configuredSelector.isMissingNode && !configuredSelector.isNull) {
@@ -91,7 +92,7 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
         val usesJsonParser = namedParser || inlineParser || defaultParser
         val urls = root.path("url")
         val defaultIndex = if (urls.isObject) urls.path("position").asInt(0) else 0
-        val directQuality = type == 4 && hasNoSelector && !usesJsonParser &&
+        val directQuality = hasNoSelector && !usesJsonParser &&
             directFlag(root.path("parse")) && directFlag(jx) && !root.hasNonNull("drm")
         val choices = if (directQuality) playbackQualities(urls) else emptyList()
         val selectedIndex = r.quality?.let { quality ->

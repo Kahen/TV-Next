@@ -43,6 +43,14 @@ live callbacks, arbitrary uploads, file access, JS/Python/Node entry points and
 runtime installation are **not supported**. A stateless contract test does not
 establish actual site compatibility.
 
+A direct result from an approved crawler can expose its named quality variants
+to the existing Web and iPhone/iPad quality selectors. The client sends the
+index and name, not a media URL; the server revalidates those fields against the
+fresh result from the same episode and returns only the selected URL. Parser,
+WebView and DRM results do not expose selectable variants. This follows
+[the original quality selection in SiteApi](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/SiteApi.java#L175-L187)
+without widening the approved crawler set.
+
 ## Operator setup
 
 Use a dedicated ARM Android test device for DEX/native providers that need ARM.
