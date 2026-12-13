@@ -32,6 +32,14 @@ XMLTV guide requests accept `pastHours: 0..168` (default zero for existing calle
 
 Timeshift requires a past positive provider start, positive window, valid HTTP(S) template and `time == 0` or `max(start,now-window) <= time <= now`. RPC responses support a direct HTTP(S) `url`, an optional object/JSON-string `header`, and no `parse`/`jx`/`playUrl`/DRM/provider-error requirements. In addition to strings, [FongMi's URL adapter](https://github.com/FongMi/TV/blob/8ab53f37d25cdd6307f28b5fc86a3f459d6e763e/app/src/main/java/com/fongmi/android/tv/gson/UrlAdapter.java#L15-L24) allows alternating name/URL arrays (select the first pair) and `{values:[{v:"https://..."}],position:0}` (select the explicit zero-based index, or zero when missing). Each collection is capped at 32 candidates. Invalid structures, indices and selected URLs fail without probing or falling back to other candidates. RPC calls do not inherit private media headers; response headers remain scoped by the existing relay. Parser chains remain unsupported.
 
+The [Android timeshift player](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/player/TimeshiftPlayback.java#L185-L192)
+passes the selected Result's `format` to its media engine. For both a seek and
+the zero-time return-to-live response, TV-Next marks a recognized HLS MIME
+as HLS even when the resolved URL has no `.m3u8` suffix. A replay with an
+MP4 URL and no HLS hint does not inherit the original live channel's format.
+Only the boolean indicator is returned with the short-lived capability;
+the existing relay still validates and rewrites actual playlists.
+
 To select **programme catchup**, send nonzero `time` and `stop`, and a channel `catchup: {type,days,source,regex,replace}`. Bounds: `1 <= days <= 30` (default seven), `now-days*86400000 <= time < stop <= now`. Modes: `default` (source is the complete URL), `append` (append to live URL, preserve existing query). Tokens:
 
 | Token | Meaning |
