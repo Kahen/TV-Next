@@ -18,6 +18,17 @@ function memoryStorage(): StorageLike {
   };
 }
 
+it("restores only a literal true HLS hint from saved channel rows", () => {
+  const channel = {name: "Live", url: "https://example.org/live", group: "News"};
+  const channels = [
+    {...channel, hlsHint: true},
+    {...channel, url: "https://example.org/text", hlsHint: "true"},
+    {...channel, url: "https://example.org/false", hlsHint: false}
+  ];
+  const stored = JSON.parse(JSON.stringify({...emptyLibrary(), channels}));
+  expect(normalizeLibrary(stored).channels.map(row => row.hlsHint)).toEqual([true, undefined, undefined]);
+});
+
 describe("local media library", () => {
   it("checks protocols and blocks credentials", () => {
     expect(validMediaUrl(a.url)).toBe(true);

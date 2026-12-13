@@ -48,7 +48,10 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
             ProviderTransport.validateHeaders(headers)
             return resolved(url, headers, root.path("format").textValue())
         }
-        if (r.time == 0L && r.stop == null) return resolved(r.channel.url, r.channel.headers)
+        if (r.time == 0L && r.stop == null) {
+            val live = resolved(r.channel.url, r.channel.headers)
+            return live.copy(hls = live.hls || r.channel.hlsHint == true)
+        }
         val catchup = r.channel.catchup ?: pltvCatchup(r.channel.url) ?: fail("This channel does not declare programme catchup", HttpStatus.UNPROCESSABLE_ENTITY)
         return resolved(catchupUrl(r.channel.url, catchup, r.time, r.stop ?: now, r.timezone, now), r.channel.headers)
     }

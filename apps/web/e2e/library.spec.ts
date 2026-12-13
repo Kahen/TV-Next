@@ -17,6 +17,24 @@ async function select(page:Page,name:string){
 }
 test.beforeEach(async({page})=>{await page.goto("/");});
 
+test("imports and reopens a declared HLS channel with an extensionless URL", async ({page}) => {
+  const manifest = "http://127.0.0.1:8765/owned-manifest";
+  const requested: string[] = [];
+  page.on("request", request => requested.push(request.url()));
+  await page.getByRole("textbox", {name: "播放列表内容"}).fill(
+    `#EXTM3U\n#EXTINF:-1,Owned HLS Live\n#KODIPROP:inputstream.adaptive.manifest_type=hls\n${manifest}`
+  );
+  await page.getByRole("button", {name: "导入频道", exact: true}).click();
+  await expect(page.locator("button.channel").filter({hasText:"Owned HLS Live"})).toBeVisible();
+  await page.reload();
+  await select(page,"Owned HLS Live");
+  const video = page.locator("video");
+  await video.evaluate(async node => { const element = node as HTMLVideoElement; element.muted = true; await element.play(); });
+  await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).currentTime)).toBeGreaterThan(0.25);
+  expect(requested).toContain(manifest);
+  expect(requested.some(url => /\/segment-\d+\.ts$/.test(url))).toBe(true);
+});
+
 test("imports a local TXT playlist and preserves groups and URL alternatives", async ({page}) => {
   await page.getByLabel("选择播放列表文件").setInputFiles({
     name: "owned.txt",

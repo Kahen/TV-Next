@@ -66,6 +66,7 @@ function asChannel(input: unknown): Channel | null {
   if (typeof value.tvgName === "string" && value.tvgName.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(value.tvgName)) {
     channel.tvgName = value.tvgName.trim().slice(0, 150);
   }
+  if (value.hlsHint === true) channel.hlsHint = true;
   const number = declaredChannelNumber(value.channelNumber);
   if (number) channel.channelNumber = number;
   const allowed = ["user-agent", "referer", "origin"];
