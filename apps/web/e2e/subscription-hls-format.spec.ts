@@ -43,6 +43,8 @@ for (const privateHeaders of [false, true]) {
       await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
       expect(requested).toContain(media);
       expect(requested.some(url => /\/segment-\d+\.ts$/.test(url))).toBe(true);
+      // Episode selection scrolls past the player; WebKit may hold invisible muted media.
+      await video.scrollIntoViewIfNeeded();
       await video.evaluate(async node => { const v = node as HTMLVideoElement; v.muted = true; await v.play(); });
       await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).currentTime)).toBeGreaterThan(0.25);
     }
