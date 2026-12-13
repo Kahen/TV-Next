@@ -83,7 +83,8 @@ export interface MediaDetail {
   item: MediaItem; description: string | null; director: string | null;
   actors: string | null; lines: MediaLine[]; provider: string;
 }
-export interface MediaPlayback { timeshift?: LiveTimeshift | null; url: string; name: string; lineName: string; provider: string; headers?: Record<string, string>; subtitles?: PlaybackResource[]; danmaku?: PlaybackResource[]; skipSegments?: import("./providerSkips").ProviderSkipSegment[] }
+export interface PlaybackQuality { index: number; name: string }
+export interface MediaPlayback { qualities?: PlaybackQuality[]; selectedQualityIndex?: number | null; timeshift?: LiveTimeshift | null; url: string; name: string; lineName: string; provider: string; headers?: Record<string, string>; subtitles?: PlaybackResource[]; danmaku?: PlaybackResource[]; skipSegments?: import("./providerSkips").ProviderSkipSegment[] }
 export interface MediaQuery {
   content: string; categoryId?: string; query?: string; vodId?: string;
   page?: number; pageSize?: number; lineIndex?: number; episodeIndex?: number;

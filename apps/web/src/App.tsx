@@ -217,7 +217,9 @@ export default function App() {
     const owner = episodeOwner.current;
     const video = videoRef.current;
     if (!owner || owner.continuation !== continuation || owner.controller.signal.aborted) return;
-    return {signal: owner.controller.signal, playing: !!video && !video.paused && !video.ended};
+    return {signal: owner.controller.signal, playing: !!video && !video.paused && !video.ended,
+      position: video && video.readyState >= 1 && Number.isFinite(video.duration) && Number.isFinite(video.currentTime)
+        ? video.currentTime : undefined};
   }
 
   function replaceEpisodeOwner(continuation?: EpisodeContinuation) {
@@ -304,7 +306,15 @@ export default function App() {
       setLibrary((state) => setPosition(state, positionKey, video.currentTime, video.duration));
     };
     const resume = () => {
-      if (isLocal || selected?.replay || ownerAtLoad?.continuation.skipSavedPosition) return;
+      if (isLocal || selected?.replay) return;
+      const handoff = ownerAtLoad?.continuation.resumeAt;
+      if (handoff !== undefined && !ownerAtLoad?.controller.signal.aborted && !selected?.timeshift) {
+        if (Number.isFinite(video.duration) && handoff >= 0 && handoff < video.duration) {
+          try { video.currentTime = handoff; } catch { /* non-seekable stream */ }
+        }
+        return;
+      }
+      if (ownerAtLoad?.continuation.skipSavedPosition) return;
       const position = libraryRef.current.positions[positionKey];
       if (position && Number.isFinite(video.duration) && video.duration - position > 15) {
         try { video.currentTime = position; } catch { /* non-seekable stream */ }
