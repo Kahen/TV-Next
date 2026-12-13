@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { hlsTitleKey } from "./hlsTrackPreferences";
 import { requestJson, supportedSubscriptionSite } from "./api";
-import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, SubscriptionDocument } from "./api";
+import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, PlaybackQuality, SubscriptionDocument } from "./api";
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
 import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { MAX_SUBSCRIPTION_PAGE, subscriptionPageNumber } from "./subscriptionPagination";
@@ -13,6 +13,7 @@ import SubscriptionActionQr from "./SubscriptionActionQr";
 import CrossSiteResults from "./CrossSiteResults";
 import type { SubscriptionActionResult } from "./subscriptionAction";
 import type { SiteFilterMap } from "./subscriptionFilters";
+import { validMediaUrl } from "./library";
 import type { HomeSession } from "./homeApi";
 type ActionRequest = {siteKey: string; action: string; content?: string; url?: string};
 
@@ -21,7 +22,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   onPlay: (channel: Channel, titleKey?: string, continuation?: EpisodeContinuation) => void;
   onImport?: (channels: Channel[], epgSuggestion?: string) => void;
   getPlaybackSignal?: () => AbortSignal;
-  getPlaybackOwner?: (continuation: EpisodeContinuation) => {signal: AbortSignal; playing: boolean} | undefined;
+  getPlaybackOwner?: (continuation: EpisodeContinuation) => {signal: AbortSignal; playing: boolean; position?: number} | undefined;
 }) {
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
@@ -44,6 +45,10 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const reversePlaybackRef = useRef(false);
   reversePlaybackRef.current = reverseEpisodePlayback;
   const [lastEpisode, setLastEpisode] = useState<number | null>(null);
+  const [qualityState, setQualityState] = useState<{options: PlaybackQuality[]; selected: number | null; owner: EpisodeContinuation} | null>(null);
+  const [qualityBusy, setQualityBusy] = useState(false);
+  const qualityRequest = useRef<AbortController | null>(null);
+  const activeQuality = qualityState && detail && lastEpisode !== null && getPlaybackOwner?.(qualityState.owner) ? qualityState : null;
   const latestContinuation = useRef<EpisodeContinuation | null>(null);
   const episodes = detail?.lines[line]?.episodes ?? [];
   const visibleEpisodes = visibleSubscriptionEpisodes(episodes, episodeQuery, reverseEpisodeList);
@@ -60,9 +65,10 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
   const requestId = useRef(0);
-  useEffect(() => () => active.current?.abort(), []);
-  useEffect(()=>{active.current?.abort();requestId.current++;setBusy(false);setCurrentAction(null);setCrossSiteSearch(null);},[session?.token]);
-  function start() { active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setCurrentAction(null); return { controller, id }; }
+  useEffect(() => () => { active.current?.abort(); qualityRequest.current?.abort(); }, []);
+  useEffect(()=>{active.current?.abort();qualityRequest.current?.abort();qualityRequest.current=null;requestId.current++;setBusy(false);setQualityBusy(false);setQualityState(null);setCurrentAction(null);setCrossSiteSearch(null);},[session?.token]);
+  function cancelQualityRequest() { qualityRequest.current?.abort(); qualityRequest.current = null; setQualityBusy(false); }
+  function start() { cancelQualityRequest(); setQualityState(null); active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setCurrentAction(null); return { controller, id }; }
   const sourceRequest=<T,>(path:string,data:unknown,signal?:AbortSignal)=>requestJson<T>(path,data,signal,session?.token);
   const body = (key = siteKey) => ({content: doc?.content, url: doc?.url, siteKey: key});
   async function load(content = text, address = url) {
@@ -129,36 +135,79 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  async function play(index: number, options: {
-    lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean;
-  } = {}) {
-    const {lineIndex = line, playbackSignal = getPlaybackSignal?.(), startAutomatically = false, skipSavedPosition} = options;
+  type PlaybackOptions = {lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean; resumeAt?: number};
+  function acceptPlayback(p: MediaPlayback, index: number, lineIndex: number, titleKey: string | undefined,
+    id: number, controller: AbortController, options: PlaybackOptions) {
     const lineEpisodes = detail?.lines[lineIndex]?.episodes ?? [];
-    if (!detail || !lineEpisodes[index]?.playable || playbackSignal?.aborted) return;
+    if (!detail || !validMediaUrl(p.url)) throw new Error("站点返回的媒体地址无效。");
+    const continuation: EpisodeContinuation = {
+      startAutomatically: options.startAutomatically ?? false,
+      skipSavedPosition: options.skipSavedPosition,
+      resumeAt: options.resumeAt,
+      danmakuQuery: doc?.sites.find(site => site.key === siteKey)?.danmakuSearch === true
+        ? {name: detail.item.name, episode: lineEpisodes[index].name, providerId: doc?.danmakuProviderId} : undefined,
+      onEnded: ownerSignal => {
+        if (id !== requestId.current || controller.signal.aborted || ownerSignal.aborted) return;
+        const next = adjacentSubscriptionEpisode(lineEpisodes, index, reversePlaybackRef.current ? -1 : 1);
+        if (next !== null) void play(next, {lineIndex, playbackSignal: ownerSignal, startAutomatically: true});
+      }
+    };
+    const choices = Array.isArray(p.qualities) && p.qualities.length <= 32 ? p.qualities
+      .filter(option => option && Number.isInteger(option.index) && option.index >= 0 && option.index < 32 &&
+        typeof option.name === "string" && option.name.trim() === option.name && option.name.length > 0 && option.name.length <= 80) : [];
+    const unique = choices.filter(option => choices.filter(other => other.index === option.index || other.name === option.name).length === 1);
+    setQualityState(unique.length > 1 ? {
+      options: unique,
+      selected: unique.some(q => q.index === p.selectedQualityIndex) ? p.selectedQualityIndex ?? null : null,
+      owner: continuation
+    } : null);
+    latestContinuation.current = continuation;
+    onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey, continuation);
+    setLastEpisode(index);
+  }
+  async function play(index: number, options: PlaybackOptions = {}) {
+    const {lineIndex = line, playbackSignal = getPlaybackSignal?.()} = options;
+    if (!detail || !detail.lines[lineIndex]?.episodes[index]?.playable || playbackSignal?.aborted) return;
     const {controller, id} = start();
     const signal = playbackSignal ? AbortSignal.any([controller.signal, playbackSignal]) : controller.signal;
     try {
       const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex, episodeIndex: index}, signal);
       if (id !== requestId.current || signal.aborted) return;
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
-      if (id === requestId.current && !signal.aborted) {
-        const continuation: EpisodeContinuation = {
-          startAutomatically,
-          skipSavedPosition,
-          danmakuQuery: doc?.sites.find(site => site.key === siteKey)?.danmakuSearch === true
-            ? {name: detail.item.name, episode: lineEpisodes[index].name, providerId: doc?.danmakuProviderId} : undefined,
-          onEnded: ownerSignal => {
-            if (id !== requestId.current || controller.signal.aborted || ownerSignal.aborted) return;
-            const next = adjacentSubscriptionEpisode(lineEpisodes, index, reversePlaybackRef.current ? -1 : 1);
-            if (next !== null) void play(next, {lineIndex, playbackSignal: ownerSignal, startAutomatically: true});
-          }
-        };
-        latestContinuation.current = continuation;
-        onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey, continuation);
-        setLastEpisode(index);
-      }
+      if (id === requestId.current && !signal.aborted) acceptPlayback(p, index, lineIndex, titleKey, id, controller, options);
     } catch (e) { if (id === requestId.current && !signal.aborted) setError(e instanceof Error ? e.message : "播放解析失败"); }
     finally { if (id === requestId.current) setBusy(false); }
+  }
+  async function changeQuality(quality: PlaybackQuality) {
+    if (!detail || lastEpisode === null || busy || !activeQuality || qualityRequest.current ||
+        activeQuality.selected === quality.index) return;
+    const owner = getPlaybackOwner?.(activeQuality.owner);
+    if (!owner || owner.signal.aborted) return;
+    const controller = new AbortController();
+    qualityRequest.current = controller;
+    const signal = AbortSignal.any([controller.signal, owner.signal]);
+    const id = requestId.current;
+    setQualityBusy(true);
+    setError("");
+    try {
+      const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play",
+        {...body(), vodId: detail.item.id, lineIndex: line, episodeIndex: lastEpisode, quality}, signal);
+      if (id !== requestId.current || signal.aborted) return;
+      if (p.selectedQualityIndex !== quality.index) throw new Error("站点未返回所选清晰度。");
+      const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
+      const current = getPlaybackOwner?.(activeQuality.owner);
+      if (id !== requestId.current || signal.aborted || current?.signal !== owner.signal) return;
+      acceptPlayback(p, lastEpisode, line, titleKey, id, controller, {
+        startAutomatically: current.playing, skipSavedPosition: true, resumeAt: current.position
+      });
+    } catch (e) {
+      if (id === requestId.current && !signal.aborted) setError(e instanceof Error ? e.message : "清晰度切换失败");
+    } finally {
+      if (qualityRequest.current === controller) {
+        qualityRequest.current = null;
+        setQualityBusy(false);
+      }
+    }
   }
   function changeLine(lineIndex: number) {
     if (!detail || busy || lineIndex === line) return;
@@ -167,6 +216,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     const current = lastEpisode === null ? undefined : episodes[lastEpisode];
     const match = owner && current
       ? matchingSubscriptionEpisode(detail.lines[lineIndex].episodes, current.name) : null;
+    cancelQualityRequest();
+    setQualityState(null);
     active.current?.abort();
     requestId.current++;
     latestContinuation.current = null;
@@ -274,6 +325,15 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
           <button disabled={busy || nextEpisode===null} onClick={()=>{if(nextEpisode!==null) void play(nextEpisode);}}>下一集</button>
         </>}
       </div>}
+      {activeQuality && <div className="media-controls"><label>站点清晰度 <select
+        value={activeQuality.selected ?? ""} disabled={busy || qualityBusy}
+        onChange={event => {
+          const choice = activeQuality.options.find(option => String(option.index) === event.target.value);
+          if (choice) void changeQuality(choice);
+        }}>
+        {activeQuality.selected === null && <option value="" disabled>站点默认清晰度</option>}
+        {activeQuality.options.map(option => <option key={option.index} value={option.index}>{option.name}</option>)}
+      </select></label></div>}
       <div className="media-episodes">{visibleEpisodes.map(e=><button key={e.index} disabled={busy||!e.playable}
         aria-pressed={lastEpisode===e.index} onClick={()=>void play(e.index)}>{e.name}</button>)}</div>
       {episodes.length > 0 && visibleEpisodes.length === 0 && <p role="status">没有符合筛选条件的剧集。</p>}
