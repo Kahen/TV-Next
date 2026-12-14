@@ -33,3 +33,15 @@ Positive and negative Swift smoke/XCTest cover SRT/VTT, exact byte limit, oversi
 ## UTF-16 subtitle compatibility increment (#136)
 
 The same bounded Files/SMB import path now decodes explicitly BOM-marked UTF-16LE and UTF-16BE SRT/VTT/ASS/SSA as text, including Chinese subtitles. This is a parser change only; it does not increase the 1 MiB raw-byte limit, add GBK/GB18030 heuristics, change File Provider hydration, or imply real NAS verification. Swift smoke, Files smoke, XCTest and the full iPhone/iPad simulator gate must pass on the final PR head before merge.
+
+## Choose media from a folder
+
+On iPhone/iPad, **从文件夹选媒体并查找字幕** opens the system folder picker.
+Pick one media file from the returned in-memory list, then optionally select a
+ranked sibling caption in **选择随片字幕**. This follows the original
+[local sibling scanner](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/player/media/LocalSubtitleScanner.java#L19-L43).
+Only immediate regular, non-symlink children are eligible, and folders over
+512 visible entries are rejected rather than showing incomplete results.
+Listing does not read media or captions. Existing staged media and caption
+readers open only the files selected for use. No folder path/bookmark is saved;
+the normal Files multi-select and separate-caption paths are unchanged.

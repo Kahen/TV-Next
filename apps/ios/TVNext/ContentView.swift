@@ -82,6 +82,11 @@ struct ContentView: View {
     @State private var useRemoteParser = false
     @State private var isShowingFilePicker = false
     @State private var isShowingMediaPicker = false
+    @State private var folderPickerPlayback: Int?
+    @State private var mediaFolder: LocalMediaFolder?
+    @State private var mediaFolderPlayback: Int?
+    @State private var folderScanTask: Task<Void, Never>?
+    @State private var folderGeneration = UUID()
     @State private var isShowingCaptionPicker = false
     @State private var isLoadingMedia = false
     @State private var mediaImportTask: Task<Void, Never>?
@@ -261,6 +266,7 @@ struct ContentView: View {
                     remoteCaptions.cancel()
                     remoteDanmakuLoader.cancel()
                     cancelMediaImport()
+                    clearMediaFolder()
                     cancelCaptionImport()
                     library.setApplicationBackground(true)
                     remote.configure(nil, server: serverURL)
@@ -287,14 +293,20 @@ struct ContentView: View {
                 }
             }
             // Present from the stable root, not from a scrolled library section.
-            .sheet(isPresented: $isShowingMediaPicker) {
+            .sheet(isPresented: $isShowingMediaPicker, onDismiss: { folderPickerPlayback = nil }) {
                 NativeMediaDocumentPicker(
+                    choosesFolder: folderPickerPlayback != nil,
                     onPick: { result in
                         guard isShowingMediaPicker else { return }
                         isShowingMediaPicker = false
-                        beginMediaImport(result)
+                        if let playback = folderPickerPlayback {
+                            folderPickerPlayback = nil
+                            if playback == library.playbackGeneration { beginFolderScan(result, playback: playback) }
+                        } else {
+                            beginMediaImport(result)
+                        }
                     },
-                    onCancel: { isShowingMediaPicker = false }
+                    onCancel: { isShowingMediaPicker = false; folderPickerPlayback = nil }
                 )
                 .presentationDetents([.large])
             }
@@ -327,6 +339,7 @@ struct ContentView: View {
                     isShowingClearConfirmation = false
                     importGeneration = UUID()
                     cancelMediaImport()
+                    clearMediaFolder()
                     cancelCaptionImport()
                     isLoading = false
                     library.clear()
@@ -351,6 +364,7 @@ struct ContentView: View {
                 } catch { errorMessage = error.localizedDescription }
             }
             .onChange(of: library.playbackGeneration) { _, generation in
+                clearMediaFolder()
                 if generation != localCaptionGeneration {
                     localCaptionChoices = []
                     localCaptionGeneration = nil
@@ -397,6 +411,7 @@ struct ContentView: View {
                 // Presenting fullscreen keeps the same selected item and overlay state.
                 guard !showingFullscreen else { return }
                 remote.configure(nil,server:serverURL)
+                clearMediaFolder()
                 cancelCaptionImport()
                 library.suspendPlayback()
                 remoteCaptions.cancel()
@@ -922,6 +937,7 @@ struct ContentView: View {
                 Text("本机视频仅保存在临时缓存，不上传、不加入历史。支持 MP4/MOV/M4V 及常见音频，最大 2 GiB；编解码能力取决于设备。")
                     .font(.footnote).foregroundStyle(.secondary)
                 Button {
+                    clearMediaFolder()
                     isShowingMediaPicker = true
                 } label: {
                     Label(isLoadingMedia ? "正在导入…" : "打开本地视频 / 音频", systemImage: "film")
@@ -929,6 +945,7 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .disabled(isLoadingMedia)
                 Button {
+                    clearMediaFolder()
                     isShowingMediaPicker = true
                 } label: {
                     Label(isLoadingMedia ? "正在导入…" : "从文件 App / SMB 共享选择媒体", systemImage: "externaldrive")
@@ -936,6 +953,34 @@ struct ContentView: View {
                 .buttonStyle(.bordered)
                 .disabled(isLoadingMedia)
                 .accessibilityIdentifier("smb-files-import")
+                Button {
+                    clearMediaFolder()
+                    folderPickerPlayback = library.playbackGeneration
+                    isShowingMediaPicker = true
+                } label: {
+                    Label("从文件夹选媒体并查找字幕", systemImage: "folder")
+                }
+                .buttonStyle(.bordered)
+                .disabled(isLoadingMedia)
+                .accessibilityIdentifier("local-folder-picker")
+                if folderScanTask != nil {
+                    ProgressView("正在读取文件夹…")
+                    Button("取消读取文件夹") { clearMediaFolder() }
+                }
+                if let folder = mediaFolder {
+                    Menu("选择文件夹中的媒体") {
+                        ForEach(folder.media, id: \.self) { file in
+                            Button(file.lastPathComponent) {
+                                guard mediaFolderPlayback == library.playbackGeneration,
+                                      let files = try? folder.selection(for: file) else { return }
+                                clearMediaFolder()
+                                beginMediaImport(.success([files.media] + files.captions))
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("local-folder-media")
+                    Button("关闭文件夹") { clearMediaFolder() }
+                }
                 if isLoadingMedia {
                     VStack(alignment: .leading, spacing: 6) {
                         if let total = stagedMediaTotal, total > 0 {
@@ -1240,6 +1285,40 @@ struct ContentView: View {
     }
 
     @MainActor
+    private func clearMediaFolder() {
+        if folderPickerPlayback != nil { isShowingMediaPicker = false }
+        folderPickerPlayback = nil
+        folderGeneration = UUID()
+        folderScanTask?.cancel()
+        folderScanTask = nil
+        mediaFolder = nil
+        mediaFolderPlayback = nil
+    }
+
+    @MainActor
+    private func beginFolderScan(_ result: Result<[URL], Error>, playback: Int) {
+        clearMediaFolder()
+        let generation = folderGeneration
+        folderScanTask = Task {
+            defer { if folderGeneration == generation { folderScanTask = nil } }
+            do {
+                guard let folder = try result.get().first else { return }
+                let scanned = try await LocalMediaFolder.load(folder)
+                guard !Task.isCancelled, folderGeneration == generation,
+                      library.playbackGeneration == playback else { return }
+                mediaFolder = scanned
+                mediaFolderPlayback = playback
+                errorMessage = nil
+            } catch {
+                guard !Task.isCancelled, folderGeneration == generation,
+                      library.playbackGeneration == playback,
+                      !LocalCaptionReader.isUserCancellation(error) else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
     private func cancelMediaImport() {
         // Invalidate queued progress/completion before cancelling the detached
         // coordinator/copy worker. It may finish after the UI has moved on.
@@ -1376,6 +1455,7 @@ struct ContentView: View {
 
 
 private struct NativeMediaDocumentPicker: UIViewControllerRepresentable {
+    let choosesFolder: Bool
     let onPick: (Result<[URL], Error>) -> Void
     let onCancel: () -> Void
 
@@ -1383,15 +1463,15 @@ private struct NativeMediaDocumentPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         // Open in place so LocalMediaStager can coordinate a bounded local copy.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
-        picker.allowsMultipleSelection = true
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: choosesFolder ? [.folder] : [.item], asCopy: false)
+        picker.allowsMultipleSelection = !choosesFolder
         picker.delegate = context.coordinator
 
         let container = UIViewController()
         container.view.backgroundColor = .systemBackground
 
         let title = UILabel()
-        title.text = "选择本地媒体"
+        title.text = choosesFolder ? "选择本地文件夹" : "选择本地媒体"
         title.font = .preferredFont(forTextStyle: .headline)
         title.adjustsFontForContentSizeCategory = true
         title.numberOfLines = 0

@@ -534,6 +534,24 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["caption-import-progress"].exists)
     }
 
+    func testFolderPickerCanBeDismissedWithoutChangingPlayback() {
+        jump("本机文件与字幕")
+        let entry = app.buttons["local-folder-picker"]
+        reveal(entry)
+        entry.tap()
+        let dismiss = app.buttons["smb-picker-dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["选择本地文件夹"].exists)
+        let tappable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: dismiss)
+        XCTAssertEqual(XCTWaiter.wait(for: [tappable], timeout: 10), .completed)
+        dismiss.tap()
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: dismiss)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed)
+        reveal(entry)
+        XCTAssertFalse(app.buttons["local-folder-media"].exists)
+        XCTAssertTrue(app.staticTexts["current-media"].label.contains("尚未选择媒体"))
+    }
+
     func testFilesSMBImportEntryOpensSystemDocumentPicker() {
         jump("本机文件与字幕")
         let entry = app.buttons["smb-files-import"]
