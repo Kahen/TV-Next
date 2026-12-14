@@ -298,7 +298,7 @@ export default function App() {
     let lastSavedAt = 0;
     const ownerAtLoad = episodeOwner.current;
     // Relay/session changes can attach a fresh media source for the same episode.
-    let qualityResumeApplied = false;
+    let handoffResumeApplied = false;
 
     const remember = (force: boolean) => {
       if (selected?.replay || isLocal || !Number.isFinite(video.duration) || !Number.isFinite(video.currentTime)) return;
@@ -307,12 +307,12 @@ export default function App() {
       lastSavedAt = now;
       setLibrary((state) => setPosition(state, positionKey, video.currentTime, video.duration));
     };
-    const resumeQuality = () => {
+    const resumeHandoff = () => {
       const handoff = ownerAtLoad?.continuation.resumeAt;
       if (!ownerAtLoad || episodeOwner.current !== ownerAtLoad || ownerAtLoad.controller.signal.aborted ||
-          qualityResumeApplied || handoff === undefined || isLocal || selected?.replay || selected?.timeshift ||
+          handoffResumeApplied || handoff === undefined || isLocal || selected?.replay || selected?.timeshift ||
           video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0) return;
-      qualityResumeApplied = true;
+      handoffResumeApplied = true;
       if (handoff >= 0 && handoff < video.duration) {
         try { video.currentTime = handoff; } catch { /* non-seekable stream */ }
       }
@@ -320,7 +320,7 @@ export default function App() {
     const resume = () => {
       if (isLocal || selected?.replay) return;
       if (ownerAtLoad?.continuation.resumeAt !== undefined) {
-        resumeQuality();
+        resumeHandoff();
         return;
       }
       if (ownerAtLoad?.continuation.skipSavedPosition) return;
@@ -365,7 +365,7 @@ export default function App() {
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("visibilitychange", onVisibilityChange);
     video.addEventListener("loadedmetadata", resume);
-    video.addEventListener("durationchange", resumeQuality);
+    video.addEventListener("durationchange", resumeHandoff);
     video.addEventListener("error", onError);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("pause", onPause);
@@ -466,7 +466,7 @@ export default function App() {
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       video.removeEventListener("loadedmetadata", resume);
-      video.removeEventListener("durationchange", resumeQuality);
+      video.removeEventListener("durationchange", resumeHandoff);
       video.removeEventListener("error", onError);
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("pause", onPause);
