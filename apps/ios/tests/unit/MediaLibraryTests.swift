@@ -125,6 +125,27 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertTrue(condition(), "AVPlayer did not reach the expected state")
     }
 
+    func testPlaybackHandoffSeeksToCapturedPositionAndKeepsTheNewLinePaused() async throws {
+        let source = channel("Owned first line", url: "http://127.0.0.1:8765/fixture.mp4?line=1")
+        let target = channel("Owned alternate line", url: "http://127.0.0.1:8765/fixture.mp4?line=2")
+        store.play(source)
+        try await waitUntil { self.store.player.currentItem?.status == .readyToPlay }
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(31)))
+        try await waitUntil { abs(self.store.player.currentTime().seconds - 31) < 0.2 }
+        let handoff = store.capturePlaybackHandoff()
+        XCTAssertFalse(handoff.shouldPlay)
+        XCTAssertEqual(try XCTUnwrap(handoff.position), 31, accuracy: 0.2)
+        let oldGeneration = store.playbackGeneration
+        let oldItem = store.player.currentItem
+        store.play(target, playbackHandoff: handoff)
+        XCTAssertGreaterThan(store.playbackGeneration, oldGeneration)
+        XCTAssertFalse(store.player.currentItem === oldItem)
+        try await waitUntil { self.store.player.currentItem?.status == .readyToPlay &&
+            abs(self.store.player.currentTime().seconds - 31) < 0.2 }
+        XCTAssertEqual(store.player.timeControlStatus, .paused)
+    }
+
     func testProviderSkipSeeksOnlyCurrentSubscriptionAndNeverPersistsHints() async throws {
         let source = channel("Skip owned fixture", url: "http://127.0.0.1:8765/fixture.mp4?skip-test")
         let segment = NativeProviderSkipSegment(type: "opening", startMs: 0, endMs: 15_250)
