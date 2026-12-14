@@ -39,16 +39,18 @@ class SubscriptionJsonParser(
     fun resolve(name: String, parsers: JsonNode, target: String, deadline: Long, flag: String? = null): String {
         if (name.isBlank() || name.length > 100 || prefixes.isEmpty() || !parsers.isArray || parsers.size() > 64) unsupported()
         val matching = parsers.filter { it.isObject && it.path("name").textValue() == name }
-        val selected = matching.singleOrNull() ?: unsupported()
-        if (parserType(selected) == 4 && allowFallback && flag != null) return resolveCandidates(parsers, target, deadline, flag)
-        return resolveEntry(selected, target, deadline)
+        return resolveSelection(matching.singleOrNull() ?: unsupported(), parsers, target, deadline, flag)
     }
 
-    fun resolveDefault(parsers: JsonNode, target: String, deadline: Long): String {
+    fun resolveDefault(parsers: JsonNode, target: String, deadline: Long, flag: String): String {
         if (!allowDefault || !parsers.isArray || parsers.size() !in 1..64) unsupported()
-        // FongMi's initial selection is the first declaration. Never scan later entries.
-        return resolveEntry(parsers[0], target, deadline)
+        // FongMi starts with the first declaration; never infer a different default.
+        return resolveSelection(parsers[0], parsers, target, deadline, flag)
     }
+
+    private fun resolveSelection(selected: JsonNode, parsers: JsonNode, target: String, deadline: Long, flag: String?): String =
+        if (parserType(selected) == 4 && allowFallback && flag != null) resolveCandidates(parsers, target, deadline, flag)
+        else resolveEntry(selected, target, deadline)
 
     private fun resolveEntry(parse: JsonNode, target: String, deadline: Long): String {
         if (parserType(parse) != 1) unsupported()
