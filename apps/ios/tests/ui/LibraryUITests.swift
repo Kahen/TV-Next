@@ -534,6 +534,28 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["caption-import-progress"].exists)
     }
 
+    func testExternalCaptionSizeCanBeChangedAndReset() {
+        jump("本机文件与字幕")
+        let value = app.staticTexts["external-caption-size-value"]
+        let reset = app.buttons["reset-external-caption-size"]
+        reveal(value)
+        if !value.label.contains("100%") {
+            reveal(reset)
+            reset.tap()
+        }
+        reveal(value)
+        XCTAssertTrue(value.label.contains("100%"))
+        let slider = app.sliders["external-caption-size"]
+        reveal(slider)
+        slider.adjust(toNormalizedSliderPosition: 0.6)
+        reveal(value)
+        XCTAssertFalse(value.label.contains("100%"), "The slider did not change caption size")
+        reveal(reset)
+        reset.tap()
+        reveal(value)
+        XCTAssertTrue(value.label.contains("100%"))
+    }
+
     func testFolderPickerCanBeDismissedWithoutChangingPlayback() {
         jump("本机文件与字幕")
         let entry = app.buttons["local-folder-picker"]

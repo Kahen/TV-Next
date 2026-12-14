@@ -103,6 +103,8 @@ struct ContentView: View {
     @State private var localCaptionGeneration: Int?
     @State private var captionFileName: String?
     @State private var captionImportEncoding: CaptionTextEncoding = .unicode
+    @AppStorage("tv-next-native-external-caption-size-v1") private var captionSizePercent = NativeCaptionAppearance.defaultPercent
+    @ScaledMetric(relativeTo: .headline) private var captionBaseFontSize: CGFloat = 17
     @State private var captionOffsetSeconds: Double = 0
     @State private var isShowingExporter = false
     @State private var exportDocument: M3UExportDocument?
@@ -690,7 +692,8 @@ struct ContentView: View {
                 }
             }
         }
-        .font(.headline)
+        .font(captionSizePercent == NativeCaptionAppearance.defaultPercent ? .headline :
+            .system(size: captionBaseFontSize * CGFloat(NativeCaptionAppearance.fontScale(captionSizePercent)), weight: .semibold))
         .multilineTextAlignment(textAlignment)
         .foregroundStyle(.white)
         .accessibilityElement(children: .ignore)
@@ -1055,6 +1058,7 @@ struct ContentView: View {
                 }
                 Text("文件 App 的 SMB 字幕会在后台协调读取；最大 1 MiB，不保存共享凭据。")
                     .font(.caption).foregroundStyle(.secondary)
+                externalCaptionSizeControls
                 if let captionFileName {
                     Text("字幕：" + captionFileName)
                         .font(.caption).foregroundStyle(.secondary)
@@ -1069,6 +1073,29 @@ struct ContentView: View {
                 }
             }
             .padding(.top, 8)
+        }
+    }
+
+    private var externalCaptionSizeControls: some View {
+        let percent = NativeCaptionAppearance.boundedPercent(captionSizePercent)
+        let range = NativeCaptionAppearance.range
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("外挂字幕大小：\(percent)%")
+                .accessibilityIdentifier("external-caption-size-value")
+            Slider(value: Binding(get: { Double(NativeCaptionAppearance.boundedPercent(captionSizePercent)) },
+                                  set: { captionSizePercent = NativeCaptionAppearance.boundedPercent(Int($0)) }),
+                   in: Double(range.lowerBound)...Double(range.upperBound),
+                   step: Double(NativeCaptionAppearance.step)) {
+                Text("外挂字幕大小")
+            }
+            .accessibilityValue(Text("\(percent)%"))
+            .accessibilityIdentifier("external-caption-size")
+            Button("恢复字幕默认大小") {
+                captionSizePercent = NativeCaptionAppearance.defaultPercent
+            }
+            .buttonStyle(.bordered)
+            .disabled(captionSizePercent == NativeCaptionAppearance.defaultPercent)
+            .accessibilityIdentifier("reset-external-caption-size")
         }
     }
 
