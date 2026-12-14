@@ -51,6 +51,11 @@ struct SubscriptionSection: View {
     @State private var reverseEpisodePlayback = false
     @State private var error: String?
     @State private var busy = false
+    @State private var alternateSearch: Task<Void, Never>?
+    @State private var alternateSearchID = UUID()
+    @State private var alternateResult: NativeSearchResult<NativeMediaItem>?
+    @State private var alternateNames: [String: String] = [:]
+    @State private var alternateError = false
     @State private var pending: Task<Void,Never>?
     @State private var generation = UUID()
 
@@ -174,6 +179,7 @@ struct SubscriptionSection: View {
         NativeCrossSiteResultFilter.apply(crossSiteResults, query: crossSiteResultQuery, names: crossSiteSourceNames)
     }
     private func clearCrossSiteSearch() {
+        clearAlternateSearch()
         crossSiteResultQuery = ""
         crossSiteResults = []; crossSiteFailures = []; crossSiteFailedKeys = []
         crossSiteSelectedProvider = ""; crossSiteSearchKeyword = nil; crossSiteSourceOrder = []; crossSiteSourceNames = [:]; crossSiteWarnings = []; crossSiteWarningState = .empty; crossSiteCompleted = false
@@ -190,6 +196,7 @@ struct SubscriptionSection: View {
         }
     }
     private func load(_ url: String? = nil) {
+        clearAlternateSearch()
         let targetURL = url ?? address
         let inlineContent = url == nil ? content : ""
         let shouldSaveURL = rememberURL && inlineContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -272,6 +279,46 @@ struct SubscriptionSection: View {
         }
     }
 
+    private func clearAlternateSearch() {
+        alternateSearchID = UUID()
+        alternateSearch?.cancel()
+        alternateSearch = nil
+        alternateResult = nil
+        alternateNames = [:]
+        alternateError = false
+    }
+
+    private func findAlternateSources(_ title: String) {
+        guard let document, let url = URL(string: serverURL),
+              NativeFongMiSearchInput.validated(title) != nil,
+              document.sites.first(where: { $0.key == siteKey && !$0.hidden })?.changeable != false else { return }
+        clearAlternateSearch()
+        let id = alternateSearchID
+        let candidates = NativeAlternateSubscriptionSearch.candidates(document.sites, excluding: siteKey,
+                                                                      signedIn: session != nil)
+        let sources = candidates.map { NativeSearchSource(key: $0.key, name: $0.name) }
+        alternateNames = NativeCrossSiteSearch.selectedSourceNames(sources)
+        let api = TVNextAPI(server: url, token: session?.token)
+        alternateSearch = Task { @MainActor in
+            defer { if alternateSearchID == id { alternateSearch = nil } }
+            do {
+                let result = try await NativeCrossSiteSearch.search(sources: sources,
+                    concurrency: candidates.contains { $0.type == 3 } ? 2 : 4, fetch: { source, page in
+                        var request = NativeSiteRequest()
+                        request.content = document.content; request.url = document.url
+                        request.siteKey = source.key; request.query = title; request.page = page
+                        let response: NativeMediaPage = try await api.request("subscriptions/search", body: request)
+                        return NativeSearchPage(items: NativeAlternateSubscriptionSearch.matches(response.items, title: title),
+                                                hasMore: response.hasMore)
+                    }, identity: { $0.id })
+                guard alternateSearchID == id, !Task.isCancelled else { return }
+                alternateResult = result
+            } catch {
+                if alternateSearchID == id, !Task.isCancelled { alternateError = true }
+            }
+        }
+    }
+
     /// Retry only failed provider keys, using the original submitted keyword
     /// even if the text field has since changed. Never reuse a display name
     /// for routing: multiple providers may share the same visible name.
@@ -325,6 +372,7 @@ struct SubscriptionSection: View {
         }
     }
     private func inspect(_ item: NativeMediaItem, from key: String? = nil) {
+        clearAlternateSearch()
         let targetKey = key ?? siteKey
         if item.folder == true { browse(targetKey,operation:"category",type:item.id); return }
         if let action = item.action, !action.isEmpty {
@@ -542,9 +590,45 @@ struct SubscriptionSection: View {
             .accessibilityIdentifier("fongmi-page-jump-submit")
         }
     }
+    @ViewBuilder private func alternateSourcesView(_ title: String) -> some View {
+        if document?.sites.first(where: { $0.key == siteKey && !$0.hidden })?.changeable != false {
+            Button("查找其他同名站源") { findAlternateSources(title) }
+                .buttonStyle(.bordered)
+                .disabled(busy || alternateSearch != nil || NativeFongMiSearchInput.validated(title) == nil)
+                .accessibilityIdentifier("subscription-find-alternates")
+            if alternateSearch != nil {
+                ProgressView("正在查找其他同名站源…")
+                Button("取消查找站源") { clearAlternateSearch() }.buttonStyle(.bordered)
+            }
+            if alternateError { Text("未能查找其他站源，可重新查找。").font(.caption) }
+            if let result = alternateResult {
+                if !result.failed.isEmpty {
+                    Text("以下站点未完整返回结果：" + result.failed.joined(separator: "、"))
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                ForEach(result.warnings, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                if result.items.isEmpty {
+                    Text(alternateNames.isEmpty ? "没有可切换的已授权站点。" : "未找到其他同名站源。")
+                        .font(.caption).accessibilityIdentifier("subscription-alternate-empty")
+                } else {
+                    LazyVStack(alignment: .leading) {
+                        Text("其他同名站源").font(.headline)
+                        ForEach(result.items.indices, id: \.self) { index in
+                            let hit = result.items[index]
+                            Button(hit.item.name + " · " + (alternateNames[hit.siteKey] ?? hit.siteKey)) {
+                                inspect(hit.item, from: hit.siteKey)
+                            }.disabled(busy)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func detailView(_ detail: NativeMediaDetail) -> some View {
         Text(detail.item.name).font(.headline)
         if let text = detail.description { Text(text).font(.caption) }
+        alternateSourcesView(detail.item.name)
         ScrollView(.horizontal) { HStack { ForEach(detail.lines.indices,id:\.self) { i in
             Button(detail.lines[i].name) { selectLine(i, in: detail) }.buttonStyle(.bordered).disabled(busy)
         } } }

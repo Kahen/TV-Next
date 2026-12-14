@@ -364,6 +364,41 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual((state?["counts"] as? [String: Int])?["action-retry"], 3)
     }
 
+    func testFindOtherSitesUsesTheOpenTitleAndWaitsForSelection() async throws {
+        try await resetCrossSiteFixture()
+        app.terminate()
+        app.launchArguments += ["-tv-next-api-url", "http://127.0.0.1:8769"]
+        app.launch()
+        jump("TVBox 订阅")
+        let editor = app.textViews["订阅配置内容"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        enter(editor, "alternate-source-fixture")
+        let load = app.buttons["加载订阅"]
+        reveal(load)
+        load.tap()
+        let primary = app.buttons["Owned primary site"]
+        reveal(primary)
+        primary.tap()
+        let title = app.buttons["Owned alternate title"]
+        reveal(title)
+        title.tap()
+        let find = app.buttons["subscription-find-alternates"]
+        reveal(find)
+        find.tap()
+        let backup = app.buttons["Owned alternate title · Owned backup site"]
+        reveal(backup)
+        XCTAssertTrue(app.staticTexts["Owned detail primary"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Owned alternate title 2")).firstMatch.exists)
+        let stateURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8769/fixture/state"))
+        let (data, _) = try await URLSession.shared.data(from: stateURL)
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(state["queries"] as? [[String: String]], [["siteKey": "backup", "query": "Owned alternate title"]])
+        reveal(backup)
+        backup.tap()
+        XCTAssertTrue(app.staticTexts["Owned detail backup"].waitForExistence(timeout: 15))
+        XCTAssertFalse(backup.exists)
+    }
+
     func testCrossSiteSuccessfulEmptySearchHasExplicitFeedback() async throws {
         try await resetCrossSiteFixture()
         app.terminate()

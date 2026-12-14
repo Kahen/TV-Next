@@ -55,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("object required")
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             return self.respond(400, {"error": "invalid fixture request"})
+        if "alternate-source-fixture" in str(body.get("content", "")):
+            return self.alternate_source_fixture(body)
         if self.path.endswith("/load") and "action-retry-fixture" in str(body.get("content", "")):
             return self.respond(200, {
                 "content": "owned action-retry-fixture", "url": "", "depots": [],
@@ -160,6 +162,35 @@ class Handler(BaseHTTPRequestHandler):
             "items": [{"id": key + "-id", "name": ("A result" if key == "a" else "B result"),
                        "remarks": None, "folder": False, "action": None}]
         })
+
+    def alternate_source_fixture(self, body):
+        operation = self.path.rsplit("/", 1)[-1]
+        key = body.get("siteKey")
+        title = "Owned alternate title"
+        same = {"id": "shared", "name": title}
+        items = []
+        if operation == "load":
+            sites = [
+                {"key": "primary", "name": "Owned primary site"},
+                {"key": "backup", "name": "Owned backup site"},
+                {"key": "disabled", "name": "Owned disabled site", "quickSearch": False},
+            ]
+            return self.respond(200, {"content": "owned alternate-source-fixture", "url": "", "depots": [],
+                "liveCount": 0, "warnings": [], "sites": [
+                    dict(site, type=4, searchable=True, hidden=False, support="http-spider") for site in sites]})
+        if operation == "home" and key == "primary":
+            items = [same]
+        elif operation == "detail" and key in ("primary", "backup") and body.get("vodId") == "shared":
+            return self.respond(200, {"item": same, "description": f"Owned detail {key}", "lines": []})
+        elif operation == "search":
+            with _lock:
+                _queries.append({"siteKey": key, "query": body.get("query")})
+            if key != "backup" or body.get("query") != title or body.get("page") != 1:
+                return self.respond(409, {"error": "unexpected alternate search scope"})
+            items = [same, {"id": "sequel", "name": title + " 2"}, {**same, "id": "folder", "folder": True}]
+        else:
+            return self.respond(404, {"error": "unexpected alternate fixture operation"})
+        return self.respond(200, {"categories": [], "total": len(items), "page": 1, "hasMore": False, "items": items})
 
     def action_retry_fixture(self, body):
         action = "https://example.invalid/owned-action"
