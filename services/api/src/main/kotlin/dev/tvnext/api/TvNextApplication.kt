@@ -86,8 +86,6 @@ class PlaylistParser {
         }
     }
 
-    private fun liveHlsFormat(raw: String): Boolean = raw.trim().equals("hls", ignoreCase = true) || isHlsMimeType(raw)
-
     private fun m3uCatchup(attrs: Map<String,String>): LiveCatchup? = attrs["catchup-source"]?.takeIf { it.isNotBlank() }?.let {
         LiveCatchup(attrs["catchup"] ?: "append", attrs["catchup-days"] ?: "7", it, replace = attrs["catchup-replace"].orEmpty())
     }
@@ -202,11 +200,11 @@ class PlaylistParser {
                 }
                 // FongMi's Settings consume playback options per stream URL.
                 line.startsWith("format=", ignoreCase = true) ->
-                    hlsHint = liveHlsFormat(line.substringAfter('='))
+                    hlsHint = isDeclaredLiveHls(line.substringAfter('='))
                 line.startsWith("#KODIPROP:", ignoreCase = true) -> {
                     val option = line.substringAfter(':')
                     when (option.substringBefore('=').trim().lowercase()) {
-                        "inputstream.adaptive.manifest_type" -> hlsHint = liveHlsFormat(option.substringAfter('=', ""))
+                        "inputstream.adaptive.manifest_type" -> hlsHint = isDeclaredLiveHls(option.substringAfter('=', ""))
                         "inputstream.adaptive.license_type", "inputstream.adaptive.license_key",
                         "inputstream.adaptive.drm", "inputstream.adaptive.drm_legacy" -> declaredDrm = true
                     }

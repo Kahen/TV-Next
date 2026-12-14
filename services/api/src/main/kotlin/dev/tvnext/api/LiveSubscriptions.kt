@@ -34,12 +34,7 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
             declaredGuide = live.path("epg").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
             val rawHeaders = live.path("header")
             val node = if (rawHeaders.isTextual) runCatching { mapper.readTree(rawHeaders.asText()) }.getOrNull() else rawHeaders
-            headers = (node?.takeIf { it.isObject }?.fields()?.asSequence()?.associate { it.key to it.value.asText() }).orEmpty().toMutableMap().apply {
-                mapOf("ua" to "User-Agent","referer" to "Referer","origin" to "Origin").forEach { (field,name) ->
-                    live.path(field).asText("").takeIf { it.isNotBlank() }?.let { put(name,it) }
-                }
-            }
-            ProviderTransport.validateHeaders(headers)
+            headers = jsonHeaders(live, node)
             content = if (live.path("groups").isArray && !live.path("groups").isEmpty) live.path("groups").toString() else {
                 base = live.path("url").asText("")
                 transport.get(Subscriptions.httpUri(base),headers)
@@ -58,7 +53,10 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         }
         val epgSuggestion = (if (declaredGuide != null) playlistEpgSuggestion(declaredGuide) else playlistGuide)
             .takeIf { channels.isNotEmpty() }
-        return LiveImportResponse(channels.map { it.copy(headers = headers + it.headers, catchup = it.catchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(it.url)) },channels.size,warnings.distinct(),epgSuggestion)
+        return LiveImportResponse(channels.map {
+            it.copy(headers = LiveHeaders.withOverrides(headers, it.headers),
+                catchup = it.catchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(it.url))
+        }, channels.size, warnings.distinct(), epgSuggestion)
     }
     private fun groups(content: String, warnings: MutableList<String>): List<Channel> {
         val root = try { mapper.readTree(content) } catch (_: Exception) { bad("Invalid live group JSON") }
@@ -69,17 +67,26 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
                 val urls = channel.path("urls").take(20).map { it.asText() }
                 val accepted = urls.filter { valid(it) }
                 if (accepted.size < urls.size) warnings += "Some live protocols need a server adapter."
-                val channelHeaders = channel.path("header").takeIf { it.isObject }?.fields()?.asSequence()?.associate { it.key to it.value.asText() }.orEmpty()
-                ProviderTransport.validateHeaders(channelHeaders)
+                val channelHeaders = jsonHeaders(channel, channel.path("header"))
+                val format = channel.path("format").textValue()
+                val hlsHint = true.takeIf { !channel.hasNonNull("drm") && isDeclaredLiveHls(format) }
                 accepted.forEach { url -> add(result,Channel(channel.path("name").asText("Unnamed").take(200),url,group.path("name").asText("Uncategorized").take(100),logo=channel.path("logo").asText("").takeIf { valid(it) },
                     tvgId=channel.path("tvgId").asText("").take(150).ifBlank { null },
                     tvgName=epgAlias(channel.path("tvgName").takeIf { it.isTextual }?.asText()),
                     channelNumber=channelNumber(channel.path("number").takeIf { it.isTextual || it.isIntegralNumber }?.asText()),
                     headers=channelHeaders, timeshift=LiveReplay.timeshift(channel.path("timeshift"),mapper),
-                    catchup=LiveReplay.catchup(channel.path("catchup"),mapper))) }
+                    catchup=LiveReplay.catchup(channel.path("catchup"),mapper), hlsHint=hlsHint)) }
             }
         }
         return result
+    }
+    private fun jsonHeaders(owner: JsonNode, node: JsonNode?): Map<String, String> {
+        val raw = node?.takeIf { it.isObject }?.fields()?.asSequence()?.associate { it.key to it.value.asText() }.orEmpty()
+        val aliases = mapOf("ua" to "User-Agent", "referer" to "Referer", "origin" to "Origin")
+            .mapNotNull { (field, name) ->
+                owner.path(field).textValue()?.takeIf { it.isNotBlank() }?.let { name to it }
+            }.toMap()
+        return LiveHeaders.withOverrides(raw, aliases)
     }
     private fun txt(content: String, warnings: MutableList<String>): List<Channel> {
         val lines = content.replace("\r\n","\n").replace('\r','\n').split('\n')
@@ -115,6 +122,12 @@ class LiveSubscriptionController(private val lives: LiveSubscriptions) {
 }
 
 internal object LiveHeaders {
+    fun withOverrides(defaults: Map<String, String>, overrides: Map<String, String>): Map<String, String> {
+        ProviderTransport.validateHeaders(defaults)
+        ProviderTransport.validateHeaders(overrides)
+        val shadowed = overrides.keys.map { it.lowercase() }.toSet()
+        return (defaults.filterKeys { it.lowercase() !in shadowed } + overrides).also { ProviderTransport.validateHeaders(it) }
+    }
     fun inline(value: String): Map<String,String> {
         val headers = value.split('&').filter { it.contains('=') }.associate { part ->
             part.substringBefore('=').trim().trim('"') to part.substringAfter('=').trim().trim('"')

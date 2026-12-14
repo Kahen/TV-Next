@@ -87,3 +87,10 @@ The Web library preserves this HLS hint across reloads and synchronized
 snapshots, so URLs without a file extension still use HLS playback.
 The hint belongs to one URL and is never inherited by alternate lines or
 catchup URLs. This does not add DASH, DRM or a native Apple MIME override.
+
+JSON live groups also declare `ua`, `origin`, `referer` and `format` directly on
+a channel. As in [FongMi Channel](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/bean/Channel.java#L378-L398),
+channel request settings take precedence over matching source defaults.
+TV-Next validates headers before retaining them, compares names
+case-insensitively and never passes channel-only headers to the playlist-fetch
+request. A clear JSON channel HLS format uses the same Web hint as M3U.
