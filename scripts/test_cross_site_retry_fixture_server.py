@@ -53,6 +53,17 @@ class CrossSiteRetryFixtureTests(unittest.TestCase):
         self.assertEqual(state["counts"], {"a": 1, "b": 2})
         self.assertEqual({q["query"] for q in state["queries"]}, {"original"})
 
+    def test_alternate_source_fixture_uses_one_exact_title_and_only_the_backup(self):
+        self.get("/fixture/reset")
+        cfg = self.post("/api/v1/subscriptions/load", {"content": "alternate-source-fixture"})
+        request = {"content": cfg["content"], "page": 1, "query": "Owned alternate title"}
+        lookup = self.post("/api/v1/subscriptions/search", dict(request, siteKey="backup"))
+        self.assertEqual([item["id"] for item in lookup["items"]], ["shared", "sequel", "folder"])
+        self.assertFalse(cfg["sites"][2]["quickSearch"])
+        with self.assertRaises(HTTPError) as error:
+            self.post("/api/v1/subscriptions/search", dict(request, siteKey="disabled"))
+        self.assertEqual(error.exception.code, 409)
+
     def test_successful_empty_search_is_not_a_transport_failure(self):
         self.get("/fixture/reset")
         for key in ("a", "b"):
