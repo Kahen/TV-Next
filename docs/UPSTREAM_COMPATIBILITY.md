@@ -66,4 +66,13 @@ are carried into the parser or the resolved media. Legacy sites without an
 explicit selector keep direct playback; unknown selectors, WebView and other
 parser types remain unsupported.
 
+For a type 3/4 result that explicitly selects a named parser with declaration type 4,
+`TV_NEXT_SUBSCRIPTION_JSON_FALLBACK=true` (default `false`) enables a JSON-only
+subset of FongMi's [SuperParse](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/player/parse/ParseJob.java#L149-L177).
+It prefers type-1 entries with the selected flag when any are declared, then
+tries up to three distinct exact allowlisted same-origin prefixes in declaration
+order and under the existing playback deadline. This is sequential rather than
+FongMi's parallel race. It does not execute WebView, extension parsers, or
+another selector from a response. Direct and default parser behavior is unchanged.
+
 Separately, an operator can set `TV_NEXT_SUBSCRIPTION_JSON_DEFAULT=true` (default `false`). A type 3/4 result with no `playUrl` selector can then use the subscription’s **first** parser declaration if it has `jx: 1`, or if it has `parse: 1` and its result flag (falling back to the selected line when absent or empty) exactly matches a subscription `flags` entry. Matching a flag alone never sends a request to a parser. The first entry must be an approved type-1 prefix under the same origin and transport rules; an unsupported entry fails without trying another. Explicit selectors take precedence. This does not implement per-user parser selection, flag-only parsing, or the flag-based WebView path.

@@ -15,18 +15,77 @@ class SubscriptionJsonParserTest {
     private class Transport(var detail: String) : ProviderTransport() {
         var player = "{}"
         var resolved = "{}"
-        var parserCalls = mutableListOf<URI>()
+        val parserCalls = mutableListOf<URI>()
+        val deadlines = mutableListOf<Long>()
+        var resolvePath: ((String) -> String)? = null
         override fun get(uri: URI, headers: Map<String, String>, form: String?): String =
             if (uri.rawQuery.orEmpty().contains("play=")) player else detail
         override fun getParserJson(uri: URI, deadline: Long): String {
             assertTrue(deadline > System.nanoTime())
             parserCalls.add(uri)
-            return resolved
+            deadlines.add(deadline)
+            return resolvePath?.invoke(uri.path) ?: resolved
         }
     }
 
     private fun declarations(endpoint: String = prefix, type: Int = 1) =
         """[{"name":"owned","type":$type,"url":"$endpoint","ext":{"header":{"Cookie":"never-forward"}}}]"""
+
+    @Test fun explicitlySelectedTypeFourUsesOnlyApprovedFlagMatchedJsonFallbacks() {
+        val transport = Transport(fixture)
+        val endpoints = listOf("https://parser.example/empty?url=", "https://parser.example/playable?url=",
+            "https://parser.example/generic?url=", "https://else.example/foreign?url=")
+        val allowlist = mapper.writeValueAsString(endpoints)
+        fun service(enabled: Boolean) = SubscribedProvider(Subscriptions(mapper, transport), mapper, StaticFongMiProvider(mapper), transport,
+            XmlVodAdapter(mapper), jsonParser = SubscriptionJsonParser(mapper, transport, allowlist, allowFallback = enabled))
+        val config = """{"sites":[{"key":"test","type":4,"api":"https://video.example/api"}],
+            "parses":[{"name":"combined","type":4},{"name":"generic","type":1,"url":"${endpoints[2]}"},
+              {"name":"unknown","type":1,"url":"https://parser.example/unapproved?url=","ext":{"flag":["source"]}},
+              {"name":"other","type":1,"url":"${endpoints[3]}","ext":{"flag":["source"]}},
+              {"name":"empty","type":1,"url":"${endpoints[0]}","ext":{"flag":["source"]}},
+              {"name":"usable","type":1,"url":"${endpoints[1]}","ext":{"flag":["source"]}}]}"""
+        val request = SiteRequest(content = config, siteKey = "test", vodId = "v1")
+        transport.player = """{"url":"$page","playUrl":"parse:combined","parse":1,
+            "flag":"source","header":{"Cookie":"not-forwarded"},"danmaku":"https://video.example/owned.xml"}"""
+        transport.resolvePath = { path -> if (path == "/empty") "{}" else """{"url":"$media"}""" }
+        assertEquals(422, assertFailsWith<ResponseStatusException> { service(false).play(request) }.statusCode.value())
+        assertTrue(transport.parserCalls.isEmpty())
+        val result = service(true).play(request)
+        assertEquals(media, result.url)
+        assertTrue(result.headers.isEmpty())
+        assertEquals("https://video.example/owned.xml", result.danmaku.single().url)
+        assertEquals(listOf("/empty", "/playable"), transport.parserCalls.map(URI::getPath))
+        assertEquals(1, transport.deadlines.distinct().size)
+        assertTrue(transport.parserCalls.all {
+            URLDecoder.decode(it.rawQuery.removePrefix("url="), Charsets.UTF_8) == page
+        })
+        transport.parserCalls.clear()
+        transport.player = transport.player.dropLast(1) + ""","drm":{}}"""
+        assertEquals(422, assertFailsWith<ResponseStatusException> { service(true).play(request) }.statusCode.value())
+        assertTrue(transport.parserCalls.isEmpty())
+    }
+
+    @Test fun combinedJsonFallbackIsBoundedAndDoesNotFollowNestedSelectors() {
+        val transport = Transport(fixture)
+        val urls = (1..4).map { "https://parser.example/p$it?url=" }
+        val selected = mapOf("name" to "combined", "type" to 4)
+        val entries = listOf(selected) + urls.mapIndexed { i, url -> mapOf("name" to "try$i", "type" to 1, "url" to url) }
+        val parses = mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(entries)
+        val resolver = SubscriptionJsonParser(mapper, transport, mapper.writeValueAsString(urls), allowFallback = true)
+        fun resolve() = resolver.resolve("combined", parses, page, System.nanoTime() + 1_000_000_000L, "unmatched")
+        assertEquals(502, assertFailsWith<ResponseStatusException> { resolve() }.statusCode.value())
+        assertEquals(listOf("/p1", "/p2", "/p3"), transport.parserCalls.map(URI::getPath))
+
+        transport.parserCalls.clear()
+        transport.resolvePath = { """{"url":"$media","playUrl":"parse:try1","parse":1}""" }
+        assertEquals(502, assertFailsWith<ResponseStatusException> { resolve() }.statusCode.value())
+        assertEquals(listOf("/p1"), transport.parserCalls.map(URI::getPath))
+        transport.parserCalls.clear()
+        assertEquals(504, assertFailsWith<ResponseStatusException> {
+            resolver.resolve("combined", parses, page, System.nanoTime() - 1, "unmatched")
+        }.statusCode.value())
+        assertTrue(transport.parserCalls.isEmpty())
+    }
 
     @Test fun legacyXmlAndJsonSitesUseOnlyExplicitApprovedSiteSelectors() {
         val detail = fixture.replace("opaque-id", page)
