@@ -108,7 +108,7 @@ export async function postMedia<T>(path: string, body: MediaQuery): Promise<T> {
 }
 
 export interface PlaybackResource { name: string; url: string; lang?: string | null }
-export interface SubscriptionSite { key: string; name: string; type: number; searchable: boolean; hidden: boolean; support: string; danmakuSearch?: boolean }
+export interface SubscriptionSite { key: string; name: string; type: number; searchable: boolean; hidden: boolean; support: string; danmakuSearch?: boolean; quickSearch?: boolean; changeable?: boolean }
 export function supportedSubscriptionSite(site: SubscriptionSite): boolean {
   return [0,1,2,4].includes(site.type) || site.type === 3 && site.support === "android-spider";
 }

@@ -540,3 +540,37 @@ it("uses the last submitted search for jumping, paging and refresh until a new s
   await screen.findByText("第 1 页");
   expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({page:1,query:"different draft",bypassCache:false}));
 });
+
+it("finds exact-title alternatives only on eligible other sites, without playing or changing the open detail", async () => {
+  const fallback = {...doc.sites[0], key:"backup",name:"Backup"};
+  const disabled = {...fallback, key:"disabled",name:"Disabled",quickSearch:false};
+  const locked = {...fallback, key:"locked",name:"Locked",changeable:false};
+  const sources = {...doc, sites:[...doc.sites,fallback,disabled,locked]};
+  request.mockImplementation(async(path,raw)=>{
+    if(path.endsWith("/load")) return sources;
+    const r=raw as {siteKey:string;vodId?:string};
+    if(path.endsWith("/home")) return {categories:[],items:[{id:"shared",name:"Owned Film"}],total:1,page:1,hasMore:false};
+    if(path.endsWith("/detail")) return {item:{id:r.vodId,name:"Owned Film"},description:r.siteKey,lines:[]};
+    if(path.endsWith("/search")) return {categories:[],items:[
+      {id:"shared",name:"Owned Film"}, {id:"other",name:"Owned Film 2"},
+      {id:"folder",name:"Owned Film",folder:true},{id:"action",name:"Owned Film",action:"login"}
+    ],total:4,page:1,hasMore:false};
+    throw new Error("Unexpected request");
+  });
+  const onPlay=vi.fn();render(<SubscriptionBrowser onPlay={onPlay}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Owned Film"}));
+  fireEvent.click(await screen.findByRole("button",{name:"查找其他同名站源"}));
+  const result=await screen.findByRole("button",{name:"Owned Film Backup"});
+  expect(screen.getByRole("heading",{name:"Owned Film"})).toBeTruthy();
+  expect(request.mock.calls.filter(([p])=>p.endsWith("/search")).map(([,b])=>b)).toEqual([
+    expect.objectContaining({siteKey:"backup",query:"Owned Film",page:1})
+  ]);
+  expect(screen.queryByText("Owned Film 2")).toBeNull();
+  expect(screen.queryAllByRole("button",{name:"Owned Film Backup"})).toHaveLength(1);
+  expect(onPlay).not.toHaveBeenCalled();
+  fireEvent.click(result);
+  await waitFor(()=>expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"backup",vodId:"shared"})));
+  expect(onPlay).not.toHaveBeenCalled();
+});

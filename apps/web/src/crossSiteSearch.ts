@@ -97,3 +97,17 @@ export async function retryFailedSearchSites(
   // Recoveries replace the old partial batch in-place; failures keep previously visible results.
   return summarize(original.batches.map(batch => recovered.get(batch.source.key) ?? batch), original.omittedSites);
 }
+
+/** Explicit fallback lookup: exact title, other eligible sites, no automatic playback. */
+export function searchAlternateSites(
+  sites: SubscriptionSite[], currentSiteKey: string, title: string, signedIn: boolean,
+  fetchPage: Parameters<typeof searchAcrossSites>[1], signal: AbortSignal
+): Promise<CrossSiteSearchResult> {
+  const candidates = sites.filter(site => site.key !== currentSiteKey && site.quickSearch !== false &&
+    site.changeable !== false && (site.type !== 3 || signedIn));
+  return searchAcrossSites(candidates, async (site, page, signal) => {
+    const result = await fetchPage(site, page, signal);
+    return {...result, items: result.items.slice(0, MAX_ITEMS_PER_PAGE).filter(
+      item => item && item.name === title && !item.folder && !item.action)};
+  }, signal);
+}
