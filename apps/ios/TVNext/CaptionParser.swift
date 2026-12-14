@@ -336,7 +336,7 @@ enum CaptionParser {
             }
             styles[name] = AssStyle(text: CaptionStyle(bold: enabled("bold"), italic: enabled("italic"),
                                                      underline: enabled("underline"), foreground: foreground),
-                                    alignment: modernStyles ? value.flatMap(assAlignment) : nil)
+                                    alignment: value.flatMap { modernStyles ? assAlignment($0) : legacyAssAlignment($0) })
         }
         return styles
     }
@@ -362,6 +362,30 @@ enum CaptionParser {
     private static func assAlignment(_ value: String) -> CaptionAlignment? {
         guard value.utf8.count == 1, let number = Int(value) else { return nil }
         return CaptionAlignment(rawValue: number)
+    }
+
+    // SSA uses bit-coded rows, not the ASS numeric keypad.
+    private static func legacyAssAlignment(_ value: String) -> CaptionAlignment? {
+        switch value {
+        case "1": return .bottomLeft
+        case "2": return .bottomCenter
+        case "3": return .bottomRight
+        case "5": return .topLeft
+        case "6": return .topCenter
+        case "7": return .topRight
+        case "9": return .middleLeft
+        case "10": return .middleCenter
+        case "11": return .middleRight
+        default: return nil
+        }
+    }
+
+    private static func assInlineAlignment(_ token: Substring) -> CaptionAlignment? {
+        if token.hasPrefix("an") { return assAlignment(String(token.dropFirst(2))) }
+        guard token.hasPrefix("a") else { return nil }
+        let legacy = String(token.dropFirst())
+        // libass follows VSFilter for these two otherwise invalid inline values.
+        return legacy == "4" || legacy == "8" ? .topLeft : legacyAssAlignment(legacy)
     }
 
     private struct AssResolution {
@@ -490,10 +514,9 @@ enum CaptionParser {
             // Validate the entire block before applying style or position changes.
             for token in tokens {
                 switch token {
-                case "b0", "b1", "i0", "i1", "u0", "u1", "r", "c", "1c",
-                     "an1", "an2", "an3", "an4", "an5", "an6", "an7", "an8", "an9": continue
+                case "b0", "b1", "i0", "i1", "u0", "u1", "r", "c", "1c": continue
                 default:
-                    if assInlinePrimaryColour(token) != nil { continue }
+                    if assInlineAlignment(token) != nil || assInlinePrimaryColour(token) != nil { continue }
                     guard nextPosition == nil, let point = assPosition(String(token), resolution: resolution)
                     else { return }
                     nextPosition = point
@@ -515,8 +538,7 @@ enum CaptionParser {
                             alpha: 255 - (active.foreground?.opacity ?? 255))
                         continue
                     }
-                    if !blockAlignmentSeen, token.hasPrefix("an"),
-                       let parsed = assAlignment(String(token.dropFirst(2))) {
+                    if !blockAlignmentSeen, let parsed = assInlineAlignment(token) {
                         alignment = parsed
                         blockAlignmentSeen = true
                     }

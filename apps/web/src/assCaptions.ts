@@ -52,6 +52,28 @@ function assCuePoint(token: string, resolution: AssPoint | undefined): AssPoint 
   if (x > resolution.x || y > resolution.y) return undefined;
   return {x: Math.round(x / resolution.x * 10000) / 100, y: Math.round(y / resolution.y * 10000) / 100};
 }
+/** SSA uses bit-coded rows, not the ASS numeric keypad. */
+function legacyAlignment(value: string | undefined): number | undefined {
+  switch (value) {
+    case "1": return 1;
+    case "2": return 2;
+    case "3": return 3;
+    case "5": return 7;
+    case "6": return 8;
+    case "7": return 9;
+    case "9": return 4;
+    case "10": return 5;
+    case "11": return 6;
+  }
+}
+
+function inlineAlignment(token: string): number | undefined {
+  if (/^an[1-9]$/.test(token)) return Number(token[2]);
+  if (!token.startsWith("a")) return undefined;
+  const legacy = token.slice(1);
+  // libass follows VSFilter for the two otherwise invalid inline values.
+  return legacy === "4" || legacy === "8" ? 7 : legacyAlignment(legacy);
+}
 const styleFlags: ReadonlyArray<readonly [string, CaptionTag]> = [
   ["bold", "b"], ["italic", "i"], ["underline", "u"]
 ];
@@ -100,7 +122,7 @@ function namedAssStyles(lines: string[]): Map<string, AssStyle> {
     const value = cells[fields.indexOf("alignment")];
     styles.set(name, {
       tags: styleFlags.flatMap(([key, tag]) => ["-1", "1"].includes(cells[fields.indexOf(key)]) ? [tag] : []),
-      alignment: modernStyles && /^[1-9]$/.test(value ?? "") ? Number(value) : undefined,
+      alignment: modernStyles ? (/^[1-9]$/.test(value ?? "") ? Number(value) : undefined) : legacyAlignment(value),
       colour: modernStyles ? styleColour(cells[fields.indexOf("primarycolour")] ?? "") : undefined
     });
   }
@@ -202,7 +224,7 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
     if (tokens.length > 12) continue;
     let nextPoint: AssPoint | undefined;
     for (const token of tokens) {
-      if (/^(?:[biu][01]|r|an[1-9]|1?c)$/.test(token) || inlineColour(token) !== undefined) continue;
+      if (/^(?:[biu][01]|r|1?c)$/.test(token) || inlineAlignment(token) !== undefined || inlineColour(token) !== undefined) continue;
       if (nextPoint) continue blocks;
       nextPoint = assCuePoint(token, resolution);
       if (!nextPoint) continue blocks;
@@ -220,8 +242,8 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
       } else if (token.startsWith("c") || token.startsWith("1c")) {
         const bgr = inlineColour(token);
         if (bgr !== undefined) colour = {bgr, opacity: colour?.opacity ?? 255};
-      } else if (token.startsWith("an")) {
-        if (!blockAlignmentSeen) alignment = Number(token[2]);
+      } else if (token.startsWith("a")) {
+        if (!blockAlignmentSeen) alignment = inlineAlignment(token);
         blockAlignmentSeen = true;
       } else if (!token.startsWith("pos")) {
         const tag = token[0] as CaptionTag;
