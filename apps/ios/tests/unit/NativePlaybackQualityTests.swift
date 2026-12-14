@@ -4,12 +4,12 @@ import XCTest
 
 final class NativePlaybackQualityTests: XCTestCase {
     @MainActor
-    func testQualityResumeWaitsForDurationAndConsumesOnlyForItsOwnGenerationAndItem() {
+    func testHandoffResumeWaitsForDurationAndConsumesOnlyForItsOwnGenerationAndItem() {
         let target = NSObject()
         let obsolete = NSObject()
         let item = ObjectIdentifier(target)
         let oldItem = ObjectIdentifier(obsolete)
-        var pending = MediaLibraryStore.QualityResume(item: item, generation: 9, position: 38)
+        var pending = MediaLibraryStore.HandoffResume(item: item, generation: 9, position: 38)
 
         XCTAssertNil(pending.consume(item: item, generation: 9, ready: true, duration: .nan))
         XCTAssertNil(pending.consume(item: oldItem, generation: 9, ready: true, duration: 80))
@@ -19,13 +19,13 @@ final class NativePlaybackQualityTests: XCTestCase {
     }
 
     @MainActor
-    func testQualityResumeAlsoHandlesDurationBeforeReadyAndRejectsOutOfRangePosition() {
+    func testHandoffResumeAlsoHandlesDurationBeforeReadyAndRejectsOutOfRangePosition() {
         let target = NSObject()
         let item = ObjectIdentifier(target)
-        var pending = MediaLibraryStore.QualityResume(item: item, generation: 2, position: 38)
+        var pending = MediaLibraryStore.HandoffResume(item: item, generation: 2, position: 38)
         XCTAssertNil(pending.consume(item: item, generation: 2, ready: false, duration: 80))
         XCTAssertEqual(pending.consume(item: item, generation: 2, ready: true, duration: 80), 38)
-        var tooShort = MediaLibraryStore.QualityResume(item: item, generation: 3, position: 38)
+        var tooShort = MediaLibraryStore.HandoffResume(item: item, generation: 3, position: 38)
         XCTAssertNil(tooShort.consume(item: item, generation: 3, ready: true, duration: 30))
         XCTAssertNil(tooShort.consume(item: item, generation: 3, ready: true, duration: 80))
     }

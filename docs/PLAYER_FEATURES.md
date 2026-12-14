@@ -98,11 +98,11 @@ Selecting an existing browser playback speed keeps it for that subscription titl
 
 The app and system playback controls save supported rates for the selected subscription title; episode/line changes and subscription retry restore that rate before playback. Choosing 1× clears the choice. Other titles, local files, direct channels, live time-shift, and replay do not inherit it. The device stores at most 100 title digests and rates, not media URLs, subscription text, or title names. This matches [the original TV's per-title history behavior](https://github.com/FongMi/TV/blob/cdc311120b03c310f8b475ae89108b6e178a052d/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java#L578-L583) for TV-Next's existing speed choices.
 
-### Resume a Web episode across subscription lines
+### Resume the same episode across subscription lines
 
 Changing the line during a subscription episode retains its current position and
 paused/playing state if the target line has exactly one playable same-name
-episode. The Web player takes the position when resolution finishes and seeks
+episode. Web and iPhone/iPad take the position when resolution finishes and seek
 only if it fits the new on-demand media. It does not reuse history from a
 different stream, guess an ambiguous match, seek a live stream, or replace a
 newer playback selection. This extends the original [same-episode line selection](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java#L762-L775)

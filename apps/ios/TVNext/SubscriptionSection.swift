@@ -432,7 +432,8 @@ struct SubscriptionSection: View {
     private func selectLine(_ index: Int, in detail: NativeMediaDetail) {
         guard !busy, index != line, detail.lines.indices.contains(index) else { return }
         var matchingEpisode: Int?
-        if NativeEpisodeNavigation.ownsPlayback(ownedPlaybackGeneration, current: activePlaybackGeneration()),
+        let lineOwner = ownedPlaybackGeneration
+        if NativeEpisodeNavigation.ownsPlayback(lineOwner, current: activePlaybackGeneration()),
            let current = lastPlayedEpisode,
            detail.lines.indices.contains(line), detail.lines[line].episodes.indices.contains(current) {
             let title = detail.lines[line].episodes[current].name
@@ -443,10 +444,11 @@ struct SubscriptionSection: View {
         lastPlayedEpisode = nil
         ownedPlaybackGeneration = nil
         episodeQuery = ""
-        if let matchingEpisode { play(matchingEpisode) }
+        if let matchingEpisode, let lineOwner { play(matchingEpisode, lineOwner: lineOwner) }
     }
 
-    private func play(_ index: Int, quality: NativePlaybackQuality? = nil) {
+    private func play(_ index: Int, quality: NativePlaybackQuality? = nil, lineOwner: Int? = nil) {
+        if let lineOwner, lineOwner != activePlaybackGeneration() { return }
         let qualityOwner = quality == nil ? nil : ownedPlaybackGeneration
         if let quality {
             guard !busy, let qualityOwner, qualityOwner == activePlaybackGeneration(),
@@ -467,6 +469,8 @@ struct SubscriptionSection: View {
         run { api, id in
             let result: NativeMediaPlayback = try await api.request("subscriptions/play",body:r)
             guard generation == id, !Task.isCancelled, line == selectedLine else { return }
+            // Resolution may finish after a different media selection.
+            if let lineOwner, lineOwner != activePlaybackGeneration() { return }
             if let quality, let qualityOwner {
                 guard qualityOwner == activePlaybackGeneration(), qualityOwner == ownedPlaybackGeneration else { return }
                 guard result.selectedQualityIndex == quality.index else {
@@ -475,7 +479,7 @@ struct SubscriptionSection: View {
             }
             let speedTitle = NativePlaybackSpeedTitle(subscription: r.content.isEmpty ? r.url : r.content,
                                                      site: r.siteKey, title: detail.item.id)
-            guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner) else { return }
+            guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner ?? lineOwner) else { return }
             lastPlayedEpisode = index
             ownedPlaybackGeneration = committed
             qualityChoices = NativePlaybackQuality.usable(result.qualities)
