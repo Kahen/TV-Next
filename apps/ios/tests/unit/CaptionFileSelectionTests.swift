@@ -41,6 +41,7 @@ final class CaptionFileSelectionTests: XCTestCase {
         try fm.createSymbolicLink(at: folder.appendingPathComponent("One.link.srt"),
                                  withDestinationURL: folder.appendingPathComponent("Other.ass"))
         let list = try await LocalMediaFolder.load(folder)
+        XCTAssertEqual(list.directory, folder)
         XCTAssertEqual(list.media.map(\.lastPathComponent), ["One.mp4", "Two.mov"])
         let first = try XCTUnwrap(list.media.first)
         let last = try XCTUnwrap(list.media.last)

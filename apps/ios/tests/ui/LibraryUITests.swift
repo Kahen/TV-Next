@@ -539,9 +539,10 @@ final class LibraryUITests: XCTestCase {
         let entry = app.buttons["local-folder-picker"]
         reveal(entry)
         entry.tap()
-        let dismiss = app.buttons["smb-picker-dismiss"]
+        let dismiss = app.buttons["folder-picker-dismiss"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["选择本地文件夹"].exists)
+        XCTAssertFalse(app.buttons["smb-picker-dismiss"].exists)
+        XCTAssertTrue(app.staticTexts["选择本地文件夹"].waitForExistence(timeout: 10))
         let tappable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: dismiss)
         XCTAssertEqual(XCTWaiter.wait(for: [tappable], timeout: 10), .completed)
         dismiss.tap()

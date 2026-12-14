@@ -43,5 +43,7 @@ ranked sibling caption in **选择随片字幕**. This follows the original
 Only immediate regular, non-symlink children are eligible, and folders over
 512 visible entries are rejected rather than showing incomplete results.
 Listing does not read media or captions. Existing staged media and caption
-readers open only the files selected for use. No folder path/bookmark is saved;
+readers open only the files selected for use. Each selected child read reopens
+the original directory grant for the duration of that read. No folder path or
+bookmark is saved to disk;
 the normal Files multi-select and separate-caption paths are unchanged.

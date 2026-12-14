@@ -54,6 +54,8 @@ struct LocalPlaybackFiles {
 /// An in-memory snapshot of one explicitly selected directory. Never recurses,
 /// opens a listed file, or rebuilds a security-scoped child URL from its path.
 struct LocalMediaFolder: Sendable {
+    // Keep the original picker grant; the coordinator may supply a different URL.
+    let directory: URL
     let media: [URL]
     private let captions: [URL]
 
@@ -73,19 +75,19 @@ struct LocalMediaFolder: Sendable {
             var result: Result<LocalMediaFolder, Error>?
             NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: folder, options: .withoutChanges,
                                                              error: &failure) { accessible in
-                result = Result { try scan(accessible) }
+                result = Result { try scan(accessible, grant: folder) }
             }
             if let failure { throw failure }
             guard let result else { throw FolderError.unavailable }
             return try result.get()
             #else
-            return try scan(folder)
+            return try scan(folder, grant: folder)
             #endif
         }
         return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
-    private static func scan(_ folder: URL) throws -> LocalMediaFolder {
+    private static func scan(_ folder: URL, grant: URL) throws -> LocalMediaFolder {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isRegularFileKey]
         let root = try folder.resourceValues(forKeys: keys)
         guard root.isDirectory == true, root.isSymbolicLink == false else { throw FolderError.unavailable }
@@ -108,7 +110,7 @@ struct LocalMediaFolder: Sendable {
         }
         guard !enumerationFailed else { throw FolderError.unavailable }
         guard !media.isEmpty else { throw LocalMediaError.unsupportedFormat }
-        return LocalMediaFolder(media: media.sorted {
+        return LocalMediaFolder(directory: grant, media: media.sorted {
             let order = $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent)
             return order == .orderedSame ? $0.lastPathComponent < $1.lastPathComponent : order == .orderedAscending
         }, captions: captions)

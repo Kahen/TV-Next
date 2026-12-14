@@ -81,8 +81,12 @@ struct ContentView: View {
     @State private var selection: LibraryView = .channels
     @State private var useRemoteParser = false
     @State private var isShowingFilePicker = false
-    @State private var isShowingMediaPicker = false
-    @State private var folderPickerPlayback: Int?
+    private struct MediaPickerRequest: Identifiable {
+        let id = UUID()
+        var folderPlayback: Int? = nil
+    }
+
+    @State private var mediaPickerRequest: MediaPickerRequest?
     @State private var mediaFolder: LocalMediaFolder?
     @State private var mediaFolderPlayback: Int?
     @State private var folderScanTask: Task<Void, Never>?
@@ -95,6 +99,7 @@ struct ContentView: View {
     @State private var stagedMediaBytes: Int64 = 0
     @State private var stagedMediaTotal: Int64?
     @State private var localCaptionChoices: [URL] = []
+    @State private var localCaptionDirectory: URL?
     @State private var localCaptionGeneration: Int?
     @State private var captionFileName: String?
     @State private var captionImportEncoding: CaptionTextEncoding = .unicode
@@ -293,20 +298,21 @@ struct ContentView: View {
                 }
             }
             // Present from the stable root, not from a scrolled library section.
-            .sheet(isPresented: $isShowingMediaPicker, onDismiss: { folderPickerPlayback = nil }) {
+            .sheet(item: $mediaPickerRequest) { request in
                 NativeMediaDocumentPicker(
-                    choosesFolder: folderPickerPlayback != nil,
+                    choosesFolder: request.folderPlayback != nil,
                     onPick: { result in
-                        guard isShowingMediaPicker else { return }
-                        isShowingMediaPicker = false
-                        if let playback = folderPickerPlayback {
-                            folderPickerPlayback = nil
+                        guard mediaPickerRequest?.id == request.id else { return }
+                        mediaPickerRequest = nil
+                        if let playback = request.folderPlayback {
                             if playback == library.playbackGeneration { beginFolderScan(result, playback: playback) }
                         } else {
                             beginMediaImport(result)
                         }
                     },
-                    onCancel: { isShowingMediaPicker = false; folderPickerPlayback = nil }
+                    onCancel: {
+                        if mediaPickerRequest?.id == request.id { mediaPickerRequest = nil }
+                    }
                 )
                 .presentationDetents([.large])
             }
@@ -367,6 +373,7 @@ struct ContentView: View {
                 clearMediaFolder()
                 if generation != localCaptionGeneration {
                     localCaptionChoices = []
+                    localCaptionDirectory = nil
                     localCaptionGeneration = nil
                 }
                 cancelCaptionImport()
@@ -938,7 +945,7 @@ struct ContentView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Button {
                     clearMediaFolder()
-                    isShowingMediaPicker = true
+                    mediaPickerRequest = MediaPickerRequest()
                 } label: {
                     Label(isLoadingMedia ? "正在导入…" : "打开本地视频 / 音频", systemImage: "film")
                 }
@@ -946,7 +953,7 @@ struct ContentView: View {
                 .disabled(isLoadingMedia)
                 Button {
                     clearMediaFolder()
-                    isShowingMediaPicker = true
+                    mediaPickerRequest = MediaPickerRequest()
                 } label: {
                     Label(isLoadingMedia ? "正在导入…" : "从文件 App / SMB 共享选择媒体", systemImage: "externaldrive")
                 }
@@ -955,8 +962,7 @@ struct ContentView: View {
                 .accessibilityIdentifier("smb-files-import")
                 Button {
                     clearMediaFolder()
-                    folderPickerPlayback = library.playbackGeneration
-                    isShowingMediaPicker = true
+                    mediaPickerRequest = MediaPickerRequest(folderPlayback: library.playbackGeneration)
                 } label: {
                     Label("从文件夹选媒体并查找字幕", systemImage: "folder")
                 }
@@ -974,7 +980,7 @@ struct ContentView: View {
                                 guard mediaFolderPlayback == library.playbackGeneration,
                                       let files = try? folder.selection(for: file) else { return }
                                 clearMediaFolder()
-                                beginMediaImport(.success([files.media] + files.captions))
+                                beginMediaImport(.success([files.media] + files.captions), directory: folder.directory)
                             }
                         }
                     }
@@ -1001,7 +1007,11 @@ struct ContentView: View {
                 if localCaptionGeneration == library.playbackGeneration, !localCaptionChoices.isEmpty {
                     Menu("选择随片字幕") {
                         ForEach(localCaptionChoices, id: \.self) { file in
-                            Button(file.lastPathComponent) { beginCaptionImport(.success([file])) }
+                            Button(file.lastPathComponent) {
+                                guard localCaptionGeneration == library.playbackGeneration,
+                                      localCaptionChoices.contains(file) else { return }
+                                beginCaptionImport(.success([file]), directory: localCaptionDirectory)
+                            }
                         }
                     }
                     .accessibilityIdentifier("local-sidecar-captions")
@@ -1286,8 +1296,7 @@ struct ContentView: View {
 
     @MainActor
     private func clearMediaFolder() {
-        if folderPickerPlayback != nil { isShowingMediaPicker = false }
-        folderPickerPlayback = nil
+        if mediaPickerRequest?.folderPlayback != nil { mediaPickerRequest = nil }
         folderGeneration = UUID()
         folderScanTask?.cancel()
         folderScanTask = nil
@@ -1331,17 +1340,17 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func beginMediaImport(_ result: Result<[URL], Error>) {
+    private func beginMediaImport(_ result: Result<[URL], Error>, directory: URL? = nil) {
         cancelMediaImport()
         let generation = UUID()
         mediaGeneration = generation
         isLoadingMedia = true
         let playback = library.playbackGeneration
-        mediaImportTask = Task { await importLocalMedia(result, generation: generation, playback: playback) }
+        mediaImportTask = Task { await importLocalMedia(result, directory: directory, generation: generation, playback: playback) }
     }
 
     @MainActor
-    private func importLocalMedia(_ result: Result<[URL], Error>, generation: UUID, playback: Int) async {
+    private func importLocalMedia(_ result: Result<[URL], Error>, directory: URL?, generation: UUID, playback: Int) async {
         defer {
             if mediaGeneration == generation {
                 isLoadingMedia = false
@@ -1352,6 +1361,9 @@ struct ContentView: View {
             let urls = try result.get()
             guard !urls.isEmpty else { return }
             let selection = try LocalPlaybackFiles(urls)
+            // Child URLs may depend on their parent grant. Open it only for this read.
+            let scoped = directory?.startAccessingSecurityScopedResource() == true
+            defer { if scoped { directory?.stopAccessingSecurityScopedResource() } }
             let localFile = try await LocalMediaStager.stage(selection.media) { copied, total in
                 Task { @MainActor in
                     guard mediaGeneration == generation, isLoadingMedia else { return }
@@ -1366,6 +1378,7 @@ struct ContentView: View {
             library.playLocalFile(localFile, name: selection.media.lastPathComponent)
             localCaptionGeneration = library.playbackGeneration
             localCaptionChoices = selection.captions
+            localCaptionDirectory = selection.captions.isEmpty ? nil : directory
             captionFileName = nil
             errorMessage = nil
         } catch is CancellationError {
@@ -1386,7 +1399,7 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func beginCaptionImport(_ result: Result<[URL], Error>) {
+    private func beginCaptionImport(_ result: Result<[URL], Error>, directory: URL? = nil) {
         // Only a genuine user dismissal is silent. Provider errors must be
         // shown rather than mistaken for a cancelled picker.
         let source: URL
@@ -1409,11 +1422,11 @@ struct ContentView: View {
         isLoadingCaption = true
         let encoding = captionImportEncoding
         let playback = library.playbackGeneration
-        captionImportTask = Task { await importCaption(source, encoding: encoding, generation: generation, playback: playback) }
+        captionImportTask = Task { await importCaption(source, directory: directory, encoding: encoding, generation: generation, playback: playback) }
     }
 
     @MainActor
-    private func importCaption(_ source: URL, encoding: CaptionTextEncoding, generation: UUID, playback: Int) async {
+    private func importCaption(_ source: URL, directory: URL?, encoding: CaptionTextEncoding, generation: UUID, playback: Int) async {
         defer {
             if captionImportGeneration == generation {
                 isLoadingCaption = false
@@ -1421,6 +1434,8 @@ struct ContentView: View {
             }
         }
         do {
+            let scoped = directory?.startAccessingSecurityScopedResource() == true
+            defer { if scoped { directory?.stopAccessingSecurityScopedResource() } }
             let cues = try await LocalCaptionReader.load(source, encoding: encoding)
             guard !Task.isCancelled, captionImportGeneration == generation, library.playbackGeneration == playback else { return }
             remoteCaptions.cancel()
@@ -1483,7 +1498,7 @@ private struct NativeMediaDocumentPicker: UIViewControllerRepresentable {
         close.titleLabel?.font = .preferredFont(forTextStyle: .body)
         close.titleLabel?.adjustsFontForContentSizeCategory = true
         close.accessibilityLabel = "关闭文件选择器"
-        close.accessibilityIdentifier = "smb-picker-dismiss"
+        close.accessibilityIdentifier = choosesFolder ? "folder-picker-dismiss" : "smb-picker-dismiss"
         close.addAction(UIAction { [weak coordinator = context.coordinator] _ in
             coordinator?.parent.onCancel()
         }, for: .touchUpInside)
