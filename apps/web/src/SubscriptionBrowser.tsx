@@ -148,7 +148,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  type PlaybackOptions = {lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean; resumeAt?: number};
+  type PlaybackOptions = {lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean; resumeAt?: number; fromOwner?: EpisodeContinuation};
   function acceptPlayback(p: MediaPlayback, index: number, lineIndex: number, titleKey: string | undefined,
     id: number, controller: AbortController, options: PlaybackOptions) {
     const lineEpisodes = detail?.lines[lineIndex]?.episodes ?? [];
@@ -187,7 +187,20 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex, episodeIndex: index}, signal);
       if (id !== requestId.current || signal.aborted) return;
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
-      if (id === requestId.current && !signal.aborted) acceptPlayback(p, index, lineIndex, titleKey, id, controller, options);
+      if (id !== requestId.current || signal.aborted) return;
+      if (options.fromOwner) {
+        // Resolution can take seconds. Take the old video's clock and paused
+        // state at handoff, not at the instant the user clicked the line.
+        const current = getPlaybackOwner?.(options.fromOwner);
+        if (!current || current.signal !== playbackSignal || current.signal.aborted) return;
+        const position = current.position;
+        acceptPlayback(p, index, lineIndex, titleKey, id, controller, {
+          ...options, startAutomatically: current.playing,
+          resumeAt: position !== undefined && Number.isFinite(position) && position >= 0 ? position : undefined
+        });
+      } else {
+        acceptPlayback(p, index, lineIndex, titleKey, id, controller, options);
+      }
     } catch (e) { if (id === requestId.current && !signal.aborted) setError(e instanceof Error ? e.message : "播放解析失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
@@ -237,8 +250,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     setCurrentAction(null);
     setLine(lineIndex);
     setLastEpisode(null);
-    if (owner && match !== null) {
-      void play(match, {lineIndex, playbackSignal: owner.signal, startAutomatically: owner.playing, skipSavedPosition: true});
+    if (continuation && owner && match !== null) {
+      void play(match, {lineIndex, playbackSignal: owner.signal, fromOwner: continuation, skipSavedPosition: true});
     }
   }
   async function loadLive(index: number) {

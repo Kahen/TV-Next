@@ -570,7 +570,7 @@ it("continues a finished subscription episode in the current direction and aband
   expect(screen.getByText("自定义播放地址")).toBeTruthy();
 });
 
-it("switches a subscription line only for a uniquely matched, still-owned episode", async () => {
+it("switches only a uniquely matched, still-owned episode and hands off the latest playback position", async () => {
   const title = {id:"line-test",name:"Line switching"};
   const requests: number[][] = [];
   let delay = false;
@@ -613,19 +613,28 @@ it("switches a subscription line only for a uniquely matched, still-owned episod
   await waitFor(()=>expect(video.src).toBe("https://example.org/same.mp4"));
 
   Object.defineProperty(video,"duration",{value:90,configurable:true});
+  Object.defineProperty(video,"readyState",{value:1,configurable:true});
   video.currentTime = 28;
   fireEvent.timeUpdate(video);
+  expect(JSON.parse(localStorage.getItem("tv-next-library-v1")!).positions["https://example.org/same.mp4"]).toBe(28);
   // With the same URL, the old element already reports the right source and
   // the episode button does not guarantee the new media effect has attached.
   const setSource = vi.spyOn(video, "src", "set");
+  delay = true;
   fireEvent.click(screen.getByRole("button",{name:"Reordered line"}));
+  expect(playerSignal?.aborted).toBe(false);
+  video.currentTime = 34;
+  await act(async () => complete?.());
+  delay = false;
   await screen.findByRole("button",{name:"Episode B",pressed:true});
   await waitFor(() => expect(setSource).toHaveBeenCalledWith("https://example.org/same.mp4"));
-  expect(JSON.parse(localStorage.getItem("tv-next-library-v1")!).positions["https://example.org/same.mp4"]).toBe(28);
   video.currentTime = 0; // Model the newly attached element starting at zero.
   fireEvent.loadedMetadata(video);
   expect(video.src).toBe("https://example.org/same.mp4");
-  expect(video.currentTime).toBe(0); // No inherited clock when the lines return the same URL.
+  expect(video.currentTime).toBe(34); // Latest owned clock, even when both lines use the same URL.
+  video.currentTime = 35;
+  fireEvent.loadedMetadata(video);
+  expect(video.currentTime).toBe(35); // The handoff seek is not repeated.
   expect(requests).toEqual([[0,1],[1,2]]);
   fireEvent.click(screen.getByRole("button",{name:"Ambiguous line"}));
   expect(requests).toHaveLength(2);
