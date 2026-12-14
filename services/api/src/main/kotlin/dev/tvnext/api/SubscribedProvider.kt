@@ -104,10 +104,10 @@ class SubscribedProvider(private val subscriptions: Subscriptions, private val m
             if (root.path("parse").asText() != "1" && root.path("jx").asText() != "1")
                 reject("JSON parser requires an explicit parse flag", HttpStatus.UNPROCESSABLE_ENTITY)
             if (root.hasNonNull("drm")) reject("Parser cannot resolve protected playback", HttpStatus.UNPROCESSABLE_ENTITY)
+            val parserFlag = root.path("flag").textValue()?.takeIf { it.isNotBlank() } ?: lineName
             if (defaultParser) (jsonParser ?: unsupportedParser())
-                .resolveDefault(site.path("__subscriptionParses"), resultUrl, deadline)
-            else resolveExplicitParser(parseSelector, site, resultUrl, deadline,
-                root.path("flag").textValue()?.takeIf { it.isNotBlank() } ?: lineName)
+                .resolveDefault(site.path("__subscriptionParses"), resultUrl, deadline, parserFlag)
+            else resolveExplicitParser(parseSelector, site, resultUrl, deadline, parserFlag)
         } else {
             if (root.path("parse").asInt(0) != 0 || root.path("jx").asInt(0) == 1 || parseSelector.isNotBlank())
                 reject("Playback requires an unsupported parser or WebView", HttpStatus.UNPROCESSABLE_ENTITY)

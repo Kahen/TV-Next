@@ -65,6 +65,51 @@ class SubscriptionJsonParserTest {
         assertTrue(transport.parserCalls.isEmpty())
     }
 
+    @Test fun defaultTypeFourRequiresBothOptInsAndDoesNotChooseADifferentDefault() {
+        val transport = Transport(fixture)
+        val second = "https://parser.example/fallback?url="
+        val allowed = mapper.writeValueAsString(listOf(prefix, second))
+        fun service(default: Boolean, fallback: Boolean) = SubscribedProvider(Subscriptions(mapper, transport), mapper,
+            StaticFongMiProvider(mapper), transport, XmlVodAdapter(mapper),
+            jsonParser = SubscriptionJsonParser(mapper, transport, allowed, allowDefault = default, allowFallback = fallback))
+        val first = """{"name":"combined","type":4}"""
+        val primary = """{"name":"primary","type":1,"url":"$prefix","ext":{"flag":["line"]}}"""
+        val alternate = """{"name":"second","type":1,"url":"$second","ext":{"flag":["line"]}}"""
+        fun request(defaultParser: String = first) = SiteRequest(
+            content = """{"sites":[{"key":"test","type":4,"api":"https://video.example/api"}],
+                "flags":["line"],"parses":[$defaultParser,$primary,$alternate]}""",
+            siteKey = "test", vodId = "v1")
+        transport.player = """{"url":"$page","jx":1}"""
+        transport.resolvePath = { path ->
+            if (path == "/resolve") throw ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY, "fixture unavailable")
+            """{"url":"$media"}"""
+        }
+        for ((default, fallback) in listOf(false to false, false to true, true to false)) {
+            assertEquals(422, assertFailsWith<ResponseStatusException> { service(default, fallback).play(request()) }.statusCode.value())
+        }
+        assertEquals(422, assertFailsWith<ResponseStatusException> {
+            service(true, true).play(request("""{"name":"unsupported","type":2}"""))
+        }.statusCode.value())
+        assertTrue(transport.parserCalls.isEmpty())
+
+        assertEquals(media, service(true, true).play(request()).url)
+        assertEquals(listOf("/resolve", "/fallback"), transport.parserCalls.map(URI::getPath))
+        assertEquals(1, transport.deadlines.distinct().size)
+        transport.parserCalls.clear()
+        transport.player = """{"url":"$page","parse":1,"jx":0,"flag":"line"}"""
+        assertEquals(media, service(true, true).play(request()).url)
+        assertEquals(listOf("/resolve", "/fallback"), transport.parserCalls.map(URI::getPath))
+
+        transport.parserCalls.clear()
+        transport.player = """{"url":"$page","jx":1,"playUrl":"parse:second"}"""
+        assertEquals(media, service(true, true).play(request()).url)
+        assertEquals(listOf("/fallback"), transport.parserCalls.map(URI::getPath))
+        transport.parserCalls.clear()
+        transport.player = """{"url":"$page","flag":"line"}"""
+        assertEquals(page, service(true, true).play(request()).url)
+        assertTrue(transport.parserCalls.isEmpty())
+    }
+
     @Test fun combinedJsonFallbackIsBoundedAndDoesNotFollowNestedSelectors() {
         val transport = Transport(fixture)
         val urls = (1..4).map { "https://parser.example/p$it?url=" }
