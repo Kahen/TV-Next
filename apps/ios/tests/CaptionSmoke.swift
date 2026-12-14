@@ -201,10 +201,10 @@ struct CaptionSmoke {
                 #"Dialogue: 0:00:21.00,0:00:22.00,S2,{\a8}Quirk"#,
                 #"Dialogue: 0:00:23.00,0:00:24.00,S11,{\a0\i1}{\t(0,5,\a3)}Untouched"#,
             ]).joined(separator: "\n")
-        let legacyCues = try CaptionParser.parse(Data(legacySource.utf8))
+        let legacyAlignmentCues = try CaptionParser.parse(Data(legacySource.utf8))
         let expectedLegacy = CaptionAlignment.allCases.flatMap { [$0, $0] } + [.topLeft, .middleRight]
-        precondition(legacyCues.compactMap(\.alignment) == expectedLegacy)
-        precondition(legacyCues.last?.runs == [CaptionRun(text: "Untouched", style: CaptionStyle())])
+        precondition(legacyAlignmentCues.compactMap(\.alignment) == expectedLegacy)
+        precondition(legacyAlignmentCues.last?.runs == [CaptionRun(text: "Untouched", style: CaptionStyle())])
         let absoluteAss = #"""
         [Script Info]
         PlayResX: 640
