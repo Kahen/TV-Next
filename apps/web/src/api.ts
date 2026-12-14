@@ -113,12 +113,19 @@ export function supportedSubscriptionSite(site: SubscriptionSite): boolean {
   return [0,1,2,4].includes(site.type) || site.type === 3 && site.support === "android-spider";
 }
 export interface SubscriptionDocument { content: string; url: string; sites: SubscriptionSite[]; depots: {name: string; url: string}[]; liveCount: number; warnings: string[]; danmakuProviderId?: string }
+export class RequestJsonError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "RequestJsonError";
+  }
+}
+
 export async function requestJson<T>(path: string, body: unknown, signal?: AbortSignal, token?: string): Promise<T> {
   const response = await fetch(base + path, { method: "POST", headers: { "Content-Type": "application/json",...(token?{Authorization:"Bearer "+token}:{}) },
     body: JSON.stringify(body), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000) });
   if (!response.ok) {
     const data: unknown = await response.json().catch(() => null);
-    throw new Error(data && typeof data === "object" && "error" in data ? String(data.error) : "HTTP " + response.status);
+    throw new RequestJsonError(response.status, data && typeof data === "object" && "error" in data ? String(data.error) : "HTTP " + response.status);
   }
   return response.json() as Promise<T>;
 }

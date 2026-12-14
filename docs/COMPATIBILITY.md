@@ -43,3 +43,12 @@ manual discovery portion of [the original fallback policy](https://github.com/Ka
 with the [original site quick-search eligibility](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/model/SiteViewModel.java#L125-L131).
 This uses the existing search API, not the Spider quick-call argument or
 automatic switch-on-error behavior.
+
+### Try the next subscription line after resolver failure (Web)
+The explicit **解析失败时尝试下一条线路** switch is off initially and resets
+when loading a subscription. It tries at most one later line of the same
+site when the playback resolver returns HTTP 502 or 504 and the site permits
+switching. Only a unique playable same-name episode is eligible. Cancellation,
+HTTP authorization errors and browser decoding errors do not trigger a retry.
+This is a limited port of the original [line-first fallback policy](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/playback/vod/VodFallbackPolicy.java#L60-L73),
+not automatic cross-site switching.
