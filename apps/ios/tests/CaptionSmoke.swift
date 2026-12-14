@@ -172,7 +172,7 @@ struct CaptionSmoke {
         Dialogue: 0:00:03.00,0:00:04.00,Legacy,Legacy
         """#
         let positioned = try CaptionParser.parse(Data(positionedAss.utf8))
-        precondition(positioned.map(\.alignment) == [.topLeft, .middleRight, .topLeft, nil, nil])
+        precondition(positioned.map(\.alignment) == [.topLeft, .middleRight, .topLeft, nil, .topLeft])
         let positionedLines = CaptionParser.activeLines(positioned, at: 3, offset: 0.5)
         precondition(positionedLines.map(\.alignment) == [.topLeft, .middleRight, .topLeft, nil])
         precondition(positionedLines[1].runs == [
@@ -186,6 +186,25 @@ struct CaptionSmoke {
         let allAnchorsSource = (["[Events]", "Format: Start,End,Text"] + allAnchors).joined(separator: "\n")
         let anchorCues = try CaptionParser.parse(Data(allAnchorsSource.utf8))
         precondition(Set(anchorCues.compactMap(\.alignment)) == Set(CaptionAlignment.allCases))
+        let legacyCodes = [1, 2, 3, 9, 10, 11, 5, 6, 7]
+        let legacyStyles = legacyCodes.map { "Style: S\($0),\($0)" }
+        let legacyDialogues = legacyCodes.enumerated().flatMap { i, code in
+            let start = String(format: "%02d", i * 2 + 1)
+            let end = String(format: "%02d", i * 2 + 2)
+            return [
+                "Dialogue: 0:00:\(start).00,0:00:\(end).00,S\(code),Style",
+                "Dialogue: 0:00:\(start).50,0:00:\(end).00,S2,{\\a\(code)\\an9}Inline",
+            ]
+        }
+        let legacySource = (["[V4 Styles]", "Format: Name,Alignment"] + legacyStyles +
+            ["[Events]", "Format: Start,End,Style,Text"] + legacyDialogues + [
+                #"Dialogue: 0:00:21.00,0:00:22.00,S2,{\a8}Quirk"#,
+                #"Dialogue: 0:00:23.00,0:00:24.00,S11,{\a0\i1}{\t(0,5,\a3)}Untouched"#,
+            ]).joined(separator: "\n")
+        let legacyCues = try CaptionParser.parse(Data(legacySource.utf8))
+        let expectedLegacy = CaptionAlignment.allCases.flatMap { [$0, $0] } + [.topLeft, .middleRight]
+        precondition(legacyCues.compactMap(\.alignment) == expectedLegacy)
+        precondition(legacyCues.last?.runs == [CaptionRun(text: "Untouched", style: CaptionStyle())])
         let absoluteAss = #"""
         [Script Info]
         PlayResX: 640

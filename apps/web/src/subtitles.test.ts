@@ -83,7 +83,30 @@ describe("text subtitle conversion", () => {
     expect(vtt).toContain("00:00:02.000 line:50%,center position:95%,line-right align:right\n<b><i>Text</i></b><b>Reset</b>");
     expect(vtt).toContain("00:00:04.000 line:5%,start position:5%,line-left align:left\n<b>Unchanged</b>");
     expect(vtt).toContain("00:00:06.000\nInvalid style");
-    expect(vtt).toContain("00:00:08.000\nLegacy alignment");
+    expect(vtt).toContain("00:00:08.000 line:5%,start position:5%,line-left align:left\nLegacy alignment");
+  });
+  it("renders bit-coded SSA style and inline anchors without treating animations as commands", () => {
+    const codes = [1, 2, 3, 9, 10, 11, 5, 6, 7];
+    const rows = ["95%,end", "50%,center", "5%,start"];
+    const columns = ["5%,line-left align:left", "50%,center align:center", "95%,line-right align:right"];
+    const source = [
+      "[V4 Styles]", "Format: Name,Alignment", ...codes.map(n => "Style: S" + n + "," + n),
+      "[Events]", "Format: Start,End,Style,Text",
+      ...codes.flatMap(n => [
+        "Dialogue: 0:00:01.00,0:00:02.00,S" + n + ",Style " + n,
+        "Dialogue: 0:00:01.00,0:00:02.00,S2,{\\a" + n + "\\an9}Inline " + n
+      ]),
+      "Dialogue: 0:00:03.00,0:00:04.00,S2,{\\a8}Legacy quirk",
+      "Dialogue: 0:00:05.00,0:00:06.00,S11,{\\a0\\i1}{\\t(0,5,\\a3)}Untouched",
+    ].join("\n");
+    const vtt = toWebVtt(source, "legacy.ssa");
+    for (const [i, code] of codes.entries()) {
+      const anchor = " line:" + rows[Math.floor(i / 3)] + " position:" + columns[i % 3];
+      expect(vtt).toContain(anchor + "\nStyle " + code);
+      expect(vtt).toContain(anchor + "\nInline " + code);
+    }
+    expect(vtt).toContain("00:00:04.000 line:5%,start position:5%,line-left align:left\nLegacy quirk");
+    expect(vtt).toContain("00:00:06.000 line:50%,center position:95%,line-right align:right\nUntouched");
   });
   it("maps static ASS coordinates to percentages while retaining the cue's anchor and timing offset", () => {
     const source = [
