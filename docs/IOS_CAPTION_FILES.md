@@ -47,3 +47,13 @@ readers open only the files selected for use. Each selected child read reopens
 the original directory grant for the duration of that read. No folder path or
 bookmark is saved to disk;
 the normal Files multi-select and separate-caption paths are unchanged.
+
+## External caption size
+
+**外挂字幕大小** adjusts native external text captions from 50% to 400% in
+5% steps and saves the setting on the current device. The same setting applies
+to local, WebDAV and provider-supplied external captions in both inline and
+fullscreen playback; **恢复字幕默认大小** restores 100%. It preserves Dynamic Type
+and does not change ASS placement, timing, embedded AVKit captions, or PiP.
+This covers the original [caption size control](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/ui/dialog/SubtitleSettingPanel.java#L132-L138)
+for native external text, not its bitmap or other appearance controls.
