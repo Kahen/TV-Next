@@ -6,7 +6,7 @@ import type { EpisodeContinuation } from "./subscriptionEpisodes";
 import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { MAX_SUBSCRIPTION_PAGE, subscriptionPageNumber } from "./subscriptionPagination";
 import { initialSiteFilters } from "./subscriptionFilters";
-import { retryFailedSearchSites, searchAcrossSites } from "./crossSiteSearch";
+import { retryFailedSearchSites, searchAcrossSites, searchAlternateSites } from "./crossSiteSearch";
 import type { CrossSiteSearchResult } from "./crossSiteSearch";
 import { interpretSubscriptionAction } from "./subscriptionAction";
 import SubscriptionActionQr from "./SubscriptionActionQr";
@@ -61,6 +61,18 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     ...(crossSiteSearch.result.failed.length ? ["以下站点未完整返回结果：" + crossSiteSearch.result.failed.join("、")] : []),
     ...crossSiteSearch.result.warnings
   ].join(" · ");
+  const alternateRequest = useRef<AbortController | null>(null);
+  const [alternates, setAlternates] = useState<CrossSiteSearchResult | null>(null);
+  const [alternateBusy, setAlternateBusy] = useState(false);
+  const [alternateError, setAlternateError] = useState(false);
+  function clearAlternates() {
+    alternateRequest.current?.abort(); alternateRequest.current = null;
+    setAlternates(null); setAlternateBusy(false); setAlternateError(false);
+  }
+  useEffect(() => {
+    clearAlternates();
+    return () => { alternateRequest.current?.abort(); alternateRequest.current = null; };
+  }, [doc, siteKey, detail, session?.token]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
@@ -72,6 +84,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const sourceRequest=<T,>(path:string,data:unknown,signal?:AbortSignal)=>requestJson<T>(path,data,signal,session?.token);
   const body = (key = siteKey) => ({content: doc?.content, url: doc?.url, siteKey: key});
   async function load(content = text, address = url) {
+    clearAlternates();
     const {controller, id} = start();
     setCrossSiteSearch(null);
     try {
@@ -254,6 +267,27 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         setError(e instanceof Error ? e.message : "跨站搜索失败");
     } finally { if (id === requestId.current) setBusy(false); }
   }
+  async function findAlternates() {
+    const title = detail?.item.name;
+    if (!doc || !title?.trim() || doc.sites.find(site => site.key === siteKey)?.changeable === false) return;
+    clearAlternates();
+    const controller = new AbortController();
+    alternateRequest.current = controller;
+    setAlternateBusy(true);
+    try {
+      const result = await searchAlternateSites(doc.sites, siteKey, title, !!session?.token,
+        (site, page, signal) => sourceRequest<MediaPage>("/api/v1/subscriptions/search",
+          {...body(site.key), query: title, page, pageSize: 40}, signal), controller.signal);
+      if (alternateRequest.current === controller) setAlternates(result);
+    } catch {
+      if (alternateRequest.current === controller && !controller.signal.aborted) setAlternateError(true);
+    } finally {
+      if (alternateRequest.current === controller) {
+        alternateRequest.current = null;
+        setAlternateBusy(false);
+      }
+    }
+  }
   return <section className="results media-browser">
     <div className="section-heading"><h2>TVBox / FongMi 订阅</h2><span>原版协议</span></div>
     <label>订阅地址（也可作为粘贴内容的相对路径基准）<input className="filter-input" type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://your-server/config.json"/></label>
@@ -314,6 +348,16 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     {crossSiteSearch && <CrossSiteResults result={crossSiteSearch.result} busy={busy}
       onSelect={hit => void inspect(hit.item, hit.siteKey)} />}
     {detail && <div className="media-detail"><h3>{detail.item.name}</h3><p>{detail.description}</p>
+      {doc?.sites.find(site => site.key === siteKey)?.changeable !== false &&
+        <button disabled={busy || alternateBusy} onClick={() => void findAlternates()}>查找其他同名站源</button>}
+      {alternateBusy && <p role="status">正在查找其他同名站源… <button onClick={clearAlternates}>取消查找站源</button></p>}
+      {alternateError && <p role="alert">未能查找其他站源，可重新查找。</p>}
+      {alternates && <>
+        {!!alternates.failed.length && <p role="alert">以下站点未完整返回结果：{alternates.failed.join("、")}</p>}
+        {alternates.warnings.map(warning => <p key={warning} className="hint">{warning}</p>)}
+        <CrossSiteResults result={alternates} busy={busy} title="其他同名站源" onSelect={hit => void inspect(hit.item, hit.siteKey)} />
+      </>}
+
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>changeLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>
       {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">

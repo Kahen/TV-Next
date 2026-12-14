@@ -12,9 +12,10 @@ function emptySearchMessage(result: CrossSiteSearchResult): string {
   return "已加载的站点结果中未找到匹配项。";
 }
 
-export default function CrossSiteResults({result, busy, onSelect}: {
+export default function CrossSiteResults({result, busy, onSelect, title = "跨站搜索结果"}: {
   result: CrossSiteSearchResult;
   busy: boolean;
+  title?: string;
   onSelect: (hit: CrossSiteHit) => void;
 }) {
   const [providerKey, setProviderKey] = useState("");
@@ -29,8 +30,8 @@ export default function CrossSiteResults({result, busy, onSelect}: {
     (!needle || searchableText(item.name).includes(needle) ||
       searchableText(providers.get(siteKey) ?? siteKey).includes(needle))
   );
-  return <section aria-label="跨站搜索结果">
-    <h3>跨站搜索结果</h3>
+  return <section aria-label={title}>
+    <h3>{title}</h3>
     <div className="inline-controls">
       <label>筛选已加载的跨站结果<input className="filter-input" type="search" value={filter}
         onChange={event => setFilter(event.target.value)} /></label>

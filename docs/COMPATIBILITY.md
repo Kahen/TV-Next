@@ -32,3 +32,15 @@
 | Distribution | Unsigned candidate build | Unsigned simulator tests; no signed IPA/TestFlight acceptance | Linux amd64 candidate images/JAR, source/checksums/SBOM and host/Docker JAR equality; no full signed release claim |
 
 For original Android semantics and exact references, see [UPSTREAM_COMPATIBILITY.md](UPSTREAM_COMPATIBILITY.md), [LIVE_REPLAY.md](LIVE_REPLAY.md) and [PURE_JVM_SPIDER.md](PURE_JVM_SPIDER.md). Importing a subscription or passing an owned fixture is not proof that its external Spider/streams execute successfully.
+
+### Other sources for the same title (Web)
+From a title's detail page, **查找其他同名站源** performs a bounded, explicit
+search of other eligible subscription sites. Hidden, unsupported,
+non-searchable, quick-search-disabled and non-changeable sites are excluded;
+approved Android sites still require a signed-in device. Only exact title
+matches that are neither folders nor actions appear. Leave playback alone
+until the user explicitly opens a result and chooses an episode. This is the
+manual discovery portion of [the original fallback policy](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/playback/vod/VodFallbackPolicy.java#L75-L105),
+with the [original site quick-search eligibility](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/model/SiteViewModel.java#L125-L131).
+This uses the existing search API, not the Spider quick-call argument or
+automatic switch-on-error behavior.
