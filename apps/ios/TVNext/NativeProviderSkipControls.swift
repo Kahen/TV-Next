@@ -13,15 +13,15 @@ struct NativeProviderSkipControls: View {
                         .font(.subheadline)
                         .accessibilityIdentifier("provider-skip-count")
                     let playbackGeneration = library.playbackGeneration
-                    Toggle("自动跳过本次播放的来源片段", isOn: Binding(
-                        get: { library.automaticProviderSkipEnabled },
-                        set: { enabled in
-                            let accepted = library.setAutomaticProviderSkipEnabled(enabled, generation: playbackGeneration)
-                            consentFeedback = accepted ? (enabled ? "本次播放已允许自动跳过。" : "本次播放已关闭自动跳过。")
-                                : "播放内容已变化，无法修改自动跳过，请重新选择视频。"
-                        }
-                    ))
-                    .toggleStyle(.switch)
+                    let automaticSkip = library.automaticProviderSkipEnabled
+                    Button(automaticSkip ? "关闭自动跳过来源片段" : "开启自动跳过来源片段") {
+                        let enabled = !automaticSkip
+                        let accepted = library.setAutomaticProviderSkipEnabled(enabled, generation: playbackGeneration)
+                        consentFeedback = accepted ? (enabled ? "本次播放已允许自动跳过。" : "本次播放已关闭自动跳过。")
+                            : "播放内容已变化，无法修改自动跳过，请重新选择视频。"
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityValue(automaticSkip ? "开启" : "关闭")
                     .accessibilityIdentifier("automatic-provider-skip")
                     if let consentFeedback {
                         Text(consentFeedback)

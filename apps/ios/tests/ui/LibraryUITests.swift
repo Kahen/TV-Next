@@ -271,26 +271,19 @@ final class LibraryUITests: XCTestCase {
 
     func testProviderAutomaticSkipRequiresExplicitToggleAndResetsForNextEpisode() {
         loadProviderSkipFixture()
-        let toggle = app.switches["automatic-provider-skip"]
+        let toggle = app.buttons["automatic-provider-skip"]
         reveal(toggle)
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(toggle.value as? String, "关闭")
         XCTAssertFalse(app.staticTexts["automatic-provider-skip-feedback"].exists)
-        // SwiftUI exposes the row and the native switch as separate accessibility
-        // elements. Tapping the labeled row can miss the switch on a wide layout.
-        let switchControl = toggle.children(matching: .switch).firstMatch
-        reveal(switchControl)
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            switchControl.exists && switchControl.isEnabled && switchControl.isHittable
-        }, object: switchControl)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed,
-                       "Native provider-skip switch never became interactable")
-        switchControl.tap()
+        // Tap the production action once and verify that consent took effect,
+        // not merely that the control is present.
+        toggle.tap()
         let enabled = XCTWaiter.wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "1"), object: toggle)], timeout: 5)
+            predicate: NSPredicate(format: "value == %@", "开启"), object: toggle)], timeout: 5)
         if enabled != .completed {
             let attachment = XCTAttachment(screenshot: app.screenshot())
-            attachment.name = "Provider skip consent switch after tap"
+            attachment.name = "Provider skip consent after tap"
             attachment.lifetime = .keepAlways
             add(attachment)
         }
@@ -298,7 +291,7 @@ final class LibraryUITests: XCTestCase {
         if enabled != .completed {
             print("Provider skip consent diagnostic: status=\(consentStatus.exists ? consentStatus.label : "<setter not observed>")")
         }
-        XCTAssertEqual(enabled, .completed, "Switch did not enable after one tap; value=\(String(describing: toggle.value)), UI=\(toggle.debugDescription)")
+        XCTAssertEqual(enabled, .completed, "Automatic skip did not enable after one tap; value=\(String(describing: toggle.value)), UI=\(toggle.debugDescription)")
         XCTAssertTrue(consentStatus.waitForExistence(timeout: 5), "Binding setter did not expose consent result")
         XCTAssertEqual(consentStatus.label, "本次播放已允许自动跳过。")
         let feedback = app.staticTexts["automatic-provider-skip-feedback"]
@@ -306,7 +299,7 @@ final class LibraryUITests: XCTestCase {
         reveal(feedback)
         XCTAssertEqual(feedback.label, "已自动跳过 1 个来源片段。")
         // The next episode has the same URL and markers, so it must show a
-        // fresh disabled switch even though the earlier episode was opted in.
+        // fresh disabled state even though the earlier episode was opted in.
         jump("TVBox 订阅")
         let next = app.buttons["下集也有来源标记"]
         reveal(next)
@@ -322,7 +315,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [loadedNext], timeout: 10), .completed,
                        "Expected the selected episode in the player title: \(expectedTitle)")
         reveal(toggle)
-        XCTAssertEqual(toggle.value as? String, "0")
+        XCTAssertEqual(toggle.value as? String, "关闭")
         XCTAssertFalse(consentStatus.exists)
         XCTAssertFalse(feedback.exists)
     }
