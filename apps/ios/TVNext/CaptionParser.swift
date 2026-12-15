@@ -119,6 +119,25 @@ struct CaptionCue: Equatable {
     }
 }
 
+enum CaptionTranscript {
+    static let limit = 5_000
+    static let pageSize = 50
+
+    static func matchingIndices(in cues: [CaptionCue], query: String) -> [Int] {
+        let needle = String(query.prefix(120)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cues.prefix(limit).indices.filter {
+            needle.isEmpty || cues[$0].text.localizedCaseInsensitiveContains(needle)
+        }
+    }
+
+    static func seekTarget(for cue: CaptionCue, offset: TimeInterval, duration: TimeInterval) -> TimeInterval? {
+        let target = cue.start + offset
+        guard target.isFinite, target >= 0, duration.isFinite, duration > 0,
+              duration < 604_800, target < duration else { return nil }
+        return target
+    }
+}
+
 enum CaptionError: LocalizedError {
     case empty
     case tooLarge

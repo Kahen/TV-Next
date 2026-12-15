@@ -21,6 +21,15 @@ struct CaptionSmoke {
         precondition(srtCues[0].text == "Hello world")
         precondition(srtCues[1].start == 60.5)
 
+        precondition(CaptionTranscript.matchingIndices(in: srtCues, query: "  WORLD ") == [0])
+        precondition(CaptionTranscript.matchingIndices(in: srtCues, query: "   ") == [0, 1])
+        precondition(CaptionTranscript.matchingIndices(in: Array(repeating: srtCues[0], count: 5_001),
+                                                       query: "world").count == 5_000)
+        precondition(CaptionTranscript.seekTarget(for: srtCues[0], offset: 0.5, duration: 10) == 1.6)
+        precondition(CaptionTranscript.seekTarget(for: srtCues[0], offset: -2, duration: 10) == nil)
+        precondition(CaptionTranscript.seekTarget(for: srtCues[0], offset: 0, duration: .infinity) == nil)
+        precondition(CaptionTranscript.seekTarget(for: srtCues[0], offset: 0, duration: 1.1) == nil)
+
         // Real-world Files/SMB SRT files may be UTF-16LE or UTF-16BE.
         // Both must use an explicit BOM; legacy encoding guessing is forbidden.
         let multilingual = "1\n00:00:01,000 --> 00:00:02,000\n中文 UTF-16\n"

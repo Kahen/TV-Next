@@ -57,3 +57,5 @@ fullscreen playback; **恢复字幕默认大小** restores 100%. It preserves Dy
 and does not change ASS placement, timing, embedded AVKit captions, or PiP.
 This covers the original [caption size control](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/ui/dialog/SubtitleSettingPanel.java#L132-L138)
 for native external text, not its bitmap or other appearance controls.
+
+After loading an external caption, open **外挂字幕文本** to search its text. Each row seeks to that caption's adjusted start on the current seekable item without changing play/pause state. The list is limited to 5,000 cues and 50 per page. It does not read native subtitle tracks or support live replay/timeshift. Search and captions are not saved.
