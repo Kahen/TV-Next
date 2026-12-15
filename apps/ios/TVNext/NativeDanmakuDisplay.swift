@@ -3,7 +3,22 @@ import Foundation
 extension DanmakuOptions {
     /// Apply display filters before any line is assigned to a comment.
     func renderableComments(_ comments: [DanmakuComment]) -> [DanmakuComment] {
-        guard enabled, visibleModeMask != 0 else { return [] }
+        guard enabled else { return [] }
+        return filteredComments(comments)
+    }
+
+    func transcriptRows(_ comments: [DanmakuComment], query: String) -> [NativeDanmakuTranscriptRow] {
+        let term = String(query.prefix(120)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return filteredComments(Array(comments.prefix(20_000))).compactMap { comment in
+            let position = comment.time + offset
+            guard position.isFinite, position >= 0,
+                  term.isEmpty || comment.text.localizedCaseInsensitiveContains(term) else { return nil }
+            return NativeDanmakuTranscriptRow(position: position, text: comment.text)
+        }
+    }
+
+    private func filteredComments(_ comments: [DanmakuComment]) -> [DanmakuComment] {
+        guard visibleModeMask != 0 else { return [] }
         let words = blocked.components(separatedBy: CharacterSet(charactersIn: ",，\n"))
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return comments.filter { comment in
@@ -13,6 +28,11 @@ extension DanmakuOptions {
     }
 }
 
+
+struct NativeDanmakuTranscriptRow: Equatable {
+    let position: Double
+    let text: String
+}
 
 struct NativeScheduledDanmaku {
     let comment: DanmakuComment
