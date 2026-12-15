@@ -929,6 +929,10 @@ export default function App() {
             }} title={subtitleName}>移除字幕</button>}
             {subtitleOriginal && !selected?.timeshift && !selected?.replay &&
               <CaptionTranscript key={playbackGeneration + ":" + subtitleName} vtt={subtitleOriginal} offset={subtitleOffset}
+                playbackTime={() => {
+                  const video = videoRef.current;
+                  return video && video.readyState >= 1 && Number.isFinite(video.duration) ? video.currentTime : undefined;
+                }}
                 seek={position => !!videoRef.current && seekToTranscriptCue(videoRef.current, position)} />}
           </div>}
           {(selected || localVideo) && <details className="danmaku-controls"><summary>弹幕 · {danmaku.length} 条</summary>
