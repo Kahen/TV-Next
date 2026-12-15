@@ -25,6 +25,7 @@ import CloudBrowser from "./CloudBrowser";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import DanmakuOverlay, { defaultDanmakuSettings } from "./DanmakuOverlay";
 import DanmakuSearch from "./DanmakuSearch";
+import DanmakuTranscript from "./DanmakuTranscript";
 import { boundedDanmakuTiming, combineDanmaku, danmakuLineChoices, danmakuModeChoices, danmakuTimingLimits, loadDanmakuLineLimits, loadDanmakuModes, loadDanmakuTiming, parseDanmaku, saveDanmakuLineLimits, saveDanmakuModes, saveDanmakuTiming } from "./danmaku";
 import type { DanmakuComment, DanmakuSource } from "./danmaku";
 import "./media-style.css";
@@ -967,6 +968,10 @@ export default function App() {
             <DanmakuSearch key={playbackGeneration} playback={playbackSelection.current.signal}
               onSelect={url => void loadDanmakuSource(url)}/>
             {providerDanmakuNotice && <p className="hint" role="status">{providerDanmakuNotice.message}</p>}
+            {!!danmaku.length && !selected?.replay && !selected?.timeshift &&
+              <DanmakuTranscript key={playbackGeneration} comments={danmaku} offset={danmakuSettings.offset}
+                modeMask={danmakuModes} blocked={danmakuSettings.blocked}
+                seek={position => !!videoRef.current && seekToTranscriptCue(videoRef.current, position)} />}
             <label>透明度<input type="range" min="0.1" max="1" step="0.1" value={danmakuSettings.opacity} onChange={e=>setDanmakuSettings(s=>({...s,opacity:Number(e.target.value)}))}/></label>
             <label>字号<input type="range" min="12" max="40" value={danmakuSettings.fontSize} onChange={e=>setDanmakuSettings(s=>({...s,fontSize:Number(e.target.value)}))}/></label>
             <label>显示区域<select value={danmakuSettings.area} onChange={e=>setDanmakuSettings(s=>({...s,area:Number(e.target.value)}))}><option value="0.25">1/4 屏</option><option value="0.5">半屏</option><option value="1">全屏</option></select></label>

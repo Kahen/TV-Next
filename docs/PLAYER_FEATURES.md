@@ -116,3 +116,6 @@ media's advertised seekable ranges. It doesn't pause/start playback or save
 the transcript. **定位当前字幕** clears the search and focuses the cue active at the current playback time without seeking. This ports the searchable, seekable subtitle panel of
 [original TV](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/ui/dialog/PlaybackContentPanel.java#L234-L273)
 for Web external text only, not embedded/bitmap tracks or live/replay.
+
+### Search loaded Web danmaku
+Open **展开弹幕文本** to search already-loaded comments without an additional provider request. The list respects mode choices and blocked words, uses the current danmaku offset, and seeks only within the active player's seekable range. It is paginated and resets across media; it does not change play/pause or support live replay/timeshift.
