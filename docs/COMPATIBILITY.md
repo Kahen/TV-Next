@@ -44,7 +44,7 @@ with the [original site quick-search eligibility](https://github.com/Kahen/TV/bl
 This uses the existing search API, not the Spider quick-call argument or
 automatic switch-on-error behavior.
 
-### Try the next subscription line after resolver failure (Web)
+### Try the next subscription line after resolver failure (Web, iPhone and iPad)
 The explicit **解析失败时尝试下一条线路** switch is off initially and resets
 when loading a subscription. It tries at most one later line of the same
 site when the playback resolver returns HTTP 502 or 504 and the site permits

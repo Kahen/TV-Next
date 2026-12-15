@@ -94,14 +94,24 @@ extension TVNextAPI {
         }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let error = try? JSONDecoder().decode([String:String].self,from:data)
-            throw NativeRequestError.message(error?["error"] ?? "服务器请求失败")
+            throw NativeRequestError.httpStatus((response as? HTTPURLResponse)?.statusCode,
+                                                error?["error"] ?? "服务器请求失败")
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
 }
 enum NativeRequestError: LocalizedError {
     case message(String)
-    var errorDescription: String? { switch self { case .message(let value): return value } }
+    case httpStatus(Int?, String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text), .httpStatus(_, let text): return text
+        }
+    }
+    var retryablePlaybackResolverFailure: Bool {
+        guard case let .httpStatus(status, _) = self, let status else { return false }
+        return status == 502 || status == 504
+    }
 }
 
 struct NativeCloudRequest: Encodable { let server: String; let token: String; let path: String; let password: String; let page: Int }

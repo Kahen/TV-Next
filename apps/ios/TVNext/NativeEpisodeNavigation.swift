@@ -30,6 +30,16 @@ enum NativeEpisodeNavigation {
         return match
     }
 
+    /// Look forward only; skip unmatched lines instead of guessing the episode.
+    static func nextLine(after line: Int, matching name: String,
+                         in lines: [[(name: String, playable: Bool)]]) -> (line: Int, episode: Int)? {
+        guard lines.indices.contains(line) else { return nil }
+        for next in lines.indices.dropFirst(line + 1) {
+            if let episode = matchingEpisode(named: name, in: lines[next]) { return (next, episode) }
+        }
+        return nil
+    }
+
     static func adjacent(to current: Int?, playable: [Bool], direction: Int, reversed: Bool = false) -> Int? {
         guard direction == -1 || direction == 1, let current,
               playable.indices.contains(current) else { return nil }

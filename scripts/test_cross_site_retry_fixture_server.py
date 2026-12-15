@@ -53,6 +53,17 @@ class CrossSiteRetryFixtureTests(unittest.TestCase):
         self.assertEqual(state["counts"], {"a": 1, "b": 2})
         self.assertEqual({q["query"] for q in state["queries"]}, {"original"})
 
+    def test_line_fallback_fixture_rejects_primary_and_serves_matching_backup(self):
+        self.get("/fixture/reset")
+        cfg = self.post("/api/v1/subscriptions/load", {"content": "line-fallback-fixture"})
+        params = {"content": cfg["content"], "siteKey": "fallback", "vodId": "owned-fallback"}
+        with self.assertRaises(HTTPError) as error:
+            self.post("/api/v1/subscriptions/play", dict(params, lineIndex=0, episodeIndex=0))
+        self.assertEqual(error.exception.code, 504)
+        playback = self.post("/api/v1/subscriptions/play", dict(params, lineIndex=2, episodeIndex=1))
+        self.assertEqual(playback["lineName"], "Backup")
+        self.assertEqual(self.get("/fixture/state")["counts"], {"line-0-episode-0": 1, "line-2-episode-1": 1})
+
     def test_alternate_source_fixture_uses_one_exact_title_and_only_the_backup(self):
         self.get("/fixture/reset")
         cfg = self.post("/api/v1/subscriptions/load", {"content": "alternate-source-fixture"})

@@ -364,6 +364,53 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual((state?["counts"] as? [String: Int])?["action-retry"], 3)
     }
 
+    func testFallbackTriesOnlyTheUniqueLaterEpisodeAfterOptIn() async throws {
+        try await resetCrossSiteFixture()
+        app.terminate()
+        app.launchArguments += ["-tv-next-api-url", "http://127.0.0.1:8769"]
+        app.launch()
+        jump("TVBox 订阅")
+        let editor = app.textViews["订阅配置内容"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        enter(editor, "line-fallback-fixture")
+        let load = app.buttons["加载订阅"]
+        reveal(load); load.tap()
+        let source = app.buttons["Owned fallback site"]
+        reveal(source); source.tap()
+        let title = app.buttons["Owned fallback title"]
+        reveal(title); title.tap()
+        let episode = app.buttons["Owned E1"]
+        reveal(episode); episode.tap()
+        XCTAssertTrue(app.staticTexts["Owned resolver unavailable"].waitForExistence(timeout: 15))
+        let stateURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8769/fixture/state"))
+        func requestCounts() async throws -> [String: Int] {
+            let (data, _) = try await URLSession.shared.data(from: stateURL)
+            let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            return try XCTUnwrap(state["counts"] as? [String: Int])
+        }
+        let defaultCounts = try await requestCounts()
+        XCTAssertEqual(defaultCounts, ["line-0-episode-0": 1])
+
+        let optIn = app.buttons["subscription-auto-line-fallback"]
+        reveal(optIn)
+        XCTAssertEqual(optIn.value as? String, "关闭")
+        optIn.tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "开启"), object: optIn)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        reveal(episode); episode.tap()
+        let expected = ["line-0-episode-0": 2, "line-2-episode-1": 1]
+        let deadline = Date().addingTimeInterval(15)
+        var counts = try await requestCounts()
+        while counts != expected && Date() < deadline {
+            try await Task.sleep(nanoseconds: 200_000_000)
+            counts = try await requestCounts()
+        }
+        XCTAssertEqual(counts, expected, "Only the unique matching backup should be requested after opt-in")
+        let notice = app.staticTexts["subscription-line-fallback-notice"]
+        reveal(notice)
+        XCTAssertEqual(notice.label, "原线路解析失败，已切换到：Backup")
+    }
+
     func testFindOtherSitesUsesTheOpenTitleAndWaitsForSelection() async throws {
         try await resetCrossSiteFixture()
         app.terminate()

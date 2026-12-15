@@ -41,6 +41,21 @@ final class NativeEpisodeNavigationTests: XCTestCase {
         XCTAssertNil(NativeEpisodeNavigation.matchingEpisode(named: " ", in: [(" ", true)]))
     }
 
+    func testFallbackSkipsAmbiguousLinesAndNeverWraps() {
+        let lines = [[("E2", true)], [("E2", true), ("E2", true)], [("E1", true), ("E2", true)]]
+        let next = NativeEpisodeNavigation.nextLine(after: 0, matching: "E2", in: lines)
+        XCTAssertEqual(next?.line, 2)
+        XCTAssertEqual(next?.episode, 1)
+        XCTAssertNil(NativeEpisodeNavigation.nextLine(after: 2, matching: "E2", in: lines))
+        XCTAssertNil(NativeEpisodeNavigation.nextLine(after: -1, matching: "E2", in: lines))
+    }
+
+    func testFallbackOnlyAcceptsStructuredGatewayFailures() {
+        for code in [502, 504] { XCTAssertTrue(NativeRequestError.httpStatus(code, "error").retryablePlaybackResolverFailure) }
+        for code in [401, 403, 429, 500] { XCTAssertFalse(NativeRequestError.httpStatus(code, "error").retryablePlaybackResolverFailure) }
+        XCTAssertFalse(NativeRequestError.message("HTTP 502").retryablePlaybackResolverFailure)
+    }
+
     func testRejectsMissingStaleOrInvalidNavigation() {
         XCTAssertNil(NativeEpisodeNavigation.adjacent(to: nil, playable: [true], direction: 1))
         XCTAssertNil(NativeEpisodeNavigation.adjacent(to: 3, playable: [true], direction: -1))
