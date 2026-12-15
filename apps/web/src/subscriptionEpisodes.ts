@@ -38,3 +38,13 @@ export function matchingSubscriptionEpisode(episodes: readonly Episode[], name: 
   }
   return match;
 }
+
+/** One later in-site line, never wrap, retry the original, or guess an episode. */
+export function nextSubscriptionLine(
+  lines: readonly {episodes: readonly Episode[]}[], currentLine: number, name: string
+): {lineIndex: number; episodeIndex: number} | undefined {
+  for (let lineIndex = currentLine + 1; lineIndex < lines.length; lineIndex++) {
+    const episodeIndex = matchingSubscriptionEpisode(lines[lineIndex].episodes, name);
+    if (episodeIndex !== null) return {lineIndex, episodeIndex};
+  }
+}

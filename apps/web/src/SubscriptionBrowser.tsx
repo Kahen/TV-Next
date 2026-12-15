@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { hlsTitleKey } from "./hlsTrackPreferences";
-import { requestJson, supportedSubscriptionSite } from "./api";
+import { RequestJsonError, requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, PlaybackQuality, SubscriptionDocument } from "./api";
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
-import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
+import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, nextSubscriptionLine, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { MAX_SUBSCRIPTION_PAGE, subscriptionPageNumber } from "./subscriptionPagination";
 import { initialSiteFilters } from "./subscriptionFilters";
 import { retryFailedSearchSites, searchAcrossSites, searchAlternateSites } from "./crossSiteSearch";
@@ -39,6 +39,14 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const [mode, setMode] = useState("home");
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [line, setLine] = useState(0);
+  const [autoLineFallback, setAutoLineFallback] = useState(false);
+  const autoLineFallbackRef = useRef(false);
+  function updateAutoLineFallback(enabled: boolean) {
+    // onEnded can outlive the render that installed it.
+    autoLineFallbackRef.current = enabled;
+    setAutoLineFallback(enabled);
+  }
+  const [lineFallbackNotice, setLineFallbackNotice] = useState("");
   const [episodeQuery, setEpisodeQuery] = useState("");
   const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
   const [reverseEpisodePlayback, setReverseEpisodePlayback] = useState(false);
@@ -80,11 +88,12 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   useEffect(() => () => { active.current?.abort(); qualityRequest.current?.abort(); }, []);
   useEffect(()=>{active.current?.abort();qualityRequest.current?.abort();qualityRequest.current=null;requestId.current++;setBusy(false);setQualityBusy(false);setQualityState(null);setCurrentAction(null);setCrossSiteSearch(null);},[session?.token]);
   function cancelQualityRequest() { qualityRequest.current?.abort(); qualityRequest.current = null; setQualityBusy(false); }
-  function start() { cancelQualityRequest(); setQualityState(null); active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setCurrentAction(null); return { controller, id }; }
+  function start() { cancelQualityRequest(); setQualityState(null); active.current?.abort(); const controller = new AbortController(); active.current = controller; const id = ++requestId.current; setBusy(true); setError(""); setCurrentAction(null); setLineFallbackNotice(""); return { controller, id }; }
   const sourceRequest=<T,>(path:string,data:unknown,signal?:AbortSignal)=>requestJson<T>(path,data,signal,session?.token);
   const body = (key = siteKey) => ({content: doc?.content, url: doc?.url, siteKey: key});
   async function load(content = text, address = url) {
     clearAlternates();
+    updateAutoLineFallback(false);
     const {controller, id} = start();
     setCrossSiteSearch(null);
     try {
@@ -184,7 +193,23 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     const {controller, id} = start();
     const signal = playbackSignal ? AbortSignal.any([controller.signal, playbackSignal]) : controller.signal;
     try {
-      const p = await sourceRequest<MediaPlayback>("/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex, episodeIndex: index}, signal);
+      const resolve = (lineIndex: number, episodeIndex: number) => sourceRequest<MediaPlayback>(
+        "/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex, episodeIndex}, signal);
+      let destination = {lineIndex, episodeIndex: index};
+      let switched = false;
+      let p: MediaPlayback;
+      try {
+        p = await resolve(lineIndex, index);
+      } catch (error) {
+        if (!autoLineFallbackRef.current || doc?.sites.find(site => site.key === siteKey)?.changeable === false ||
+            signal.aborted || id !== requestId.current || !(error instanceof RequestJsonError) ||
+            ![502, 504].includes(error.status)) throw error;
+        const fallback = nextSubscriptionLine(detail.lines, lineIndex, detail.lines[lineIndex].episodes[index].name);
+        if (!fallback) throw error;
+        p = await resolve(fallback.lineIndex, fallback.episodeIndex);
+        destination = fallback;
+        switched = true;
+      }
       if (id !== requestId.current || signal.aborted) return;
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
       if (id !== requestId.current || signal.aborted) return;
@@ -194,12 +219,16 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         const current = getPlaybackOwner?.(options.fromOwner);
         if (!current || current.signal !== playbackSignal || current.signal.aborted) return;
         const position = current.position;
-        acceptPlayback(p, index, lineIndex, titleKey, id, controller, {
+        acceptPlayback(p, destination.episodeIndex, destination.lineIndex, titleKey, id, controller, {
           ...options, startAutomatically: current.playing,
           resumeAt: position !== undefined && Number.isFinite(position) && position >= 0 ? position : undefined
         });
       } else {
-        acceptPlayback(p, index, lineIndex, titleKey, id, controller, options);
+        acceptPlayback(p, destination.episodeIndex, destination.lineIndex, titleKey, id, controller, options);
+      }
+      if (switched) {
+        setLine(destination.lineIndex);
+        setLineFallbackNotice("原线路解析失败，已切换到：" + detail.lines[destination.lineIndex].name);
       }
     } catch (e) { if (id === requestId.current && !signal.aborted) setError(e instanceof Error ? e.message : "播放解析失败"); }
     finally { if (id === requestId.current) setBusy(false); }
@@ -371,6 +400,10 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         <CrossSiteResults result={alternates} busy={busy} title="其他同名站源" onSelect={hit => void inspect(hit.item, hit.siteKey)} />
       </>}
 
+      {detail.lines.length > 1 && doc?.sites.find(site => site.key === siteKey)?.changeable !== false &&
+        <label><input type="checkbox" checked={autoLineFallback} disabled={busy}
+          onChange={event => updateAutoLineFallback(event.target.checked)} /> 解析失败时尝试下一条线路</label>}
+      {lineFallbackNotice && <p role="status">{lineFallbackNotice}</p>}
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>changeLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>
       {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">

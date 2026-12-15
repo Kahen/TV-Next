@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import SubscriptionBrowser from "./SubscriptionBrowser";
 import CloudBrowser from "./CloudBrowser";
-import { requestJson } from "./api";
+import { RequestJsonError, requestJson } from "./api";
 vi.mock("./api",async importOriginal=>({...await importOriginal<typeof import("./api")>(),requestJson:vi.fn()}));
 const request=vi.mocked(requestJson);
 const doc={content:'{"sites":[]}',url:"https://example.org/config.json",sites:[{key:"cloud",name:"Cloud",type:4,searchable:true,hidden:false,support:"http-spider"},{key:"android",name:"Android",type:3,searchable:true,hidden:false,support:"requires-spider-runtime"}],warnings:[],depots:[],liveCount:0};
@@ -573,4 +573,95 @@ it("finds exact-title alternatives only on eligible other sites, without playing
   fireEvent.click(result);
   await waitFor(()=>expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"backup",vodId:"shared"})));
   expect(onPlay).not.toHaveBeenCalled();
+});
+
+it.each([
+  {enabled:false,status:502,calls:1,backupFails:false},
+  {enabled:true,status:403,calls:1,backupFails:false},
+  {enabled:true,status:504,calls:2,backupFails:false},
+  {enabled:true,status:502,calls:2,backupFails:true}
+])(
+  "tries at most one eligible later line only when enabled and resolver status is supported ($enabled/$status)",
+  async ({enabled,status,calls,backupFails}) => {
+    const requests: number[][] = [];
+    const episode = (name: string) => ({name, playable:true});
+    const item = {id:"resolver",name:"Owned series"};
+    request.mockImplementation(async(path,raw) => {
+      if(path.endsWith("/load")) return doc;
+      if(path.endsWith("/home")) return {categories:[],items:[item],page:1,hasMore:false};
+      if(path.endsWith("/detail")) return {item,lines:[
+        {name:"Primary",episodes:[episode("Episode 1")]},
+        {name:"Ambiguous",episodes:[episode("Episode 1"),episode("Episode 1")]},
+        {name:"Backup",episodes:[episode("Episode 2"),episode("Episode 1")]},
+        {name:"Never attempt",episodes:[episode("Episode 1")]},
+      ]};
+      const body=raw as {lineIndex:number;episodeIndex:number};
+      requests.push([body.lineIndex,body.episodeIndex]);
+      if(body.lineIndex===0) throw new RequestJsonError(status,"Original resolver rejected");
+      if(backupFails) throw new RequestJsonError(502,"Backup resolver rejected");
+      return {url:"https://example.org/alternate.mp4",name:"Episode 1",lineName:"Backup"};
+    });
+    const onPlay=vi.fn();
+    render(<SubscriptionBrowser onPlay={onPlay}/>);
+    fireEvent.click(screen.getByText("加载订阅"));
+    fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Owned series"}));
+    const fallback=await screen.findByRole("checkbox",{name:"解析失败时尝试下一条线路"}) as HTMLInputElement;
+    expect(fallback.checked).toBe(false);
+    if(enabled) fireEvent.click(fallback);
+    fireEvent.click(screen.getByRole("button",{name:"Episode 1"}));
+    if(backupFails) {
+      await screen.findByText("Backup resolver rejected");
+      expect(requests).toEqual([[0,0],[2,1]]);
+      expect(onPlay).not.toHaveBeenCalled();
+    } else if(calls===2) {
+      await screen.findByText("原线路解析失败，已切换到：Backup");
+      expect(requests).toEqual([[0,0],[2,1]]);
+      expect(screen.getByRole("button",{name:"Backup",pressed:true})).toBeTruthy();
+      expect(onPlay.mock.calls[0]?.[0]).toMatchObject({url:"https://example.org/alternate.mp4"});
+    } else {
+      await screen.findByText("Original resolver rejected");
+      expect(requests).toEqual([[0,0]]);
+      expect(onPlay).not.toHaveBeenCalled();
+    }
+  }
+);
+
+it.each([false, true])("automatic next episode honors a later fallback toggle (enabled now: %s)", async enabledNow => {
+  const title = {id:"follow-up",name:"Owned continuing title"};
+  const attempts: number[][] = [];
+  const episodes = [1,2].map(number => ({name:"Episode " + number,playable:true}));
+  request.mockImplementation(async (path, raw) => {
+    if(path.endsWith("/load")) return doc;
+    if(path.endsWith("/home")) return {categories:[],items:[title],page:1,hasMore:false};
+    if(path.endsWith("/detail")) return {item:title,lines:[
+      {name:"Primary",episodes},{name:"Backup",episodes}
+    ]};
+    const r=raw as {lineIndex:number;episodeIndex:number};
+    attempts.push([r.lineIndex,r.episodeIndex]);
+    if(r.lineIndex===0 && r.episodeIndex===1) throw new RequestJsonError(502,"Next episode unavailable");
+    return {url:"https://example.org/episode-" + r.episodeIndex + ".mp4",name:episodes[r.episodeIndex].name,lineName:"Line"};
+  });
+  const onPlay = vi.fn();
+  render(<SubscriptionBrowser onPlay={onPlay}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:title.name}));
+  const checkbox=await screen.findByRole("checkbox",{name:"解析失败时尝试下一条线路"}) as HTMLInputElement;
+  if(!enabledNow) fireEvent.click(checkbox); // Start with the opposite setting.
+  fireEvent.click(screen.getByRole("button",{name:"Episode 1"}));
+  await waitFor(()=>expect(onPlay).toHaveBeenCalledTimes(1));
+  fireEvent.click(checkbox);
+  expect(checkbox.checked).toBe(enabledNow);
+  const continuation=onPlay.mock.calls[0][2];
+  await act(async () => continuation.onEnded(new AbortController().signal));
+  if(enabledNow) {
+    await screen.findByText("原线路解析失败，已切换到：Backup");
+    expect(onPlay).toHaveBeenCalledTimes(2);
+    expect(attempts).toEqual([[0,0],[0,1],[1,1]]);
+  } else {
+    await screen.findByText("Next episode unavailable");
+    expect(onPlay).toHaveBeenCalledTimes(1);
+    expect(attempts).toEqual([[0,0],[0,1]]);
+  }
 });
