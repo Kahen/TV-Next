@@ -118,4 +118,4 @@ the transcript. **定位当前字幕** clears the search and focuses the cue act
 for Web external text only, not embedded/bitmap tracks or live/replay.
 
 ### Search loaded Web danmaku
-Open **展开弹幕文本** to search already-loaded comments without an additional provider request. The list respects mode choices and blocked words, uses the current danmaku offset, and seeks only within the active player's seekable range. It is paginated and resets across media; it does not change play/pause or support live replay/timeshift.
+Open **展开弹幕文本** to search already-loaded comments without an additional provider request. The list respects mode choices and blocked words, uses the current danmaku offset, and seeks only within the active player's seekable range. Identical comments in the same offset-adjusted second are listed once at their earliest timestamp. The list is paginated and resets across media; it does not change play/pause or support live replay/timeshift.

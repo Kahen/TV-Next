@@ -5,6 +5,30 @@ import type {DanmakuComment} from "./danmaku";
 const pageSize = 50;
 const maxComments = 20_000;
 
+type TranscriptRow = {position: number; text: string};
+
+export function danmakuTranscriptRows(
+  comments: DanmakuComment[], offset: number, modeMask: number, blocked: string,
+): TranscriptRow[] {
+  const rows = filterDanmaku(comments.slice(0, maxComments), modeMask, blocked).flatMap(comment => {
+    const position = comment.time + offset;
+    return Number.isFinite(position) && position >= 0 ? [{position, text: comment.text}] : [];
+  }).sort((a, b) => a.position - b.position);
+  // Same text in the same adjusted second appears once, at its earliest exact time.
+  let second = -1;
+  const seen = new Set<string>();
+  return rows.filter(row => {
+    const currentSecond = Math.floor(row.position);
+    if (currentSecond !== second) {
+      second = currentSecond;
+      seen.clear();
+    }
+    if (seen.has(row.text)) return false;
+    seen.add(row.text);
+    return true;
+  });
+}
+
 export default function DanmakuTranscript({comments, offset, modeMask, blocked, seek}: {
   comments: DanmakuComment[];
   offset: number;
@@ -16,11 +40,8 @@ export default function DanmakuTranscript({comments, offset, modeMask, blocked, 
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [seekFailed, setSeekFailed] = useState(false);
-  const visible = useMemo(() => open ? filterDanmaku(comments.slice(0, maxComments), modeMask, blocked)
-    .flatMap(comment => {
-      const position = comment.time + offset;
-      return Number.isFinite(position) && position >= 0 ? [{position, text: comment.text}] : [];
-    }) : [], [open, comments, modeMask, blocked, offset]);
+  const visible = useMemo(() => open ? danmakuTranscriptRows(comments, offset, modeMask, blocked) : [],
+    [open, comments, modeMask, blocked, offset]);
   const term = query.trim().toLowerCase();
   const matches = useMemo(() => visible.filter(comment => !term || comment.text.toLowerCase().includes(term)), [visible, term]);
   const lastPage = Math.max(0, Math.ceil(matches.length / pageSize) - 1);

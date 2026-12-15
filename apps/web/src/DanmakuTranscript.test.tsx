@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
-import DanmakuTranscript from "./DanmakuTranscript";
+import DanmakuTranscript, {danmakuTranscriptRows} from "./DanmakuTranscript";
 import type {DanmakuComment} from "./danmaku";
 
 afterEach(cleanup);
@@ -31,4 +31,15 @@ it("bounds rendered rows, and reports a seek rejection", () => {
   fireEvent.click(screen.getByRole("button", {name:/row-50/}));
   expect(seek).toHaveBeenCalledWith(50);
   expect(screen.getByRole("alert").textContent).toContain("无法跳到");
+});
+
+
+it("collapses exact duplicates per adjusted second and keeps the earliest timestamp", () => {
+  const rows = danmakuTranscriptRows([
+    comment(1.1, "same"), comment(0.9, "same"), comment(1.2, "Same"),
+    comment(1, "another"), comment(1.8, "same"), comment(1.3, "another"), comment(1.1, "same", 5),
+  ], 0.25, 15, "");
+  expect(rows.map(row => row.text)).toEqual(["same", "another", "Same", "same"]);
+  expect(rows[0].position).toBeCloseTo(1.15);
+  expect(rows[3].position).toBeCloseTo(2.05);
 });
