@@ -55,6 +55,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("object required")
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             return self.respond(400, {"error": "invalid fixture request"})
+        if "line-fallback-fixture" in str(body.get("content", "")):
+            return self.line_fallback_fixture(body)
         if "alternate-source-fixture" in str(body.get("content", "")):
             return self.alternate_source_fixture(body)
         if self.path.endswith("/load") and "action-retry-fixture" in str(body.get("content", "")):
@@ -162,6 +164,38 @@ class Handler(BaseHTTPRequestHandler):
             "items": [{"id": key + "-id", "name": ("A result" if key == "a" else "B result"),
                        "remarks": None, "folder": False, "action": None}]
         })
+
+    def line_fallback_fixture(self, body):
+        operation = self.path.rsplit("/", 1)[-1]
+        item = {"id": "owned-fallback", "name": "Owned fallback title"}
+        episode = {"name": "Owned E1", "playable": True}
+        if operation == "load":
+            return self.respond(200, {"content": "owned line-fallback-fixture", "url": "", "depots": [],
+                "liveCount": 0, "warnings": [], "sites": [
+                    {"key": "fallback", "name": "Owned fallback site", "type": 4,
+                     "searchable": True, "hidden": False, "support": "http-spider", "changeable": True}]})
+        if body.get("siteKey") != "fallback":
+            return self.respond(400, {"error": "invalid fallback fixture site"})
+        if operation == "home":
+            return self.respond(200, {"categories": [], "total": 1, "page": 1, "hasMore": False, "items": [item]})
+        if body.get("vodId") != item["id"]:
+            return self.respond(400, {"error": "invalid fallback fixture title"})
+        if operation == "detail":
+            return self.respond(200, {"item": item, "description": None, "lines": [
+                {"name": "Primary", "episodes": [episode]},
+                {"name": "Ambiguous", "episodes": [episode, episode]},
+                {"name": "Backup", "episodes": [{"name": "Owned E2", "playable": True}, episode]},
+            ]})
+        if operation == "play" and type(body.get("lineIndex")) is int and type(body.get("episodeIndex")) is int:
+            line, index = body["lineIndex"], body["episodeIndex"]
+            with _lock:
+                _counts[f"line-{line}-episode-{index}"] += 1
+            if (line, index) == (0, 0):
+                return self.respond(504, {"error": "Owned resolver unavailable"})
+            if (line, index) == (2, 1):
+                return self.respond(200, {"url": "http://127.0.0.1:8765/fixture.mp4",
+                    "name": episode["name"], "lineName": "Backup", "headers": {}, "subtitles": [], "danmaku": []})
+        return self.respond(422, {"error": "Unexpected fallback line or episode"})
 
     def alternate_source_fixture(self, body):
         operation = self.path.rsplit("/", 1)[-1]

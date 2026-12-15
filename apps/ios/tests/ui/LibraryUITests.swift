@@ -364,6 +364,36 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual((state?["counts"] as? [String: Int])?["action-retry"], 3)
     }
 
+    func testFallbackTriesOnlyTheUniqueLaterEpisodeAfterOptIn() async throws {
+        try await resetCrossSiteFixture()
+        app.terminate()
+        app.launchArguments += ["-tv-next-api-url", "http://127.0.0.1:8769"]
+        app.launch()
+        jump("TVBox 订阅")
+        let editor = app.textViews["订阅配置内容"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        enter(editor, "line-fallback-fixture")
+        let load = app.buttons["加载订阅"]
+        reveal(load); load.tap()
+        let source = app.buttons["Owned fallback site"]
+        reveal(source); source.tap()
+        let title = app.buttons["Owned fallback title"]
+        reveal(title); title.tap()
+        let episode = app.buttons["Owned E1"]
+        reveal(episode); episode.tap()
+        XCTAssertTrue(app.staticTexts["Owned resolver unavailable"].waitForExistence(timeout: 15))
+        let optIn = app.switches["subscription-auto-line-fallback"]
+        reveal(optIn); optIn.tap()
+        reveal(episode); episode.tap()
+        let notice = app.staticTexts["subscription-line-fallback-notice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 15))
+        XCTAssertEqual(notice.label, "原线路解析失败，已切换到：Backup")
+        let stateURL = try XCTUnwrap(URL(string: "http://127.0.0.1:8769/fixture/state"))
+        let (data, _) = try await URLSession.shared.data(from: stateURL)
+        let state = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(state["counts"] as? [String: Int], ["line-0-episode-0": 2, "line-2-episode-1": 1])
+    }
+
     func testFindOtherSitesUsesTheOpenTitleAndWaitsForSelection() async throws {
         try await resetCrossSiteFixture()
         app.terminate()

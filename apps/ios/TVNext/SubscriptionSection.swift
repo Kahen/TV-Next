@@ -41,6 +41,8 @@ struct SubscriptionSection: View {
     @State private var pageJump = ""
     @State private var crossSiteSelectedProvider = ""
     @State private var line = 0
+    @State private var autoLineFallback = false
+    @State private var lineFallbackNotice: String?
     @State private var lastPlayedEpisode: Int?
     @State private var autoAdvance = false
     @State private var ownedPlaybackGeneration: Int?
@@ -161,12 +163,12 @@ struct SubscriptionSection: View {
             }
         }
         .onDisappear { pending?.cancel(); ownedPlaybackGeneration = nil; actionResult = nil; actionBrowser = nil; retryAction = nil; clearCrossSiteSearch() }
-        .onChange(of:serverURL) { _,_ in pending?.cancel();generation=UUID();busy=false;ownedPlaybackGeneration=nil;lastPlayedEpisode=nil;document=nil;page=nil;detail=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;filterCatalog=[:];filters=[:];appliedFilters=[:];category=nil;siteKey="";searchTargetKey=NativeSearchTarget.all;appliedSearchQuery=nil;clearCrossSiteSearch() }
+        .onChange(of:serverURL) { _,_ in autoLineFallback=false;pending?.cancel();generation=UUID();busy=false;ownedPlaybackGeneration=nil;lastPlayedEpisode=nil;document=nil;page=nil;detail=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;filterCatalog=[:];filters=[:];appliedFilters=[:];category=nil;siteKey="";searchTargetKey=NativeSearchTarget.all;appliedSearchQuery=nil;clearCrossSiteSearch() }
         .onChange(of:session?.token) { _,_ in pending?.cancel();generation=UUID();busy=false;ownedPlaybackGeneration=nil;lastPlayedEpisode=nil;actionResult=nil;actionBrowser=nil;retryAction=nil;clearCrossSiteSearch() }
     }
     private func run(_ operation: @escaping (TVNextAPI, UUID) async throws -> Void) {
         pending?.cancel()
-        let id = UUID(); generation = id; busy = true; error = nil; actionResult = nil; retryAction = nil
+        let id = UUID(); generation = id; busy = true; error = nil; actionResult = nil; retryAction = nil; lineFallbackNotice = nil
         pending = Task { @MainActor in
             do {
                 guard let url = URL(string: serverURL) else { throw APIError.invalidServer }
@@ -196,6 +198,7 @@ struct SubscriptionSection: View {
         }
     }
     private func load(_ url: String? = nil) {
+        autoLineFallback = false
         clearAlternateSearch()
         let targetURL = url ?? address
         let inlineContent = url == nil ? content : ""
@@ -460,15 +463,32 @@ struct SubscriptionSection: View {
               detail.lines[line].episodes[index].playable else { return }
         let selectedLine = line
         let selectedEpisode = detail.lines[selectedLine].episodes[index]
-        let playbackTitle = NativeFongMiEpisodeTitle.compose(
-            series: detail.item.name, episode: selectedEpisode.name)
+        let startingGeneration = activePlaybackGeneration()
         var r = request(); r.vodId = detail.item.id; r.lineIndex = selectedLine; r.episodeIndex = index; r.quality = quality
         let search = NativeDanmakuSearchRequest.forEpisode(
             siteAllowsSearch: document?.sites.first(where: { $0.key == r.siteKey })?.danmakuSearch,
             name: detail.item.name, episode: selectedEpisode.name, approvedProviderId: document?.danmakuProviderId)
         run { api, id in
-            let result: NativeMediaPlayback = try await api.request("subscriptions/play",body:r)
+            let result: NativeMediaPlayback
+            var destination = (line: selectedLine, episode: index)
+            do {
+                result = try await api.request("subscriptions/play", body: r)
+            } catch {
+                guard quality == nil, generation == id, !Task.isCancelled, line == selectedLine,
+                      startingGeneration == activePlaybackGeneration(), autoLineFallback,
+                      document?.sites.first(where: { $0.key == r.siteKey })?.changeable != false,
+                      (error as? NativeRequestError)?.retryablePlaybackResolverFailure == true,
+                      let fallback = NativeEpisodeNavigation.nextLine(after: selectedLine, matching: selectedEpisode.name,
+                        in: detail.lines.map { $0.episodes.map { (name: $0.name, playable: $0.playable) } })
+                else { throw error }
+                var retry = r
+                retry.lineIndex = fallback.line
+                retry.episodeIndex = fallback.episode
+                result = try await api.request("subscriptions/play", body: retry)
+                destination = fallback
+            }
             guard generation == id, !Task.isCancelled, line == selectedLine else { return }
+            if destination.line != selectedLine, startingGeneration != activePlaybackGeneration() { return }
             // Resolution may finish after a different media selection.
             if let lineOwner, lineOwner != activePlaybackGeneration() { return }
             if let quality, let qualityOwner {
@@ -479,8 +499,14 @@ struct SubscriptionSection: View {
             }
             let speedTitle = NativePlaybackSpeedTitle(subscription: r.content.isEmpty ? r.url : r.content,
                                                      site: r.siteKey, title: detail.item.id)
+            let chosen = detail.lines[destination.line].episodes[destination.episode]
+            let playbackTitle = NativeFongMiEpisodeTitle.compose(series: detail.item.name, episode: chosen.name)
             guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner ?? lineOwner) else { return }
-            lastPlayedEpisode = index
+            if destination.line != selectedLine {
+                line = destination.line
+                lineFallbackNotice = "原线路解析失败，已切换到：" + detail.lines[destination.line].name
+            }
+            lastPlayedEpisode = destination.episode
             ownedPlaybackGeneration = committed
             qualityChoices = NativePlaybackQuality.usable(result.qualities)
             selectedQualityIndex = result.selectedQualityIndex
@@ -633,6 +659,14 @@ struct SubscriptionSection: View {
         Text(detail.item.name).font(.headline)
         if let text = detail.description { Text(text).font(.caption) }
         alternateSourcesView(detail.item.name)
+        if detail.lines.count > 1, document?.sites.first(where: { $0.key == siteKey })?.changeable != false {
+            Toggle("解析失败时尝试下一条线路", isOn: $autoLineFallback)
+                .disabled(busy)
+                .accessibilityIdentifier("subscription-auto-line-fallback")
+        }
+        if let lineFallbackNotice {
+            Text(lineFallbackNotice).font(.caption).accessibilityIdentifier("subscription-line-fallback-notice")
+        }
         ScrollView(.horizontal) { HStack { ForEach(detail.lines.indices,id:\.self) { i in
             Button(detail.lines[i].name) { selectLine(i, in: detail) }.buttonStyle(.bordered).disabled(busy)
         } } }
