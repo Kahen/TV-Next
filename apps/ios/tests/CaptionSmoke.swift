@@ -30,6 +30,15 @@ struct CaptionSmoke {
         precondition(CaptionTranscript.seekTarget(for: srtCues[0], offset: 0, duration: .infinity) == nil)
         precondition(CaptionTranscript.seekTarget(for: srtCues[0], offset: 0, duration: 1.1) == nil)
 
+        let overlap = CaptionCue(start: 1.5, end: 3, text: "Overlap")
+        precondition(CaptionTranscript.activeIndex(in: [srtCues[0], overlap], at: 2, offset: 0.5) == 1)
+        precondition(CaptionTranscript.activeIndex(in: [srtCues[0], overlap], at: 3.5, offset: 0.5) == nil)
+        precondition(CaptionTranscript.activeIndex(in: srtCues, at: 2, offset: 1) == nil)
+        precondition(CaptionTranscript.activeIndex(in: srtCues, at: .infinity, offset: 0) == nil)
+        let lateCue = CaptionCue(start: 90, end: 92, text: "Second page")
+        precondition(CaptionTranscript.activeIndex(in: Array(repeating: srtCues[0], count: 50) + [lateCue],
+                                                   at: 91, offset: 0) == 50)
+
         // Real-world Files/SMB SRT files may be UTF-16LE or UTF-16BE.
         // Both must use an explicit BOM; legacy encoding guessing is forbidden.
         let multilingual = "1\n00:00:01,000 --> 00:00:02,000\n中文 UTF-16\n"

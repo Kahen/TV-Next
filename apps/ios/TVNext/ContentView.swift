@@ -165,7 +165,7 @@ struct ContentView: View {
                     header
                     playerSection.id("player")
                     quickPlaySection.id("quick-play")
-                    localMediaSection.id("local-media")
+                    localMediaSection(scroll: proxy).id("local-media")
                     NativeOfflineSection(downloads: offline, library: library).id("offline")
                     importSection.id("import")
                     HomeServerSection(serverURL:$serverURL,library:library,onSessionChange:{ homeSession=$0;remote.configure($0,server:$1);library.configureRelay(server:$1,session:$0) },remoteState:remote.state).id("home-server")
@@ -942,7 +942,7 @@ struct ContentView: View {
         }
     }
 
-    private var localMediaSection: some View {
+    private func localMediaSection(scroll: ScrollViewProxy) -> some View {
         GroupBox("本机文件与字幕") {
             VStack(alignment: .leading, spacing: 12) {
                 Text("本机视频仅保存在临时缓存，不上传、不加入历史。支持 MP4/MOV/M4V 及常见音频，最大 2 GiB；编解码能力取决于设备。")
@@ -1074,9 +1074,15 @@ struct ContentView: View {
                     if !library.captionTranscript.isEmpty {
                         let transcriptID = library.captionTranscriptID
                         let generation = library.playbackGeneration
-                        NativeCaptionTranscriptView(cues: library.captionTranscript, offset: library.captionOffset) { index in
-                            library.seekToCaption(at: index, transcriptID: transcriptID, generation: generation)
-                        }
+                        NativeCaptionTranscriptView(cues: library.captionTranscript, offset: library.captionOffset,
+                            transcriptID: transcriptID,
+                            seek: { index in
+                                library.seekToCaption(at: index, transcriptID: transcriptID, generation: generation)
+                            }, locate: {
+                                library.currentCaptionIndex(transcriptID: transcriptID, generation: generation)
+                            }, scrollToCue: { index in
+                                scroll.scrollTo(NativeCaptionRowID(transcript: transcriptID, index: index), anchor: .center)
+                            })
                         .id(transcriptID)
                     }
                 }
@@ -1505,10 +1511,27 @@ struct ContentView: View {
 }
 
 
+private struct NativeCaptionRowID: Hashable {
+    let transcript: UUID
+    let index: Int
+}
+
 private struct NativeCaptionTranscriptView: View {
+    private struct LocateRequest: Equatable {
+        let id = UUID()
+        let index: Int
+    }
+
     let cues: [CaptionCue]
     let offset: TimeInterval
+    let transcriptID: UUID
     let seek: (Int) -> Bool
+    let locate: () -> Int?
+    let scrollToCue: (Int) -> Void
+    @State private var locateRequest: LocateRequest?
+    @State private var locateMissed = false
+    @FocusState private var searchFocused: Bool
+    @AccessibilityFocusState private var focusedCue: Int?
     @State private var expanded = false
     @State private var query = ""
     @State private var page = 0
@@ -1520,14 +1543,33 @@ private struct NativeCaptionTranscriptView: View {
                 let results = CaptionTranscript.matchingIndices(in: cues, query: query)
                 let pageSize = CaptionTranscript.pageSize
                 VStack(alignment: .leading, spacing: 6) {
-                    TextField("搜索字幕", text: $query)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("caption-transcript-query")
-                        .onChange(of: query) { _, text in
-                            if text.count > 120 { query = String(text.prefix(120)) }
-                            page = 0
-                            seekRejected = false
+                    TextField("搜索字幕", text: Binding(get: { query }, set: { text in
+                        query = String(text.prefix(120))
+                        page = 0
+                        seekRejected = false
+                        locateMissed = false
+                        locateRequest = nil
+                    }))
+                    .textFieldStyle(.roundedBorder)
+                    .focused($searchFocused)
+                    .accessibilityIdentifier("caption-transcript-query")
+                    Button("定位当前字幕") {
+                        guard let index = locate() else {
+                            locateMissed = true
+                            return
                         }
+                        locateMissed = false
+                        seekRejected = false
+                        searchFocused = false
+                        query = ""
+                        page = index / pageSize
+                        locateRequest = LocateRequest(index: index)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("locate-current-caption")
+                    if locateMissed {
+                        Text("当前播放时间没有外挂字幕。").font(.caption).foregroundStyle(.secondary)
+                    }
                     if results.isEmpty {
                         Text("没有匹配的字幕").font(.caption)
                     }
@@ -1541,6 +1583,8 @@ private struct NativeCaptionTranscriptView: View {
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.bordered)
+                        .id(NativeCaptionRowID(transcript: transcriptID, index: index))
+                        .accessibilityFocused($focusedCue, equals: index)
                     }
                     if seekRejected {
                         Text("当前播放无法跳转到该字幕时间。").font(.caption).foregroundStyle(.secondary)
@@ -1555,6 +1599,11 @@ private struct NativeCaptionTranscriptView: View {
             }
         }
         .accessibilityIdentifier("caption-transcript")
+        .onChange(of: locateRequest) { _, request in
+            guard expanded, let request else { return }
+            scrollToCue(request.index)
+            focusedCue = request.index
+        }
     }
 }
 
