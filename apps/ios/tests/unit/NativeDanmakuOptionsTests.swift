@@ -13,7 +13,7 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         options.enabled = false
         options.offset = -0.5
         options.blocked = "blocked"
-        options.setVisible(false, for: .top)
+        options.setVisible(false, for: .fixedTop)
         let comments = [
             DanmakuComment(time: 0, mode: 1, size: 25, color: 0, text: "before zero"),
             DanmakuComment(time: 2, mode: 1, size: 25, color: 0, text: "<Hello>"),
