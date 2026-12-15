@@ -40,6 +40,12 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [line, setLine] = useState(0);
   const [autoLineFallback, setAutoLineFallback] = useState(false);
+  const autoLineFallbackRef = useRef(false);
+  function updateAutoLineFallback(enabled: boolean) {
+    // onEnded can outlive the render that installed it.
+    autoLineFallbackRef.current = enabled;
+    setAutoLineFallback(enabled);
+  }
   const [lineFallbackNotice, setLineFallbackNotice] = useState("");
   const [episodeQuery, setEpisodeQuery] = useState("");
   const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
@@ -87,7 +93,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const body = (key = siteKey) => ({content: doc?.content, url: doc?.url, siteKey: key});
   async function load(content = text, address = url) {
     clearAlternates();
-    setAutoLineFallback(false);
+    updateAutoLineFallback(false);
     const {controller, id} = start();
     setCrossSiteSearch(null);
     try {
@@ -195,7 +201,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       try {
         p = await resolve(lineIndex, index);
       } catch (error) {
-        if (!autoLineFallback || doc?.sites.find(site => site.key === siteKey)?.changeable === false ||
+        if (!autoLineFallbackRef.current || doc?.sites.find(site => site.key === siteKey)?.changeable === false ||
             signal.aborted || id !== requestId.current || !(error instanceof RequestJsonError) ||
             ![502, 504].includes(error.status)) throw error;
         const fallback = nextSubscriptionLine(detail.lines, lineIndex, detail.lines[lineIndex].episodes[index].name);
@@ -396,7 +402,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
 
       {detail.lines.length > 1 && doc?.sites.find(site => site.key === siteKey)?.changeable !== false &&
         <label><input type="checkbox" checked={autoLineFallback} disabled={busy}
-          onChange={event => setAutoLineFallback(event.target.checked)} /> 解析失败时尝试下一条线路</label>}
+          onChange={event => updateAutoLineFallback(event.target.checked)} /> 解析失败时尝试下一条线路</label>}
       {lineFallbackNotice && <p role="status">{lineFallbackNotice}</p>}
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>changeLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>

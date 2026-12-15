@@ -591,7 +591,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(value.label.contains("100%"))
     }
 
-    func testFolderPickerCanBeDismissedWithoutChangingPlayback() {
+    func testFolderPickerCanBeDismissedWithoutChangingPlayback() throws {
         jump("本机文件与字幕")
         let entry = app.buttons["local-folder-picker"]
         reveal(entry)
@@ -600,9 +600,24 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(dismiss.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["smb-picker-dismiss"].exists)
         XCTAssertTrue(app.staticTexts["选择本地文件夹"].waitForExistence(timeout: 10))
-        let tappable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: dismiss)
-        XCTAssertEqual(XCTWaiter.wait(for: [tappable], timeout: 10), .completed)
-        dismiss.tap()
+        // On iPad the remote Files view may invalidate the header button's
+        // accessibility activation point. Tap its measured in-window center,
+        // then require the real sheet to dismiss; do not simulate the action.
+        func dismissOffset() -> CGVector? {
+            guard dismiss.exists, dismiss.isEnabled else { return nil }
+            let frame = dismiss.frame
+            let viewport = app.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            guard !frame.isEmpty, !frame.isInfinite, !viewport.isEmpty, !viewport.isInfinite,
+                  center.x.isFinite, center.y.isFinite, viewport.contains(center) else { return nil }
+            return CGVector(dx: (center.x - viewport.minX) / viewport.width,
+                            dy: (center.y - viewport.minY) / viewport.height)
+        }
+        let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in dismissOffset() != nil },
+                                                 object: dismiss)
+        XCTAssertEqual(XCTWaiter.wait(for: [rendered], timeout: 15), .completed)
+        let hit = try XCTUnwrap(dismissOffset())
+        app.coordinate(withNormalizedOffset: hit).tap()
         let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: dismiss)
         XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 10), .completed)
         reveal(entry)
