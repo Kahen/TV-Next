@@ -1,3 +1,4 @@
+import CaptionTranscript, {seekToTranscriptCue} from "./CaptionTranscript";
 import {HoldPlaybackSpeed} from "./HoldPlaybackSpeed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
@@ -926,6 +927,9 @@ export default function App() {
               resourceRequests.current.subtitle?.abort();
               setSubtitleOriginal(""); setSubtitleUrl(null); setSubtitleName(""); setSubtitleOffset(0);
             }} title={subtitleName}>移除字幕</button>}
+            {subtitleOriginal && !selected?.timeshift && !selected?.replay &&
+              <CaptionTranscript key={playbackGeneration + ":" + subtitleName} vtt={subtitleOriginal} offset={subtitleOffset}
+                seek={position => !!videoRef.current && seekToTranscriptCue(videoRef.current, position)} />}
           </div>}
           {(selected || localVideo) && <details className="danmaku-controls"><summary>弹幕 · {danmaku.length} 条</summary>
             <label className="file-picker">导入弹幕 XML / JSON<input type="file" accept=".xml,.json" onChange={e=>{const f=e.target.files?.[0]; if(f)void loadDanmakuFile(f);e.target.value="";}}/></label>

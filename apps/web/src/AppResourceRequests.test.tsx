@@ -484,12 +484,22 @@ it("loads a picked sidecar on demand and discards it when local playback changes
   fireEvent.click(screen.getByRole("button", {name: caption.name}));
   expect((await screen.findByRole("button", {name: "移除字幕"})).getAttribute("title")).toBe(caption.name);
   expect(read).toHaveBeenCalledOnce();
+  const player = screen.getByLabelText("视频播放器") as HTMLVideoElement;
+  Object.defineProperties(player, {
+    readyState:{value:1,configurable:true}, duration:{value:90,configurable:true},
+    seekable:{value:{length:1,start:()=>0,end:()=>90},configurable:true}
+  });
+  fireEvent.change(screen.getByLabelText("字幕偏移"), {target:{value:"0.5"}});
+  fireEvent.click(screen.getByRole("button", {name:"展开外挂字幕文本"}));
+  fireEvent.click(screen.getByRole("button", {name:/Owned subtitle/}));
+  expect(player.currentTime).toBe(0.5);
   fireEvent.change(picker, {target: {files: [video, new File(["media"], "另一集.mp4")]}});
   expect(screen.getByRole("alert").textContent).toContain("一次只能打开一个媒体");
   expect(screen.getByRole("button", {name: "移除字幕"})).toBeTruthy();
   fireEvent.change(picker, {target: {files: [new File(["next"], video.name)]}});
   expect(screen.queryByText("选择随片字幕")).toBeNull();
   expect(screen.queryByRole("button", {name: "移除字幕"})).toBeNull();
+  expect(screen.queryByRole("region", {name:"外挂字幕文本"})).toBeNull();
   expect(requestJson).not.toHaveBeenCalled();
 });
 

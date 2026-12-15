@@ -107,3 +107,12 @@ only if it fits the new on-demand media. It does not reuse history from a
 different stream, guess an ambiguous match, seek a live stream, or replace a
 newer playback selection. This extends the original [same-episode line selection](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/playback/vod/VodPlaybackController.java#L762-L775)
 behavior; it is not automatic cross-site fallback.
+
+### Search and seek in Web external captions
+After loading a local or provider-supplied external subtitle, expand
+**外挂字幕文本** to search the loaded cue text and click a result to seek. The
+list uses the current subtitle offset and only seeks within the active
+media's advertised seekable ranges. It doesn't pause/start playback or save
+the transcript. This ports the searchable, seekable subtitle panel of
+[original TV](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/ui/dialog/PlaybackContentPanel.java#L234-L273)
+for Web external text only, not embedded/bitmap tracks or live/replay.
