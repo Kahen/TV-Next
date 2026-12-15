@@ -660,9 +660,19 @@ struct SubscriptionSection: View {
         if let text = detail.description { Text(text).font(.caption) }
         alternateSourcesView(detail.item.name)
         if detail.lines.count > 1, document?.sites.first(where: { $0.key == siteKey })?.changeable != false {
-            Toggle("解析失败时尝试下一条线路", isOn: $autoLineFallback)
-                .disabled(busy)
-                .accessibilityIdentifier("subscription-auto-line-fallback")
+            Button {
+                autoLineFallback.toggle()
+            } label: {
+                Label(autoLineFallback ? "解析失败时尝试下一条线路：开启" : "解析失败时尝试下一条线路：关闭",
+                      systemImage: autoLineFallback ? "checkmark.square" : "square")
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy)
+            .accessibilityLabel("解析失败时尝试下一条线路")
+            .accessibilityValue(autoLineFallback ? Text("开启") : Text("关闭"))
+            .accessibilityIdentifier("subscription-auto-line-fallback")
         }
         if let lineFallbackNotice {
             Text(lineFallbackNotice).font(.caption).accessibilityIdentifier("subscription-line-fallback-notice")
