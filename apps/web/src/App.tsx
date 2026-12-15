@@ -930,7 +930,7 @@ export default function App() {
             }} title={subtitleName}>移除字幕</button>}
             {subtitleOriginal && !selected?.timeshift && !selected?.replay &&
               <CaptionTranscript key={playbackGeneration + ":" + subtitleName} vtt={subtitleOriginal} offset={subtitleOffset}
-                playbackTime={() => {
+                videoRef={videoRef} playbackTime={() => {
                   const video = videoRef.current;
                   return video && video.readyState >= 1 && Number.isFinite(video.duration) ? video.currentTime : undefined;
                 }}
