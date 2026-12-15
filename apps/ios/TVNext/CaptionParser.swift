@@ -130,6 +130,21 @@ enum CaptionTranscript {
         }
     }
 
+    static func activeIndex(in cues: [CaptionCue], at time: TimeInterval, offset: TimeInterval) -> Int? {
+        let clock = time - offset
+        guard time.isFinite, time >= 0, clock.isFinite else { return nil }
+        var result: Int?
+        var lastStart = -TimeInterval.infinity
+        for (index, cue) in cues.prefix(limit).enumerated() {
+            if cue.start.isFinite, cue.end.isFinite,
+               cue.start <= clock, clock < cue.end, cue.start >= lastStart {
+                result = index
+                lastStart = cue.start
+            }
+        }
+        return result
+    }
+
     static func seekTarget(for cue: CaptionCue, offset: TimeInterval, duration: TimeInterval) -> TimeInterval? {
         let target = cue.start + offset
         guard target.isFinite, target >= 0, duration.isFinite, duration > 0,

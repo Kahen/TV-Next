@@ -1248,6 +1248,14 @@ final class MediaLibraryStore: ObservableObject {
         return captionCues
     }
 
+    func currentCaptionIndex(transcriptID: UUID, generation: Int) -> Int? {
+        guard captionTranscriptID == transcriptID, playbackGeneration == generation,
+              let item = player.currentItem, item.status == .readyToPlay,
+              item.duration.seconds.isFinite, item.duration.seconds > 0 else { return nil }
+        return CaptionTranscript.activeIndex(in: captionTranscript, at: player.currentTime().seconds,
+                                             offset: captionOffset)
+    }
+
     func seekToCaption(at index: Int, transcriptID: UUID, generation: Int) -> Bool {
         guard captionTranscriptID == transcriptID, playbackGeneration == generation,
               let item = player.currentItem, item.status == .readyToPlay,
