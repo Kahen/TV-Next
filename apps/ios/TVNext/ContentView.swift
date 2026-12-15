@@ -1071,6 +1071,14 @@ struct ContentView: View {
                     }
                     Text("字幕偏移：" + String(format: "%.1f", captionOffsetSeconds) + " 秒（正值延后）")
                         .font(.caption).foregroundStyle(.secondary)
+                    if !library.captionTranscript.isEmpty {
+                        let transcriptID = library.captionTranscriptID
+                        let generation = library.playbackGeneration
+                        NativeCaptionTranscriptView(cues: library.captionTranscript, offset: library.captionOffset) { index in
+                            library.seekToCaption(at: index, transcriptID: transcriptID, generation: generation)
+                        }
+                        .id(transcriptID)
+                    }
                 }
             }
             .padding(.top, 8)
@@ -1496,6 +1504,59 @@ struct ContentView: View {
     }
 }
 
+
+private struct NativeCaptionTranscriptView: View {
+    let cues: [CaptionCue]
+    let offset: TimeInterval
+    let seek: (Int) -> Bool
+    @State private var expanded = false
+    @State private var query = ""
+    @State private var page = 0
+    @State private var seekRejected = false
+
+    var body: some View {
+        DisclosureGroup("外挂字幕文本", isExpanded: $expanded) {
+            if expanded {
+                let results = CaptionTranscript.matchingIndices(in: cues, query: query)
+                let pageSize = CaptionTranscript.pageSize
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("搜索字幕", text: $query)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("caption-transcript-query")
+                        .onChange(of: query) { _, text in
+                            if text.count > 120 { query = String(text.prefix(120)) }
+                            page = 0
+                            seekRejected = false
+                        }
+                    if results.isEmpty {
+                        Text("没有匹配的字幕").font(.caption)
+                    }
+                    ForEach(Array(results.dropFirst(page * pageSize).prefix(pageSize)), id: \.self) { index in
+                        Button {
+                            seekRejected = !seek(index)
+                        } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(String(format: "%.1f 秒", cues[index].start + offset)).monospacedDigit()
+                                Text(cues[index].text).lineLimit(3)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    if seekRejected {
+                        Text("当前播放无法跳转到该字幕时间。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if results.count > pageSize {
+                        HStack {
+                            Button("上一页") { page -= 1 }.disabled(page == 0)
+                            Button("下一页") { page += 1 }.disabled((page + 1) * pageSize >= results.count)
+                        }.buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("caption-transcript")
+    }
+}
 
 private struct NativeMediaDocumentPicker: UIViewControllerRepresentable {
     let choosesFolder: Bool

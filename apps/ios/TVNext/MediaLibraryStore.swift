@@ -158,6 +158,7 @@ final class MediaLibraryStore: ObservableObject {
     private var recentTimes: [String:Double] = [:]
     private var currentLocalFile: URL?
     private var captionCues: [CaptionCue] = []
+    @Published private(set) var captionTranscriptID = UUID()
     private var captionObserver: Any?
 
     let player = AVPlayer()
@@ -1242,8 +1243,26 @@ final class MediaLibraryStore: ObservableObject {
         return true
     }
 
+    var captionTranscript: [CaptionCue] {
+        guard current?.replay == nil, current?.timeshift == nil else { return [] }
+        return captionCues
+    }
+
+    func seekToCaption(at index: Int, transcriptID: UUID, generation: Int) -> Bool {
+        guard captionTranscriptID == transcriptID, playbackGeneration == generation,
+              let item = player.currentItem, item.status == .readyToPlay,
+              captionTranscript.indices.contains(index),
+              let target = CaptionTranscript.seekTarget(for: captionCues[index],
+                  offset: captionOffset, duration: item.duration.seconds),
+              item.seekableTimeRanges.contains(where: {
+                  CMTimeRangeContainsTime($0.timeRangeValue, time: CMTime(seconds: target, preferredTimescale: 600))
+              }) else { return false }
+        return seekPlayback(to: target)
+    }
+
     func setCaptions(_ cues: [CaptionCue]) {
-        captionCues = Array(cues.prefix(5_000))
+        captionCues = Array(cues.prefix(CaptionTranscript.limit))
+        captionTranscriptID = UUID()
         captionOffset = 0
         refreshCaptions()
     }
@@ -1255,6 +1274,7 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     func clearCaptions() {
+        if !captionCues.isEmpty { captionTranscriptID = UUID() }
         captionCues = []
         captionOffset = 0
         captionLines = []
