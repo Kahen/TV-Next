@@ -56,10 +56,28 @@ describe("XMLTV programme guide UI", () => {
     const [path, options] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(path).toBe("/api/v1/epg/guide");
     const body = JSON.parse(String(options.body));
+    expect(body).not.toHaveProperty("sourceTimeZone");
     expect(body.channels).toEqual([{ id: "news.hk", name: "News HD" }]);
     expect(play).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "播放频道" }));
     expect(play).toHaveBeenCalledWith(channel);
+  });
+
+  it("sends a trimmed source timezone only on submit and drops stale results when it changes", async () => {
+    let finish!: (value: unknown) => void;
+    const fetchMock = vi.fn((_path: string, _options: RequestInit) => new Promise(resolve => { finish = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<EpgGuide channels={[channel]} onPlay={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("XMLTV 内容"), { target: { value: "<tv/>" } });
+    const zone = screen.getByLabelText("节目表来源时区（可选）");
+    fireEvent.change(zone, { target: { value: " Asia/Shanghai " } });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "解析节目表" }));
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body)).sourceTimeZone).toBe("Asia/Shanghai");
+    fireEvent.change(zone, { target: { value: "+09:00" } });
+    expect(fetchMock.mock.calls[0][1].signal?.aborted).toBe(true);
+    await act(async () => finish({ ok: true, json: async () => fakeResponse }));
+    expect(screen.queryByText("Current News")).toBeNull();
   });
 
   it("rejects missing playlist without making an API call", async () => {
@@ -161,5 +179,28 @@ it("discards pending imported guide after a saved guide is requested",async()=>{
   await screen.findByText("Saved programme");
   await act(async()=>{finish({ok:true,json:async()=>fakeResponse});});
   expect(screen.queryByText("Current News")).toBeNull();
+  expect(screen.getByText("Saved programme")).toBeTruthy();
+});
+
+it("uses the visible source timezone for a saved feed and ignores the previous timezone response", async () => {
+  let finish!: (value: unknown) => void;
+  const fetchMock = vi.fn(async (path: string, _options: RequestInit) => {
+    if (path.endsWith("/epg/feeds")) return { ok: true, json: async () => [savedFeed] };
+    return new Promise(resolve => { finish = resolve; });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  render(<EpgGuide channels={[channel]} onPlay={vi.fn()} session={homeSession} />);
+  fireEvent.click(screen.getByRole("button", { name: "读取订阅" }));
+  await screen.findByText("Saved feed", { selector: "strong" });
+  const zone = screen.getByLabelText("节目表来源时区（可选）");
+  fireEvent.change(zone, { target: { value: "+08:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "显示节目表" }));
+  expect(JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body)).sourceTimeZone).toBe("+08:00");
+  fireEvent.change(zone, { target: { value: "" } });
+  await act(async () => finish({ ok: true, json: async () => savedGuide }));
+  expect(screen.queryByText("Saved programme")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "显示节目表" }));
+  expect(JSON.parse(String(fetchMock.mock.calls.at(-1)![1].body))).not.toHaveProperty("sourceTimeZone");
+  await act(async () => finish({ ok: true, json: async () => savedGuide }));
   expect(screen.getByText("Saved programme")).toBeTruthy();
 });

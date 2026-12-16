@@ -10,7 +10,7 @@ const feed={id:"feed",name:"Fixture",url:"https://example.org/guide.xml.gz",inte
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it("saves an opted-in feed with account token and requires explicit guide display",async()=>{
   const fetchMock=vi.fn(async(_path:string,init:RequestInit)=>({ok:true,json:async()=>init.method==="GET"?[feed]:feed}));vi.stubGlobal("fetch",fetchMock);
-  const onGuide=vi.fn();render(<EpgFeeds session={session} channels={channels} hours={12} onGuide={onGuide}/>);
+  const onGuide=vi.fn();render(<EpgFeeds session={session} channels={channels} hours={12} sourceTimeZone="+08:00" onGuide={onGuide}/>);
   expect(fetchMock).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("节目表名称"),{target:{value:"Fixture"}});
   fireEvent.change(screen.getByLabelText("XMLTV 订阅网址"),{target:{value:feed.url}});
@@ -22,6 +22,9 @@ it("saves an opted-in feed with account token and requires explicit guide displa
   expect(onGuide).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"显示节目表"}));
   await waitFor(()=>expect(onGuide).toHaveBeenCalledWith(feed,channels));
+  const [path, init] = fetchMock.mock.calls.at(-1)!;
+  expect(path).toBe("/api/v1/home/epg/feeds/feed/guide");
+  expect(JSON.parse(String(init.body)).sourceTimeZone).toBe("+08:00");
 });
 it("clears account feeds and ignores old account responses after logout",async()=>{
   let finish!:(value:unknown)=>void;const pending=new Promise(resolve=>{finish=resolve;});
