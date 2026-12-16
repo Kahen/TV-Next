@@ -70,9 +70,9 @@ class XmltvGuideService {
     companion object {
         const val MAX_XML_CHARS = 2_097_152
         const val MAX_REQUEST_CHANNELS = 300
-        private val timestampFormat = DateTimeFormatter.ofPattern("uuuuMMddHHmmss")
+        private val timestampFormat = DateTimeFormatter.ofPattern("uuuuMMddHHmmss", Locale.ROOT)
             .withResolverStyle(ResolverStyle.STRICT)
-        private val offsetPattern = Regex("[+-](?:\\d{4}|\\d{2}:\\d{2})")
+        private val xmltvTimestamp = Regex("([0-9]{12}(?:[0-9]{2})?)(?:\\s*(Z|z|UTC|GMT|[+-][0-9]{2}:?[0-9]{2}))?")
     }
 
     fun guide(request: EpgGuideRequest): EpgGuideResponse {
@@ -259,19 +259,15 @@ class XmltvGuideService {
         }
 
         private fun parseTimestamp(raw: String?): Instant? {
-            val parts = raw?.trim()?.split(Regex("\\s+")) ?: return null
-            val time = parts.getOrNull(0) ?: return null
-            if (time.length !in listOf(12, 14) || !time.all { it.isDigit() }) return null
+            val match = raw?.trim()?.let(xmltvTimestamp::matchEntire) ?: return null
+            val time = match.groupValues[1]
             val date = runCatching { LocalDateTime.parse(if (time.length == 12) time + "00" else time, timestampFormat) }
                 .getOrNull() ?: return null
-            val zone = when (val offset = parts.getOrNull(1)) {
-                null, "Z", "z" -> ZoneOffset.UTC
-                else -> {
-                    if (!offsetPattern.matches(offset)) return null
-                    runCatching { ZoneOffset.of(offset) }.getOrNull() ?: return null
-                }
+            // Keep TV-Next's deterministic UTC default, regardless of host timezone.
+            val zone = when (val offset = match.groups[2]?.value) {
+                null, "Z", "z", "UTC", "GMT" -> ZoneOffset.UTC
+                else -> runCatching { ZoneOffset.of(offset) }.getOrNull() ?: return null
             }
-            if (parts.size > 2) return null
             return date.atOffset(zone).toInstant()
         }
     }
