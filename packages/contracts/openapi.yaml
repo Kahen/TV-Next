@@ -540,6 +540,13 @@ paths:
                       $ref: '#/components/schemas/Channel'
                   total:
                     type: integer
+                  epgSuggestion:
+                    type: string
+                    description: Optional suggested guide URL, not fetched by live import.
+                  epgTimeZoneSuggestion:
+                    type: string
+                    description: Valid source zone from the selected live configuration, if declared. Metadata only; not automatically applied.
+                    maxLength: 64
                   warnings:
                     type: array
                     items:

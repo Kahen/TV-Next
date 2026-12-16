@@ -1,5 +1,6 @@
 package dev.tvnext.api
 
+import java.time.ZoneId
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.springframework.http.HttpStatus
@@ -10,7 +11,9 @@ import org.springframework.web.server.ResponseStatusException
 data class LiveImportRequest(val content: String = "", val url: String = "", val liveIndex: Int = 0)
 data class LiveImportResponse(val channels: List<Channel>, val total: Int, val warnings: List<String>,
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    val epgSuggestion: String? = null)
+    val epgSuggestion: String? = null,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val epgTimeZoneSuggestion: String? = null)
 
 /** LiveParser TXT/M3U/group JSON and LiveConfig external references, restricted to HTTP(S) media. */
 @Service
@@ -24,6 +27,7 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         val warnings = mutableListOf<String>()
         var inheritedCatchup: LiveCatchup? = null
         var declaredGuide: String? = null
+        var declaredGuideZone: String? = null
         var playlistGuide: String? = null
         if (content.trimStart().startsWith("{") || content.contains("**") || content.trimStart().startsWith("2423")) {
             val doc = subscriptions.load(SubscriptionRequest(content,base))
@@ -32,6 +36,8 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
             if (live.path("api").asText("").isNotBlank()) bad("This live source requires a Spider runtime")
             inheritedCatchup = LiveReplay.catchup(live.path("catchup"),mapper)
             declaredGuide = live.path("epg").takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() }
+            declaredGuideZone = live.path("timeZone").textValue()
+                ?.takeIf { it.length in 1..64 && runCatching { ZoneId.of(it) }.isSuccess }
             val rawHeaders = live.path("header")
             val node = if (rawHeaders.isTextual) runCatching { mapper.readTree(rawHeaders.asText()) }.getOrNull() else rawHeaders
             headers = jsonHeaders(live, node)
@@ -59,7 +65,7 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         return LiveImportResponse(channels.map {
             it.copy(headers = LiveHeaders.withOverrides(headers, it.headers),
                 catchup = it.catchup ?: inheritedCatchup ?: LiveReplay.pltvCatchup(it.url))
-        }, channels.size, warnings.distinct(), epgSuggestion)
+        }, channels.size, warnings.distinct(), epgSuggestion, declaredGuideZone.takeIf { channels.isNotEmpty() })
     }
     private fun groups(content: String, warnings: MutableList<String>): List<Channel> {
         val root = try { mapper.readTree(content) } catch (_: Exception) { bad("Invalid live group JSON") }
