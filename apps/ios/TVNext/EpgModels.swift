@@ -28,5 +28,11 @@ struct NativeEpgRequest: Encodable {
     let channels: [NativeEpgChannelRequest]
     var hours=12
     var pastHours=168
+    var sourceTimeZone: String? = nil
+
+    static func normalizedSourceTimeZone(_ input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
 }
 struct NativeEpgFeedWrite: Encodable { let name: String;let url: String;let intervalMinutes: Int;var enabled=true }
