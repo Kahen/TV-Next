@@ -27,7 +27,13 @@ bytes, not publisher authenticity. Extract the Web archive for a static host,
 run the API JAR with Java 21, or `gzip -dc *-linux-amd64-images.tar.gz | docker load`
 to load `tvnext/api:<version>` and `tvnext/web:<version>`. Use a Compose image
 override with those tags; retain the deployment's existing database credentials,
-volumes and reviewed network policy. ARM Docker packages remain pending.
+volumes and reviewed network policy.
+
+Packaging PRs also build Linux ARM64 candidates on a native ARM64 runner, verify
+the image IDs and architecture after archive reload, then run an API health
+request through nginx. The PR artifact ends in `-arm64` and is not a draft or
+published release. Manual dispatch and its optional draft retain the existing
+amd64-only packaging behavior.
 
 Before upgrading, take and verify the database backup described in HOME_SERVER.md.
 Retain the prior candidate and image IDs. To roll back, stop writes and restore
