@@ -4,6 +4,7 @@ import java.io.StringReader
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
@@ -32,7 +33,8 @@ data class EpgGuideRequest(
     val channels: List<EpgChannelRequest> = emptyList(),
     val at: String? = null,
     val hours: Int = 12,
-    val pastHours: Int = 0
+    val pastHours: Int = 0,
+    val sourceTimeZone: String? = null
 )
 data class EpgProgram(
     val start: String,
@@ -87,7 +89,11 @@ class XmltvGuideService {
                 .getOrElse { fail("at must be an ISO-8601 timestamp with timezone") }
         } ?: Instant.now()
         val until = now.plusSeconds(request.hours.toLong() * 3600)
-        val feed = parseXml(request.xml)
+        val sourceZone = request.sourceTimeZone?.let { value ->
+            if (value.length !in 1..64) fail("Invalid XMLTV sourceTimeZone")
+            runCatching { ZoneId.of(value) }.getOrElse { fail("Invalid XMLTV sourceTimeZone") }
+        } ?: ZoneOffset.UTC
+        val feed = parseXml(request.xml, sourceZone)
         val byId = feed.programs.groupBy { it.channel }
         val normalizedAliases = mutableMapOf<String, MutableSet<String>>()
         feed.aliases.forEach { (id, aliases) ->
@@ -144,7 +150,7 @@ class XmltvGuideService {
     private fun normalize(value: String): String =
         value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
-    private fun parseXml(xml: String): XmlFeed {
+    private fun parseXml(xml: String, sourceZone: ZoneId = ZoneOffset.UTC): XmlFeed {
         val parser = try {
             val factory = SAXParserFactory.newInstance()
             factory.isNamespaceAware = false
@@ -159,7 +165,7 @@ class XmltvGuideService {
         } catch (_: Exception) {
             throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Secure XML parser unavailable")
         }
-        val handler = SafeXmltvHandler()
+        val handler = SafeXmltvHandler(sourceZone)
         try {
             parser.parse(InputSource(StringReader(xml)), handler)
         } catch (_: SAXException) {
@@ -173,7 +179,7 @@ class XmltvGuideService {
     private fun fail(message: String): Nothing =
         throw ResponseStatusException(HttpStatus.BAD_REQUEST, message)
 
-    private inner class SafeXmltvHandler : DefaultHandler() {
+    private inner class SafeXmltvHandler(private val sourceZone: ZoneId) : DefaultHandler() {
         val aliases = linkedMapOf<String, List<String>>()
         val programs = mutableListOf<XmlProgram>()
         val warnings = mutableListOf<String>()
@@ -263,12 +269,11 @@ class XmltvGuideService {
             val time = match.groupValues[1]
             val date = runCatching { LocalDateTime.parse(if (time.length == 12) time + "00" else time, timestampFormat) }
                 .getOrNull() ?: return null
-            // Keep TV-Next's deterministic UTC default, regardless of host timezone.
-            val zone = when (val offset = match.groups[2]?.value) {
-                null, "Z", "z", "UTC", "GMT" -> ZoneOffset.UTC
-                else -> runCatching { ZoneOffset.of(offset) }.getOrNull() ?: return null
+            return when (val offset = match.groups[2]?.value) {
+                null -> date.atZone(sourceZone).toInstant()
+                "Z", "z", "UTC", "GMT" -> date.toInstant(ZoneOffset.UTC)
+                else -> runCatching { date.toInstant(ZoneOffset.of(offset)) }.getOrNull()
             }
-            return date.atOffset(zone).toInstant()
         }
     }
 }

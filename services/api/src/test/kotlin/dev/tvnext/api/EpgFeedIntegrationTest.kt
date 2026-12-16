@@ -52,6 +52,20 @@ class EpgFeedIntegrationTest @Autowired constructor(private val db: JdbcTemplate
         assertNotNull(failed.lastError);assertEquals(refreshed.updatedAt,failed.updatedAt)
         assertEquals("今日新闻",service.guide(session.user.id,saved.id,guideRequest()).channels.single().current?.title)
     }
+    @Test fun savedGuideAcceptsSourceZoneForTimestampsWithoutOffsets() {
+        val session=user()
+        val saved=feeds.create(session.user.id,EpgFeedWrite("News","https://example.org/guide.xml"))
+        val transport=object:ProviderTransport() {
+            override fun get(uri: URI,headers: Map<String,String>,form: String?)=xml.replace(" +0800", "")
+        }
+        assertTrue(EpgFeeds(db,transport,XmltvGuideService()).refresh(session.user.id,saved.id).available)
+        val uri="/api/v1/home/epg/feeds/${saved.id}/guide"
+        mvc.perform(post(uri).header("Authorization","Bearer "+session.token)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(guideRequest().copy(sourceTimeZone="Asia/Shanghai"))))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.channels[0].current.start").value("2026-10-23T04:00:00Z"))
+    }
     @Test fun concurrentApiInstancesShareOneRefreshLeaseAndDeletingInFlightNeverResurrectsFeed() {
         val owner=user().user.id;val saved=feeds.create(owner,EpgFeedWrite("News","https://example.org/guide"))
         val entered=java.util.concurrent.CountDownLatch(1);val release=java.util.concurrent.CountDownLatch(1)
