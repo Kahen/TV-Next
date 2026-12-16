@@ -204,3 +204,18 @@ it("uses the visible source timezone for a saved feed and ignores the previous t
   await act(async () => finish({ ok: true, json: async () => savedGuide }));
   expect(screen.getByText("Saved programme")).toBeTruthy();
 });
+
+it("only fills the live source timezone on click and clears it on playlist replacement", () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const onPlay = vi.fn();
+  const view = render(<EpgGuide channels={[channel]} onPlay={onPlay} timeZoneSuggestion="+08:00" />);
+  const zone = screen.getByLabelText<HTMLInputElement>("节目表来源时区（可选）");
+  expect(zone.value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: /填入直播源声明的时区/ }));
+  expect(zone.value).toBe("+08:00");
+  expect(fetchMock).not.toHaveBeenCalled();
+  view.rerender(<EpgGuide channels={[{...channel, name: "Different"}]} onPlay={onPlay} />);
+  expect(zone.value).toBe("");
+  expect(screen.queryByRole("button", { name: /填入直播源声明的时区/ })).toBeNull();
+});

@@ -9,14 +9,16 @@ import { validMediaUrl } from "./library";
 
 const MAX_XML_BYTES = 2_097_152;
 
-export default function EpgGuide({ channels, onPlay, session = null, cancellationKey = 0, suggestion }: {
+export default function EpgGuide({ channels, onPlay, session = null, cancellationKey = 0, suggestion, timeZoneSuggestion }: {
   session?: HomeSession | null;
   cancellationKey?: number;
   suggestion?: string;
+  timeZoneSuggestion?: string;
   channels: Channel[];
   onPlay: (channel: Channel) => void;
 }) {
   const [xml, setXml] = useState("");
+  const appliedSuggestion = useRef(false);
   const [sourceTimeZone, setSourceTimeZone] = useState("");
   const [hours, setHours] = useState(12);
   const [guide, setGuide] = useState<EpgGuideResponse | null>(null);
@@ -32,6 +34,20 @@ export default function EpgGuide({ channels, onPlay, session = null, cancellatio
   useEffect(() => { replayCoordinator.current.invalidate(); }, [cancellationKey]);
   function invalidate(feeds=true) { replayCoordinator.current.invalidate(); if(feeds)setFeedReset(value=>value+1);generation.current++;pending.current?.abort();setGuide(null);setGuideChannels([]);setBusy(false); }
   useEffect(()=>{invalidate();return ()=>{generation.current++;pending.current?.abort();};},[channels,session?.token]);
+  useEffect(() => {
+    if (appliedSuggestion.current) {
+      appliedSuggestion.current = false;
+      setSourceTimeZone("");
+      setError("");
+      invalidate();
+    }
+  }, [channels, timeZoneSuggestion]);
+  function setGuideZone(value: string, fromSuggestion = false) {
+    appliedSuggestion.current = fromSuggestion;
+    setSourceTimeZone(value);
+    setError("");
+    invalidate();
+  }
   const shown = guide?.channels.map((item, index) => ({ item, channel: guideChannels[index] }))
     .filter(({ item }) => item.name.toLowerCase().includes(filter.toLowerCase()));
 
@@ -99,8 +115,11 @@ export default function EpgGuide({ channels, onPlay, session = null, cancellatio
     <label>节目表来源时区（可选）
       <input value={sourceTimeZone} maxLength={64} placeholder="Asia/Shanghai 或 +08:00"
         autoCapitalize="none" spellCheck={false}
-        onChange={(e) => { setSourceTimeZone(e.target.value); setError(""); invalidate(); }} />
+        onChange={(e) => setGuideZone(e.target.value)} />
     </label>
+    {timeZoneSuggestion && <button onClick={() => setGuideZone(timeZoneSuggestion, true)}>
+      填入直播源声明的时区：{timeZoneSuggestion}
+    </button>}
     <p className="hint">只解释没有时区标记的时间，对本地 XMLTV 和订阅节目表都有效。留空按 UTC 解析，不改变显示时区。</p>
     <EpgFeeds sourceTimeZone={sourceTimeZone.trim() || undefined} suggestion={suggestion} resetKey={feedReset} onRequest={()=>invalidate(false)} session={session} channels={channels} hours={hours} onGuide={(value,snapshot)=>{invalidate(false);setGuide(value);setGuideChannels(snapshot);}}/>
     <div className="epg-toolbar">
