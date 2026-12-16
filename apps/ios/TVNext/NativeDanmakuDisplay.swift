@@ -9,11 +9,21 @@ extension DanmakuOptions {
 
     func transcriptRows(_ comments: [DanmakuComment], query: String) -> [NativeDanmakuTranscriptRow] {
         let term = String(query.prefix(120)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return filteredComments(Array(comments.prefix(20_000))).compactMap { comment in
+        let rows = filteredComments(Array(comments.prefix(20_000))).compactMap { comment -> NativeDanmakuTranscriptRow? in
             let position = comment.time + offset
             guard position.isFinite, position >= 0,
                   term.isEmpty || comment.text.localizedCaseInsensitiveContains(term) else { return nil }
             return NativeDanmakuTranscriptRow(position: position, text: comment.text)
+        }.sorted { $0.position < $1.position }
+        var second = -Double.infinity
+        var seen = Set<Data>()
+        return rows.filter { row in
+            let adjustedSecond = floor(row.position)
+            if adjustedSecond != second {
+                second = adjustedSecond
+                seen.removeAll(keepingCapacity: true)
+            }
+            return seen.insert(Data(row.text.utf8)).inserted
         }
     }
 
