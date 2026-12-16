@@ -149,7 +149,17 @@ jobs:
           docker run -d --name "$web" --network "$network" -p 127.0.0.1::80 \
             "tvnext/web:$TVNEXT_CANDIDATE_VERSION" > /dev/null
           url="http://$(docker port "$web" 80/tcp)/api/v1/health"
-          if ! curl --fail --silent --show-error --retry 25 --retry-connrefused --retry-delay 2 --max-time 3 "$url" > /tmp/tvnext-arm64-health.json; then
+          # Publishing the port can briefly reset the connection, rather than
+          # refusing it, while nginx and the JVM are still starting.
+          ready=false
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error --max-time 3 "$url" > /tmp/tvnext-arm64-health.json; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
             docker logs "$api"
             docker logs "$web"
             exit 1
