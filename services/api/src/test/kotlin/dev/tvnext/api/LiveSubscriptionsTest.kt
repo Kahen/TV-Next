@@ -44,6 +44,33 @@ class LiveSubscriptionsTest {
         assertEquals(Channel("New Channel", "https://three.example/live", "Uncategorized"), next)
         assertEquals(Channel("bare.example", "https://bare.example/live", "Uncategorized"), bare)
     }
+    @Test fun originalBareHeaderOptionsAreConsumedPerStream() {
+        val playlist = """
+            #EXTM3U
+            #EXTINF:-1 http-user-agent="Default Agent",News
+            ua="Owned Player"
+            referer="https://owned.example/watch?a=1&b=2"
+            origin=https://owned.example
+            https://owned.example/primary
+            UA=Alternate Player
+            https://owned.example/alternate
+            origin=https://ignored.example
+            javascript:alert(1)
+            https://owned.example/independent
+        """.trimIndent()
+        val result = service.load(LiveImportRequest(playlist))
+        assertTrue(result.warnings.any { it.contains("media request headers") })
+        val channels = result.channels
+        assertEquals(3, channels.size)
+        assertEquals(mapOf("User-Agent" to "Owned Player", "Referer" to "https://owned.example/watch?a=1&b=2",
+            "Origin" to "https://owned.example"), channels[0].headers)
+        assertEquals(mapOf("User-Agent" to "Alternate Player"), channels[1].headers)
+        assertTrue(channels[2].headers.isEmpty())
+    }
+    @Test fun bareHeaderOptionsStillGoThroughProviderHeaderValidation() {
+        val playlist = "#EXTM3U\n#EXTINF:-1,News\nua=Invalid\u0000Value\nhttps://owned.example/live"
+        assertFailsWith<ResponseStatusException> { service.load(LiveImportRequest(playlist)) }
+    }
     @Test fun originalManifestOptionsOnlyMarkTheCorrespondingClearHlsLine() {
         val input = """
             #EXTM3U
