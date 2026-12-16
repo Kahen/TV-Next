@@ -8,6 +8,25 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         return (UserDefaults(suiteName: name)!, name)
     }
 
+    func testTranscriptUsesOffsetAndRespectsModeAndBlockedWordsWithOverlayOff() {
+        var options = DanmakuOptions()
+        options.enabled = false
+        options.offset = -0.5
+        options.blocked = "blocked"
+        options.setVisible(false, for: .fixedTop)
+        let comments = [
+            DanmakuComment(time: 0, mode: 1, size: 25, color: 0, text: "before zero"),
+            DanmakuComment(time: 2, mode: 1, size: 25, color: 0, text: "<Hello>"),
+            DanmakuComment(time: 3, mode: 1, size: 25, color: 0, text: "blocked text"),
+            DanmakuComment(time: 5, mode: 5, size: 25, color: 0, text: "hidden top")
+        ]
+        let expected = [NativeDanmakuTranscriptRow(position: 1.5, text: "<Hello>")]
+        XCTAssertEqual(options.transcriptRows(comments, query: ""), expected)
+        XCTAssertEqual(options.transcriptRows(comments, query: " HELLO "), expected)
+        XCTAssertTrue(options.transcriptRows(comments, query: "zero").isEmpty)
+        XCTAssertTrue(options.renderableComments(comments).isEmpty)
+    }
+
     func testRoundTripAllPresentationOptionsWithoutMediaPayloads() {
         let (defaults, name) = isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: name) }

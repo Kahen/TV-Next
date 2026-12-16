@@ -1257,15 +1257,24 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     func seekToCaption(at index: Int, transcriptID: UUID, generation: Int) -> Bool {
-        guard captionTranscriptID == transcriptID, playbackGeneration == generation,
+        guard captionTranscriptID == transcriptID, captionTranscript.indices.contains(index),
+              let duration = player.currentItem?.duration.seconds,
+              let target = CaptionTranscript.seekTarget(for: captionCues[index], offset: captionOffset, duration: duration)
+              else { return false }
+        return seekFromPlaybackText(to: target, generation: generation)
+    }
+
+    func seekFromPlaybackText(to position: Double, generation: Int) -> Bool {
+        guard playbackGeneration == generation, current?.replay == nil, current?.timeshift == nil,
               let item = player.currentItem, item.status == .readyToPlay,
-              captionTranscript.indices.contains(index),
-              let target = CaptionTranscript.seekTarget(for: captionCues[index],
-                  offset: captionOffset, duration: item.duration.seconds),
-              item.seekableTimeRanges.contains(where: {
-                  CMTimeRangeContainsTime($0.timeRangeValue, time: CMTime(seconds: target, preferredTimescale: 600))
-              }) else { return false }
-        return seekPlayback(to: target)
+              position.isFinite, position >= 0,
+              item.duration.seconds.isFinite, item.duration.seconds < 604_800,
+              position < item.duration.seconds else { return false }
+        let time = CMTime(seconds: position, preferredTimescale: 600)
+        guard item.seekableTimeRanges.contains(where: {
+            CMTimeRangeContainsTime($0.timeRangeValue, time: time)
+        }) else { return false }
+        return seekPlayback(to: position)
     }
 
     func setCaptions(_ cues: [CaptionCue]) {

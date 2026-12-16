@@ -503,6 +503,14 @@ struct ContentView: View {
                 if let message = remoteDanmakuLoader.automaticError {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 }
+                if !danmaku.isEmpty, library.current != nil || library.localFileName != nil,
+                   library.current?.replay == nil, library.current?.timeshift == nil {
+                    let generation = library.playbackGeneration
+                    NativeDanmakuTranscriptView(comments: danmaku, options: danmakuOptions) { position in
+                        library.seekFromPlaybackText(to: position, generation: generation)
+                    }
+                    .id(generation)
+                }
                 HStack { Text("透明度"); Slider(value: $danmakuOptions.opacity, in: 0.1...1) }
                 HStack { Text("字号"); Slider(value: $danmakuOptions.fontSize, in: 12...40, step: 1) }
                 HStack { Text("显示区域"); Slider(value: $danmakuOptions.area, in: 0.25...1, step: 0.25) }
@@ -1510,6 +1518,57 @@ struct ContentView: View {
     }
 }
 
+
+private struct NativeDanmakuTranscriptView: View {
+    let comments: [DanmakuComment]
+    let options: DanmakuOptions
+    let seek: (Double) -> Bool
+    @State private var open = false
+    @State private var query = ""
+    @State private var page = 0
+    @State private var seekRejected = false
+
+    var body: some View {
+        DisclosureGroup("弹幕文本", isExpanded: $open) {
+            if open {
+                let rows = options.transcriptRows(comments, query: query)
+                let pageSize = 50
+                let lastPage = max(0, (rows.count - 1) / pageSize)
+                let currentPage = min(page, lastPage)
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("搜索已加载弹幕", text: Binding(get: { query }, set: {
+                        query = String($0.prefix(120))
+                        page = 0
+                        seekRejected = false
+                    }))
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("danmaku-transcript-query")
+                    Text(rows.isEmpty ? "没有匹配的弹幕。" : "匹配 \(rows.count) 条弹幕").font(.caption)
+                    ForEach(Array(rows.indices.dropFirst(currentPage * pageSize).prefix(pageSize)), id: \.self) { index in
+                        Button {
+                            seekRejected = !seek(rows[index].position)
+                        } label: {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(String(format: "%.1f 秒", rows[index].position)).monospacedDigit()
+                                Text(rows[index].text).lineLimit(3)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(.bordered)
+                    }
+                    if seekRejected {
+                        Text("当前播放无法跳转到该弹幕时间。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if lastPage > 0 {
+                        HStack {
+                            Button("上一页弹幕") { page = currentPage - 1; seekRejected = false }.disabled(currentPage == 0)
+                            Button("下一页弹幕") { page = currentPage + 1; seekRejected = false }.disabled(currentPage == lastPage)
+                        }.buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("danmaku-transcript")
+    }
+}
 
 private struct NativeCaptionRowID: Hashable {
     let transcript: UUID
