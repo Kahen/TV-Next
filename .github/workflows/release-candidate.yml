@@ -12,6 +12,8 @@ on:
       - 'services/api/gradle.lockfile'
       - 'services/api/gradle/verification-metadata.xml'
       - 'services/api/Dockerfile'
+      - 'apps/web/Dockerfile'
+      - 'apps/web/nginx.conf'
   workflow_dispatch:
     inputs:
       version:
@@ -38,8 +40,15 @@ jobs:
   package:
     if: always() && (github.event_name == 'pull_request' || needs.gate.result == 'success')
     needs: [gate]
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    name: Package Linux ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"arch":"amd64","runner":"ubuntu-latest"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]' || '[{"arch":"amd64","runner":"ubuntu-latest"}]') }}
+    env:
+      CONTAINER_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -80,8 +89,8 @@ jobs:
       - name: Build and archive native Linux images
         run: |
           set -euo pipefail
-          docker build --platform linux/amd64 --build-arg "TVNEXT_RELEASE_VERSION=${TVNEXT_CANDIDATE_VERSION#v}" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "tvnext/api:$TVNEXT_CANDIDATE_VERSION" services/api
-          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "tvnext/web:$TVNEXT_CANDIDATE_VERSION" apps/web
+          docker build --platform "linux/$CONTAINER_ARCH" --build-arg "TVNEXT_RELEASE_VERSION=${TVNEXT_CANDIDATE_VERSION#v}" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "tvnext/api:$TVNEXT_CANDIDATE_VERSION" services/api
+          docker build --platform "linux/$CONTAINER_ARCH" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "tvnext/web:$TVNEXT_CANDIDATE_VERSION" apps/web
           # The host and pinned container builder compile independently from
           # different roots/JDK installations. A candidate must not silently
           # ship a different API binary in its Docker image and JAR attachment.
@@ -100,26 +109,65 @@ jobs:
           import json
           from pathlib import Path
           images = json.loads(Path('/tmp/tvnext-image-inspection.json').read_text())
+          import os
+          arch = os.environ['CONTAINER_ARCH']
+          if len(images) != 2 or any((image['Os'], image['Architecture']) != ('linux', arch) for image in images):
+              raise SystemExit(f'Unexpected image platform; expected linux/{arch}')
           Path('/tmp/tvnext-image-ids.json').write_text(json.dumps(dict(zip(('api', 'web'), (image['Id'] for image in images)))))
           PYTHON
           docker save "tvnext/api:$TVNEXT_CANDIDATE_VERSION" "tvnext/web:$TVNEXT_CANDIDATE_VERSION" | gzip -n > /tmp/tvnext-images.tar.gz
           # Exercise the distributed archive, including exact preserved image identities.
           docker image rm "tvnext/api:$TVNEXT_CANDIDATE_VERSION" "tvnext/web:$TVNEXT_CANDIDATE_VERSION"
           gzip -dc /tmp/tvnext-images.tar.gz | docker load
+          docker image inspect "tvnext/api:$TVNEXT_CANDIDATE_VERSION" "tvnext/web:$TVNEXT_CANDIDATE_VERSION" > /tmp/tvnext-reloaded-images.json
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          images = json.loads(Path('/tmp/tvnext-reloaded-images.json').read_text())
+          ids = json.loads(Path('/tmp/tvnext-image-ids.json').read_text())
+          if len(images) != 2 or any(
+              (image['Id'], image['Os'], image['Architecture']) != (ids[name], 'linux', os.environ['CONTAINER_ARCH'])
+              for name, image in zip(('api', 'web'), images)
+          ):
+              raise SystemExit('Reloaded image IDs or platform do not match the candidate')
+          PYTHON
           docker run --rm --entrypoint java "tvnext/api:$TVNEXT_CANDIDATE_VERSION" -version
           docker run --rm "tvnext/web:$TVNEXT_CANDIDATE_VERSION" nginx -v
+      - name: Smoke-test reloaded ARM64 API through nginx
+        if: matrix.arch == 'arm64'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          network="tvnext-arm64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          api="$network-api"
+          web="$network-web"
+          trap 'docker rm -f "$web" "$api" >/dev/null 2>&1 || true; docker network rm "$network" >/dev/null 2>&1 || true' EXIT
+          docker network create "$network" > /dev/null
+          docker run -d --name "$api" --network "$network" --network-alias api \
+            -e 'TV_NEXT_DB_URL=jdbc:h2:mem:tvnext;DB_CLOSE_DELAY=-1' \
+            "tvnext/api:$TVNEXT_CANDIDATE_VERSION" > /dev/null
+          docker run -d --name "$web" --network "$network" -p 127.0.0.1::80 \
+            "tvnext/web:$TVNEXT_CANDIDATE_VERSION" > /dev/null
+          url="http://$(docker port "$web" 80/tcp)/api/v1/health"
+          if ! curl --fail --silent --show-error --retry 25 --retry-connrefused --retry-delay 2 --max-time 3 "$url" > /tmp/tvnext-arm64-health.json; then
+            docker logs "$api"
+            docker logs "$web"
+            exit 1
+          fi
+          python3 -c 'import json; assert json.load(open("/tmp/tvnext-arm64-health.json")) == {"status": "ok", "service": "tv-next-api"}'
       - name: Package source, binaries, image identities and SHA-256 evidence
         run: |
           set -euo pipefail
           jars=(services/api/build/libs/*.jar)
           test "${#jars[@]}" -eq 1
           python3 scripts/package_candidate.py --version "$TVNEXT_CANDIDATE_VERSION" --output candidate \
-            --jar "${jars[0]}" --images /tmp/tvnext-images.tar.gz --image-ids /tmp/tvnext-image-ids.json
+            --jar "${jars[0]}" --images /tmp/tvnext-images.tar.gz --image-ids /tmp/tvnext-image-ids.json \
+            --platform "linux/$CONTAINER_ARCH"
           cd candidate
           sha256sum --check SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: unsigned-release-candidate-${{ github.run_id }}
+          name: unsigned-release-candidate-${{ github.run_id }}${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           path: candidate/
           retention-days: 14
 

@@ -1,10 +1,12 @@
 import hashlib
 import os
+import json
 from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-from package_candidate import archive_directory, version_name
+from package_candidate import archive_directory, package, platform_suffix, version_name
+from unittest.mock import patch
 
 
 class CandidatePackagingTests(unittest.TestCase):
@@ -26,6 +28,34 @@ class CandidatePackagingTests(unittest.TestCase):
             (source / 'escape').symlink_to(root)
             with self.assertRaises(ValueError):
                 archive_directory(source, root / 'bad.tar.gz', 'web', 123456)
+
+    def test_architecture_is_validated_and_bound_to_archive_and_manifest(self):
+        for value in ('linux/arm/v7', 'linux/ARM64', 'linux/../arm64', 'windows/amd64'):
+            with self.assertRaises(ValueError, msg=value):
+                platform_suffix(value)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for relative in ('services/api/gradle', 'apps/web/dist'):
+                (root / relative).mkdir(parents=True)
+            for name in ('LICENSE.md', 'NOTICE.md', 'build-inputs.lock.json',
+                         'services/api/gradle.lockfile', 'services/api/gradle/verification-metadata.xml',
+                         'apps/web/npm-audit.json', 'apps/web/sbom-web.cdx.json',
+                         'apps/web/dist/index.html', 'api.jar', 'images.tar.gz'):
+                (root / name).write_text('fixture')
+            ids = root / 'ids.json'
+            ids.write_text(json.dumps({'api': 'sha256:' + 'a' * 64, 'web': 'sha256:' + 'b' * 64}))
+            for arch in ('amd64', 'arm64'):
+                with patch('package_candidate.subprocess.check_output', side_effect=['deadbeef', '1', b'owned source']), \
+                     patch('package_candidate.build_sbom'), patch('package_candidate.render', return_value='{}'):
+                    output = root / arch
+                    package(root, output, 'v1.2.3', root / 'apps/web/dist', root / 'api.jar',
+                            root / 'images.tar.gz', ids, 'linux/' + arch)
+                    archive = f'tv-next-v1.2.3-linux-{arch}-images.tar.gz'
+                    manifest = json.loads((output / 'manifest.json').read_text())
+                    self.assertEqual(manifest['container_platform'], 'linux/' + arch)
+                    self.assertEqual((output / archive).read_text(), 'fixture')
+                    self.assertIn(archive, manifest['files'])
+                    self.assertIn(archive, (output / 'SHA256SUMS').read_text())
 
     def test_version_cannot_inject_paths_shell_options_or_ambiguous_names(self):
         for value in ['v1.2.3', 'v0.2.0-rc.1']:

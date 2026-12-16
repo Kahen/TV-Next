@@ -18,6 +18,12 @@ def version_name(value: str) -> str:
     return value
 
 
+def platform_suffix(platform: str) -> str:
+    if platform not in ('linux/amd64', 'linux/arm64'):
+        raise ValueError('Expected linux/amd64 or linux/arm64')
+    return platform.replace('/', '-')
+
+
 def sha256(path: Path) -> str:
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -44,8 +50,9 @@ def archive_directory(source: Path, destination: Path, prefix: str, epoch: int) 
 
 
 def package(root: Path, output: Path, version: str, web: Path, jar: Path,
-            images: Path, image_ids: Path) -> None:
+            images: Path, image_ids: Path, platform: str = 'linux/amd64') -> None:
     version = version_name(version)
+    suffix = platform_suffix(platform)
     if not jar.is_file() or not images.is_file() or not image_ids.is_file():
         raise ValueError('Required API/container build artifacts missing')
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
@@ -63,7 +70,7 @@ def package(root: Path, output: Path, version: str, web: Path, jar: Path,
     (output / f'tv-next-{version}-source.tar.gz').write_bytes(gzip.compress(source, mtime=0))
     archive_directory(web, output / f'tv-next-{version}-web.tar.gz', 'web', epoch)
     shutil.copyfile(jar, output / f'tv-next-{version}-api.jar')
-    shutil.copyfile(images, output / f'tv-next-{version}-linux-amd64-images.tar.gz')
+    shutil.copyfile(images, output / f'tv-next-{version}-{suffix}-images.tar.gz')
     for name in ['LICENSE.md', 'NOTICE.md', 'build-inputs.lock.json']:
         shutil.copyfile(root / name, output / name)
     for name in ['npm-audit.json', 'sbom-web.cdx.json']:
@@ -71,7 +78,7 @@ def package(root: Path, output: Path, version: str, web: Path, jar: Path,
     files = {file.name: sha256(file) for file in sorted(output.iterdir())}
     manifest = {
         'schema': 1, 'version': version, 'source_commit': commit,
-        'source_date_epoch': epoch, 'container_platform': 'linux/amd64',
+        'source_date_epoch': epoch, 'container_platform': platform,
         'image_ids': ids, 'files': files, 'signed': False,
         'sbom_scopes': {'api': 'Exact shipped BOOT-INF/lib bytes; no transitive graph or license/vulnerability assertion',
                         'web': 'npm installed tree including development dependencies'},
@@ -91,5 +98,6 @@ if __name__ == '__main__':
     parser.add_argument('--jar', type=Path, required=True)
     parser.add_argument('--images', type=Path, required=True)
     parser.add_argument('--image-ids', type=Path, required=True)
+    parser.add_argument('--platform', choices=('linux/amd64', 'linux/arm64'), default='linux/amd64')
     args = parser.parse_args()
-    package(Path.cwd(), args.output, args.version, args.web, args.jar, args.images, args.image_ids)
+    package(Path.cwd(), args.output, args.version, args.web, args.jar, args.images, args.image_ids, args.platform)
