@@ -11,9 +11,9 @@ jobs:
   simulator-build:
     name: ${{ matrix.family }} simulator acceptance
     runs-on: macos-15
-    # iPhone production XCUI suite exceeded 30 minutes despite passing its first 26 UI cases;
-    # keep per-test 300-second bounds while allowing the complete serial suite to finish.
-    timeout-minutes: 60
+    # Serial XCUI runs can reach 60 minutes on hosted macOS even with no failing cases.
+    # Allow the whole suite and artifact upload to finish; each test remains capped at 300 seconds.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
