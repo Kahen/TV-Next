@@ -110,6 +110,39 @@ class XmltvGuideTest {
     }
 
     @Test
+    fun sourceZoneAppliesOnlyWhenNoZoneIsDeclaredAndDefaultsToUtc() {
+        val feed = """<tv><channel id="c"><display-name>C</display-name></channel>
+          <programme channel="c" start="202610201200" stop="202610201300"><title>Local time</title></programme>
+          <programme channel="c" start="202610200400UTC" stop="202610200500GMT"><title>Explicit UTC</title></programme></tv>"""
+        val request = EpgGuideRequest(xml = feed, channels = listOf(EpgChannelRequest("c")),
+            at = "2026-10-20T03:30:00Z", hours = 3)
+        val tokyo = service.guide(request.copy(sourceTimeZone = "Asia/Tokyo")).channels.single()
+        assertEquals("2026-10-20T03:00:00Z", tokyo.current?.start)
+        assertEquals("2026-10-20T04:00:00Z", tokyo.current?.stop)
+        assertEquals("Explicit UTC", tokyo.upcoming.single().title)
+        assertEquals("2026-10-20T04:00:00Z", tokyo.upcoming.single().start)
+        assertNull(service.guide(request).channels.single().current)
+        assertEquals("2026-10-20T03:00:00Z",
+            service.guide(request.copy(sourceTimeZone = "+09:00")).channels.single().current?.start)
+        listOf("", "Mars/Olympus", " Asia/Tokyo", "x".repeat(65)).forEach { invalid ->
+            assertEquals(HttpStatus.BAD_REQUEST, assertFailsWith<ResponseStatusException> {
+                service.guide(request.copy(sourceTimeZone = invalid))
+            }.statusCode)
+        }
+    }
+
+    @Test
+    fun sourceZoneUsesItsOffsetRulesAtEachProgramTime() {
+        val feed = """<tv><channel id="c"><display-name>C</display-name></channel>
+          <programme channel="c" start="202611010115" stop="202611010230"><title>Autumn clock change</title></programme></tv>"""
+        val request = EpgGuideRequest(xml = feed, channels = listOf(EpgChannelRequest("c")),
+            at = "2026-11-01T06:30:00Z", sourceTimeZone = "America/New_York")
+        val active = service.guide(request).channels.single().current
+        assertEquals("2026-11-01T05:15:00Z", active?.start)
+        assertEquals("2026-11-01T07:30:00Z", active?.stop)
+    }
+
+    @Test
     fun ambiguousDisplayNamesDoNotAssociateWrongChannels() {
         val feed = """<tv><channel id="a"><display-name>Same</display-name></channel>
           <channel id="b"><display-name> SAME </display-name></channel>
