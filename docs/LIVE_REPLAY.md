@@ -79,6 +79,9 @@ display name, group, guide metadata, number and declared catchup template, in
 source order. The API consumes request headers per URL; it does not copy a
 line's Cookie, Referer or other headers to its alternatives. Import remains
 HTTP(S)-only; the native offline parser does not implement header directives.
+The API also accepts [FongMi's bare M3U stream options](https://github.com/Kahen/TV/blob/962470cd468b9355cb8f43a0595bc80fd861bdc3/app/src/main/java/com/fongmi/android/tv/api/parser/LiveParser.java#L182-L194):
+`ua=`, `referer=`, and `origin=`. These validated headers are consumed by the
+next URL only, and are not used to fetch the playlist itself.
 
 For clear streams, the API recognizes `format=hls` and
 `#KODIPROP:inputstream.adaptive.manifest_type=hls` from

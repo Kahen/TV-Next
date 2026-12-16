@@ -50,6 +50,7 @@ data class ConfigPreviewResponse(val spiderDeclared: Boolean, val sites: List<Si
 
 @Service
 class PlaylistParser {
+    private val bareStreamHeaders = mapOf("ua" to "User-Agent", "referer" to "Referer", "origin" to "Origin")
     companion object {
         const val MAX_CHARS = 1_048_576
         const val MAX_LINES = 20_000
@@ -167,6 +168,7 @@ class PlaylistParser {
             lines++
             if (lines > MAX_LINES) fail("Too many lines")
             val line = raw.trim()
+            val bareHeader = if ('=' in line) bareStreamHeaders[line.substringBefore('=').lowercase()] else null
             when {
                 line.startsWith("#EXTM3U", ignoreCase = true) -> {
                     if (usedDescriptor) resetDescriptor()
@@ -199,6 +201,12 @@ class PlaylistParser {
                     group = line.substringAfter(":").trim().ifBlank { "Uncategorized" }
                 }
                 // FongMi's Settings consume playback options per stream URL.
+                bareHeader != null -> {
+                    val value = line.substringAfter('=').trim().removeSurrounding("\"")
+                    // These are the same standard fields as VLC options; no arbitrary
+                    // header names or new credential handling are enabled.
+                    if (value.isNotEmpty()) mediaHeaders = mediaHeaders + (bareHeader to value)
+                }
                 line.startsWith("format=", ignoreCase = true) ->
                     hlsHint = isDeclaredLiveHls(line.substringAfter('='))
                 line.startsWith("#KODIPROP:", ignoreCase = true) -> {

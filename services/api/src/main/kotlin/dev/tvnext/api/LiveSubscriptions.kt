@@ -45,9 +45,12 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         val channels = when {
             content.trimStart().startsWith("[") -> groups(content,warnings)
             Regex("(?im)^[ \t]*#EXTM3U(?:[ \t]|$)").containsMatchIn(content.removePrefix("\uFEFF")) -> {
-                if (Regex("(?im)^#EXTVLCOPT|^#EXTHTTP|\\|(?:User-Agent|Referer|Cookie)").containsMatchIn(content))
+                val parsed = m3u.parse(content, inheritedCatchup)
+                if (parsed.channels.any { it.headers.isNotEmpty() } ||
+                    Regex("(?im)^#EXTVLCOPT|^#EXTHTTP|\\|(?:User-Agent|Referer|Cookie)").containsMatchIn(content))
                     warnings += "This M3U declares media request headers; unsupported options must be checked before native playback."
-                m3u.parse(content, inheritedCatchup).also { playlistGuide = it.epgSuggestion }.channels
+                playlistGuide = parsed.epgSuggestion
+                parsed.channels
             }
             else -> txt(content,warnings)
         }
