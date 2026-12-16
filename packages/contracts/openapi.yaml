@@ -1218,6 +1218,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/EpgGuideResponse'
+        '400':
+          description: Invalid guide request or source timezone
         '401':
           description: Expired or revoked device token
         '404':
@@ -1646,6 +1648,11 @@ components:
       - xml
       - channels
       properties:
+        sourceTimeZone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: An IANA zone or fixed offset used only for timestamps with no explicit zone. Omit to use UTC.
         xml:
           type: string
           maxLength: 2097152
@@ -2250,6 +2257,11 @@ components:
       required:
       - channels
       properties:
+        sourceTimeZone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: An IANA zone or fixed offset used only for timestamps with no explicit zone. Omit to use UTC.
         channels:
           type: array
           minItems: 1

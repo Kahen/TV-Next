@@ -17,6 +17,7 @@ export default function EpgGuide({ channels, onPlay, session = null, cancellatio
   onPlay: (channel: Channel) => void;
 }) {
   const [xml, setXml] = useState("");
+  const [sourceTimeZone, setSourceTimeZone] = useState("");
   const [hours, setHours] = useState(12);
   const [guide, setGuide] = useState<EpgGuideResponse | null>(null);
   const [filter, setFilter] = useState("");
@@ -72,7 +73,7 @@ export default function EpgGuide({ channels, onPlay, session = null, cancellatio
         body: JSON.stringify({
           xml,
           channels: epgChannelsFromPlaylist(snapshot),
-          hours, pastHours: 168
+          hours, pastHours: 168, sourceTimeZone: sourceTimeZone.trim() || undefined
         })
       });
       const payload: unknown = await res.json().catch(() => null);
@@ -95,7 +96,13 @@ export default function EpgGuide({ channels, onPlay, session = null, cancellatio
       <span>XMLTV / XMLTV.GZ</span>
     </div>
     <p className="hint">导入你有权使用的 XMLTV 文件或粘贴内容。按 M3U 的 tvg-id 优先匹配，再尝试唯一频道名称；也可登录家庭服务器保存节目表订阅，开启服务器定时刷新。</p>
-    <EpgFeeds suggestion={suggestion} resetKey={feedReset} onRequest={()=>invalidate(false)} session={session} channels={channels} hours={hours} onGuide={(value,snapshot)=>{invalidate(false);setGuide(value);setGuideChannels(snapshot);}}/>
+    <label>节目表来源时区（可选）
+      <input value={sourceTimeZone} maxLength={64} placeholder="Asia/Shanghai 或 +08:00"
+        autoCapitalize="none" spellCheck={false}
+        onChange={(e) => { setSourceTimeZone(e.target.value); setError(""); invalidate(); }} />
+    </label>
+    <p className="hint">只解释没有时区标记的时间，对本地 XMLTV 和订阅节目表都有效。留空按 UTC 解析，不改变显示时区。</p>
+    <EpgFeeds sourceTimeZone={sourceTimeZone.trim() || undefined} suggestion={suggestion} resetKey={feedReset} onRequest={()=>invalidate(false)} session={session} channels={channels} hours={hours} onGuide={(value,snapshot)=>{invalidate(false);setGuide(value);setGuideChannels(snapshot);}}/>
     <div className="epg-toolbar">
       <label className="file-picker">选择 XMLTV 文件
         <input type="file" accept=".xml,.xmltv,application/xml,text/xml" onChange={(e) => {
