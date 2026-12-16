@@ -146,6 +146,24 @@ class LiveSubscriptionsTest {
         assertEquals("https://example.org/fallback.xml", parser.parse(fallback).epgSuggestion)
     }
 
+    @Test fun originalLiveTimeZoneIsReturnedForTheSelectedSourceOnly() {
+        val groups = listOf(mapOf("name" to "News", "channel" to listOf(
+            mapOf("name" to "News", "urls" to listOf("https://example.org/news.m3u8")))))
+        val options = listOf("Asia/Shanghai", "+09:00", "Mars/Olympus", 8, "", "x".repeat(65), null)
+        val config = mapper.writeValueAsString(mapOf("lives" to options.map {
+            mapOf("groups" to groups, "timeZone" to it)
+        }))
+        assertEquals(options.take(2) + List(5) { null }, options.indices.map { index ->
+            val result = service.load(LiveImportRequest(config, liveIndex = index))
+            assertEquals(1, result.total)
+            assertNull(result.epgSuggestion)
+            val body = mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(result)
+            assertEquals(index < 2, body.has("epgTimeZoneSuggestion"))
+            result.epgTimeZoneSuggestion
+        })
+        assertNull(service.load(LiveImportRequest("News,https://example.org/news.m3u8")).epgTimeZoneSuggestion)
+    }
+
     @Test fun ignoresAmbiguousUnsafeAndChannelLevelGuideDeclarations() {
         val parser = PlaylistParser()
         listOf(
