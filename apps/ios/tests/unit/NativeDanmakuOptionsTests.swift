@@ -8,6 +8,19 @@ final class NativeDanmakuOptionsTests: XCTestCase {
         return (UserDefaults(suiteName: name)!, name)
     }
 
+    func testTranscriptKeepsEarliestExactDuplicateInEachAdjustedSecond() {
+        var options = DanmakuOptions()
+        options.offset = 0.25
+        let samples: [(Double, String)] = [
+            (1.1, "same"), (0.9, "same"), (1.2, "Same"), (1, "another"), (1.8, "same"), (1.3, "another")
+        ]
+        let comments = samples.map { DanmakuComment(time: $0.0, mode: 1, size: 25, color: 0, text: $0.1) }
+        let rows = options.transcriptRows(comments, query: "")
+        XCTAssertEqual(rows.map(\.text), ["same", "another", "Same", "same"])
+        XCTAssertEqual(rows.first?.position ?? -1, 1.15, accuracy: 0.001)
+        XCTAssertEqual(rows.last?.position ?? -1, 2.05, accuracy: 0.001)
+    }
+
     func testTranscriptUsesOffsetAndRespectsModeAndBlockedWordsWithOverlayOff() {
         var options = DanmakuOptions()
         options.enabled = false
