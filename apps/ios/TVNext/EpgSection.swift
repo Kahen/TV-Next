@@ -9,6 +9,7 @@ struct EpgSection: View {
     var suggestion: String? = nil
     let onPlay: (TVChannel)->Void
     @State private var xml=""
+    @State private var sourceTimeZone=""
     @State private var name=""
     @State private var url=""
     @State private var interval=360
@@ -17,6 +18,7 @@ struct EpgSection: View {
     @State private var snapshot: [TVChannel]=[]
     @State private var showingFile=false
     @State private var busy=false
+    @State private var loadingGuide=false
     @State private var error: String?
     @State private var task: Task<Void,Never>?
     @State private var generation=UUID()
@@ -25,6 +27,12 @@ struct EpgSection: View {
         GroupBox("直播节目表 · XMLTV") {
             VStack(alignment:.leading,spacing:12) {
                 Text("先导入 M3U。按 tvg-id 优先匹配，最多 300 个频道；点击后播放所对应的频道。")
+                    .font(.caption).foregroundStyle(.secondary)
+                TextField("节目表来源时区（可选）", text: $sourceTimeZone, prompt: Text("Asia/Shanghai 或 +08:00"))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("epg-source-timezone")
+                    .disabled(busy && !loadingGuide)
+                Text("仅解释没有时区标记的时间。留空按 UTC 解析，不改变显示时区。")
                     .font(.caption).foregroundStyle(.secondary)
                 TextEditor(text:$xml).frame(height:90).border(.secondary).accessibilityLabel("XMLTV 内容")
                 HStack {
@@ -54,6 +62,7 @@ struct EpgSection: View {
         .onChange(of:suggestion) { previous,_ in
             if let previous, url == previous { url = "" }
         }
+        .onChange(of:sourceTimeZone) { _,_ in invalidate();error=nil }
         .onChange(of:xml) { _,_ in invalidate() }
         .onDisappear { task?.cancel();generation=UUID();replayCoordinator.invalidate() }
     }
@@ -115,7 +124,7 @@ struct EpgSection: View {
             ForEach(Array(guide.warnings.enumerated()),id:\.offset) { _,warning in Text(warning).font(.caption) }
         }
     }
-    private func invalidate() { replayCoordinator.invalidate();task?.cancel();generation=UUID();busy=false;guide=nil;snapshot=[] }
+    private func invalidate() { replayCoordinator.invalidate();task?.cancel();generation=UUID();busy=false;loadingGuide=false;guide=nil;snapshot=[] }
     private func reload() {
         run { api in try await api.get("home/epg/feeds") } receive: { (value:[NativeEpgFeed]) in feeds=value }
     }
@@ -129,14 +138,16 @@ struct EpgSection: View {
     private func loadGuide(_ feed: NativeEpgFeed?) {
         let entries=Array(channels.prefix(300))
         guard feed != nil || (!xml.isEmpty && xml.utf8.count<=2_097_152) else { error="XMLTV 内容超过 2 MiB";return }
-        let payload=NativeEpgRequest(xml:feed==nil ? xml:nil,channels:entries.map { NativeEpgChannelRequest(id:$0.tvgId,name:$0.name,tvgName:$0.tvgName) })
+        let zone = NativeEpgRequest.normalizedSourceTimeZone(sourceTimeZone)
+        guard (zone?.utf16.count ?? 0) <= 64 else { error="来源时区不能超过 64 个字符";return }
+        let payload=NativeEpgRequest(xml:feed==nil ? xml:nil,channels:entries.map { NativeEpgChannelRequest(id:$0.tvgId,name:$0.name,tvgName:$0.tvgName) },sourceTimeZone:zone)
         guide=nil;snapshot=[]
-        run { api in try await api.request(feed.map { "home/epg/feeds/"+$0.id+"/guide" } ?? "epg/guide",body:payload) } receive: { (value:NativeEpgGuide) in guide=value;snapshot=entries }
+        run(isGuide: true) { api in try await api.request(feed.map { "home/epg/feeds/"+$0.id+"/guide" } ?? "epg/guide",body:payload) } receive: { (value:NativeEpgGuide) in guide=value;snapshot=entries }
     }
-    private func run<T>(_ operation: @escaping (TVNextAPI) async throws -> T,receive: @escaping (T)->Void) {
-        task?.cancel();let id=UUID();generation=id;busy=true;error=nil
+    private func run<T>(isGuide: Bool = false, _ operation: @escaping (TVNextAPI) async throws -> T,receive: @escaping (T)->Void) {
+        task?.cancel();let id=UUID();generation=id;busy=true;loadingGuide=isGuide;error=nil
         task=Task { @MainActor in
-            defer { if generation==id { busy=false } }
+            defer { if generation==id { busy=false;loadingGuide=false } }
             do {
                 guard let server=URL(string:serverURL) else { throw APIError.invalidServer }
                 let value=try await operation(TVNextAPI(server:server,token:session?.token))
