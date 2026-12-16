@@ -1595,6 +1595,11 @@ private struct NativeCaptionTranscriptView: View {
     @State private var query = ""
     @State private var page = 0
     @State private var seekRejected = false
+    @State private var follow = false
+    @State private var active: Int?
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isFollowing: Bool { expanded && follow && scenePhase == .active }
 
     var body: some View {
         DisclosureGroup("外挂字幕文本", isExpanded: $expanded) {
@@ -1603,6 +1608,7 @@ private struct NativeCaptionTranscriptView: View {
                 let pageSize = CaptionTranscript.pageSize
                 VStack(alignment: .leading, spacing: 6) {
                     TextField("搜索字幕", text: Binding(get: { query }, set: { text in
+                        follow = false
                         query = String(text.prefix(120))
                         page = 0
                         seekRejected = false
@@ -1613,6 +1619,7 @@ private struct NativeCaptionTranscriptView: View {
                     .focused($searchFocused)
                     .accessibilityIdentifier("caption-transcript-query")
                     Button("定位当前字幕") {
+                        follow = false
                         guard let index = locate() else {
                             locateMissed = true
                             return
@@ -1626,44 +1633,100 @@ private struct NativeCaptionTranscriptView: View {
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("locate-current-caption")
+                    Button(follow ? "停止跟随当前字幕" : "跟随当前字幕") {
+                        follow.toggle()
+                        if follow {
+                            searchFocused = false
+                            query = ""
+                            locateMissed = false
+                            seekRejected = false
+                            updateFollowPosition()
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityValue(follow ? "开启" : "关闭")
+                    .accessibilityIdentifier("follow-current-caption")
                     if locateMissed {
                         Text("当前播放时间没有外挂字幕。").font(.caption).foregroundStyle(.secondary)
                     }
                     if results.isEmpty {
                         Text("没有匹配的字幕").font(.caption)
                     }
-                    ForEach(Array(results.dropFirst(page * pageSize).prefix(pageSize)), id: \.self) { index in
-                        Button {
-                            seekRejected = !seek(index)
-                        } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(String(format: "%.1f 秒", cues[index].start + offset)).monospacedDigit()
-                                Text(cues[index].text).lineLimit(3)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
+                    let indices = Array(results.dropFirst(page * pageSize).prefix(pageSize))
+                    if follow {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 6) { cueRows(indices) }
+                            }
+                            .frame(height: 220)
+                            .onChange(of: active, initial: true) { _, index in
+                                guard let index else { return }
+                                proxy.scrollTo(NativeCaptionRowID(transcript: transcriptID, index: index), anchor: .center)
+                            }
                         }
-                        .buttonStyle(.bordered)
-                        .id(NativeCaptionRowID(transcript: transcriptID, index: index))
-                        .accessibilityFocused($focusedCue, equals: index)
+                    } else {
+                        cueRows(indices)
                     }
                     if seekRejected {
                         Text("当前播放无法跳转到该字幕时间。").font(.caption).foregroundStyle(.secondary)
                     }
                     if results.count > pageSize {
                         HStack {
-                            Button("上一页") { page -= 1 }.disabled(page == 0)
-                            Button("下一页") { page += 1 }.disabled((page + 1) * pageSize >= results.count)
+                            Button("上一页") { follow = false; page -= 1 }.disabled(page == 0)
+                            Button("下一页") { follow = false; page += 1 }.disabled((page + 1) * pageSize >= results.count)
                         }.buttonStyle(.bordered)
                     }
                 }
             }
         }
         .accessibilityIdentifier("caption-transcript")
+        .onChange(of: expanded) { _, open in
+            if !open { follow = false; active = nil }
+        }
+        .task(id: isFollowing) { @MainActor in
+            guard isFollowing else { return }
+            while !Task.isCancelled {
+                updateFollowPosition()
+                do { try await Task.sleep(for: .milliseconds(300)) }
+                catch { return }
+            }
+        }
         .onChange(of: locateRequest) { _, request in
             guard expanded, let request else { return }
             scrollToCue(request.index)
             focusedCue = request.index
         }
     }
+
+    private func updateFollowPosition() {
+        let index = locate()
+        if active != index { active = index }
+        if let index {
+            let visiblePage = index / CaptionTranscript.pageSize
+            if page != visiblePage { page = visiblePage }
+        }
+    }
+
+    private func cueRows(_ indices: [Int]) -> some View {
+        ForEach(indices, id: \.self) { index in
+            Button {
+                follow = false
+                seekRejected = !seek(index)
+            } label: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(String(format: "%.1f 秒", cues[index].start + offset)).monospacedDigit()
+                    Text(cues[index].text).lineLimit(3)
+                    if follow && active == index {
+                        Text("当前字幕").font(.caption).foregroundStyle(.secondary)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.bordered)
+            .id(NativeCaptionRowID(transcript: transcriptID, index: index))
+            .accessibilityFocused($focusedCue, equals: index)
+        }
+    }
+
 }
 
 private struct NativeMediaDocumentPicker: UIViewControllerRepresentable {
