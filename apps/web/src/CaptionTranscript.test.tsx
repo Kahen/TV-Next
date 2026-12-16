@@ -62,3 +62,28 @@ it("locates a late active cue using the adjusted clock, without seeking", () => 
   expect(screen.getByText("当前播放时间没有外挂字幕。")).toBeTruthy();
   expect(seek).not.toHaveBeenCalled();
 });
+
+
+it("follows the active cue without seeking or stealing focus and stops on manual search", () => {
+  const seek = vi.fn(() => true);
+  const video = document.createElement("video");
+  Object.defineProperties(video, {readyState:{value:1}, duration:{value:20}});
+  const many = "WEBVTT" + "\n\n00:01.000 --> 00:02.000\nearly".repeat(50) +
+    "\n\n00:05.000 --> 00:07.000\nlate";
+  render(<CaptionTranscript vtt={many} offset={0.5} seek={seek} videoRef={{current:video}} />);
+  fireEvent.click(screen.getByRole("button", {name:"展开外挂字幕文本"}));
+  const follow = screen.getByRole("checkbox", {name:"跟随当前字幕"}) as HTMLInputElement;
+  expect(follow.checked).toBe(false);
+  follow.focus();
+  fireEvent.click(follow);
+  video.currentTime = 5.75;
+  fireEvent.timeUpdate(video);
+  expect(screen.getByRole("button", {name:/late/}).getAttribute("aria-current")).toBe("true");
+  expect(document.activeElement).toBe(follow);
+  expect(seek).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:"early"}});
+  video.currentTime = 6;
+  fireEvent.timeUpdate(video);
+  expect(follow.checked).toBe(false);
+  expect(screen.queryByRole("button", {name:/late/})).toBeNull();
+});
