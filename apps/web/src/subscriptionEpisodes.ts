@@ -1,3 +1,5 @@
+import { hlsTitleKey } from "./hlsTrackPreferences";
+
 export type EpisodeDanmakuQuery = {name: string; episode: string; providerId?: string};
 
 export type EpisodeContinuation = {
@@ -47,4 +49,29 @@ export function nextSubscriptionLine(
     const episodeIndex = matchingSubscriptionEpisode(lines[lineIndex].episodes, name);
     if (episodeIndex !== null) return {lineIndex, episodeIndex};
   }
+}
+
+/** Keep only unique playable labels, never persisted strings or provider indices. */
+export async function subscriptionLineDigests(title: string | undefined,
+  lines: readonly {name: string; episodes: readonly Episode[]}[]): Promise<ReadonlyMap<number, string>> {
+  if (!title || lines.length < 2 || lines.length > 64) return new Map();
+  const encoder = new TextEncoder();
+  const names = lines.map(line => {
+    if (typeof line.name !== "string" || line.name.length > 160) return "";
+    const name = line.name.normalize("NFC");
+    return name.trim() && encoder.encode(name).length <= 160 && !/[\x00-\x1f\x7f-\x9f]/.test(name) ? name : "";
+  });
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const matches = await Promise.all(names.map(async (name, index) => {
+    if (!name || counts.get(name) !== 1 || !lines[index].episodes.some(episode => episode.playable)) return;
+    const digest = await hlsTitleKey(title, "subscription-line-v1", name);
+    if (digest) return [index, digest] as const;
+  }));
+  return new Map(matches.filter(match => match !== undefined));
+}
+
+export function restoredSubscriptionLine(digests: ReadonlyMap<number, string>, saved: string | undefined): number {
+  if (saved) for (const [index, digest] of digests) if (digest === saved) return index;
+  return 0;
 }

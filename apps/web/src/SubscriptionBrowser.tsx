@@ -3,7 +3,7 @@ import { hlsTitleKey, readTrackPreferences, saveTrackPreference } from "./hlsTra
 import { RequestJsonError, requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, PlaybackQuality, SubscriptionDocument } from "./api";
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
-import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, nextSubscriptionLine, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
+import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, nextSubscriptionLine, restoredSubscriptionLine, subscriptionLineDigests, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { MAX_SUBSCRIPTION_PAGE, subscriptionPageNumber } from "./subscriptionPagination";
 import { initialSiteFilters } from "./subscriptionFilters";
 import { retryFailedSearchSites, searchAcrossSites, searchAlternateSites } from "./crossSiteSearch";
@@ -49,6 +49,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   const [lineFallbackNotice, setLineFallbackNotice] = useState("");
   const [episodeQuery, setEpisodeQuery] = useState("");
   const [episodeOrderKey, setEpisodeOrderKey] = useState<string>();
+  const [lineDigests, setLineDigests] = useState<ReadonlyMap<number, string>>(() => new Map());
   const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
   const [reverseEpisodePlayback, setReverseEpisodePlayback] = useState(false);
   const reversePlaybackRef = useRef(false);
@@ -161,8 +162,11 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       if (id !== requestId.current || controller.signal.aborted) return;
       const orderKey = await hlsTitleKey(doc?.content || doc?.url || "", key, result.item.id);
       if (id !== requestId.current || controller.signal.aborted) return;
+      const digests = await subscriptionLineDigests(orderKey, result.lines);
+      if (id !== requestId.current || controller.signal.aborted) return;
       const saved = readTrackPreferences(orderKey);
-      setDetail(result); setLine(0); setSite(key); setEpisodeOrderKey(orderKey);
+      setDetail(result); setLine(restoredSubscriptionLine(digests, saved.lastLineDigest)); setSite(key);
+      setEpisodeOrderKey(orderKey); setLineDigests(digests);
       setEpisodeQuery(""); setLastEpisode(null);
       setReverseEpisodeList(saved.reverseEpisodeList === true);
       setReverseEpisodePlayback(saved.reverseEpisodePlayback === true);
@@ -197,6 +201,9 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     } : null);
     latestContinuation.current = continuation;
     onPlay({name: detail.item.name + " · " + p.name, url: p.url, group: p.lineName, hlsHint: p.hlsHint === true || undefined, headers: p.headers, subtitles: p.subtitles, danmaku: p.danmaku, timeshift: p.timeshift, skipSegments: p.skipSegments}, titleKey, continuation);
+    const lineDigest = lineDigests.get(lineIndex);
+    if (readTrackPreferences(titleKey).lastLineDigest !== lineDigest)
+      saveTrackPreference(titleKey, "lastLineDigest", lineDigest);
     setLastEpisode(index);
   }
   async function play(index: number, options: PlaybackOptions = {}) {
