@@ -11,6 +11,31 @@ class LiveSubscriptionsTest {
         assertEquals(3,result.total);assertEquals(listOf("News","News","Other"),result.channels.map { it.group })
         assertTrue(result.warnings.isNotEmpty())
     }
+    @Test fun txtLiveGroupsAcceptBomAndMixedCaseWithoutSwallowingStreams() {
+        val text = "\uFEFFNews, #GENRE#\r\n" +
+            "News One,https://example.org/a#genre#https://example.org/b\r\n" +
+            "#Comment,https://example.org/ignored\r\n" +
+            "Other, #Genre#\r\nSecond,https://example.org/c"
+        val result = service.load(LiveImportRequest(content = text))
+        assertEquals(listOf("News", "News", "Other"), result.channels.map { it.group })
+        assertEquals(listOf("News One", "News One", "Second"), result.channels.map { it.name })
+        assertEquals(listOf("https://example.org/a", "https://example.org/b", "https://example.org/c"),
+            result.channels.map { it.url })
+    }
+
+    @Test fun fetchedLiveDocumentRemovesBomBeforeDetectingGroupJson() {
+        val fixtureTransport = object : ProviderTransport() {
+            override fun get(uri: java.net.URI, headers: Map<String, String>, form: String?): String {
+                assertEquals("https://example.org/live.json", uri.toString())
+                return "\uFEFF" + """[{"name":"News","channel":[{"name":"Station","urls":["https://example.org/a"]}]}]"""
+            }
+        }
+        val fixture = LiveSubscriptions(mapper, Subscriptions(mapper, fixtureTransport), fixtureTransport, PlaylistParser())
+        val input = """{"lives":[{"name":"Fixture","url":"https://example.org/live.json"}]}"""
+        val channel = fixture.load(LiveImportRequest(content = input)).channels.single()
+        assertEquals(Channel("Station", "https://example.org/a", "News"), channel)
+    }
+
     @Test fun originalVlcAndInlineHeadersRemainAssociatedWithTheirChannel() {
         val result=service.load(LiveImportRequest("#EXTM3U\n#EXTINF:-1,One\n#EXTVLCOPT:http-user-agent=TV-Next\n#EXTVLCOPT:http-cookie=own-cookie\nhttps://example.org/a|Referer=https://example.org/\n#EXTINF:-1,Two\nhttps://example.org/b"))
         assertEquals("TV-Next",result.channels[0].headers["User-Agent"])

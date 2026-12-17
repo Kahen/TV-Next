@@ -76,3 +76,12 @@ FongMi's parallel race. It does not execute WebView, extension parsers, or
 another selector from a response. Direct parsers are unchanged.
 
 Separately, an operator can set `TV_NEXT_SUBSCRIPTION_JSON_DEFAULT=true` (default `false`). A type 3/4 result with no `playUrl` selector can then use the subscription’s **first** parser declaration if it has `jx: 1`, or if it has `parse: 1` and its result flag (falling back to the selected line when absent or empty) exactly matches a subscription `flags` entry. Matching a flag alone never sends a request to a parser. The first entry can be an approved same-origin type-1 prefix, or a type-4 group only when both default selection and JSON fallback are enabled. An unsupported first entry never falls through to a different default. Explicit selectors take precedence. This does not implement per-user parser selection, flag-only parsing, or the flag-based WebView path.
+
+### Live subscription text files
+
+The [original TV TXT reader](https://github.com/Kahen/TV/blob/018138e6b524e86033d6b9994264f87e8539539b/app/src/main/java/com/fongmi/android/tv/api/parser/LiveParser.java#L136-L156)
+uses `name,#genre#` group rows and `#`-separated channel lines. TV-Next
+accepts a leading UTF-8 BOM before selecting the format, including in a
+playlist fetched from a live configuration. A group row must contain the
+marker as the complete value (case-insensitive); URLs separated by `#`
+remain in their current group. Existing transport and header validation apply.
