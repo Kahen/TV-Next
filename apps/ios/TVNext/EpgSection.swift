@@ -7,9 +7,11 @@ struct EpgSection: View {
     let channels: [TVChannel]
     var playbackGeneration=0
     var suggestion: String? = nil
+    var timeZoneSuggestion: String? = nil
     let onPlay: (TVChannel)->Void
     @State private var xml=""
     @State private var sourceTimeZone=""
+    @State private var sourceZoneFromSuggestion=false
     @State private var name=""
     @State private var url=""
     @State private var interval=360
@@ -28,10 +30,15 @@ struct EpgSection: View {
             VStack(alignment:.leading,spacing:12) {
                 Text("先导入 M3U。按 tvg-id 优先匹配，最多 300 个频道；点击后播放所对应的频道。")
                     .font(.caption).foregroundStyle(.secondary)
-                TextField("节目表来源时区（可选）", text: $sourceTimeZone, prompt: Text("Asia/Shanghai 或 +08:00"))
+                TextField("节目表来源时区（可选）", text: sourceZoneInput, prompt: Text("Asia/Shanghai 或 +08:00"))
                     .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("epg-source-timezone")
                     .disabled(busy && !loadingGuide)
+                if let timeZoneSuggestion {
+                    Button("填入直播源声明的时区："+timeZoneSuggestion) {
+                        sourceZoneFromSuggestion=true;sourceTimeZone=timeZoneSuggestion
+                    }.disabled(busy && !loadingGuide)
+                }
                 Text("仅解释没有时区标记的时间。留空按 UTC 解析，不改变显示时区。")
                     .font(.caption).foregroundStyle(.secondary)
                 TextEditor(text:$xml).frame(height:90).border(.secondary).accessibilityLabel("XMLTV 内容")
@@ -56,7 +63,8 @@ struct EpgSection: View {
                 invalidate();xml=text
             } catch { self.error=error.localizedDescription }
         }
-        .onChange(of:channels) { _,_ in invalidate() }
+        .onChange(of:channels) { _,_ in invalidate();clearSuggestedSourceZone() }
+        .onChange(of:timeZoneSuggestion) { _,_ in clearSuggestedSourceZone() }
         .onChange(of:serverURL) { _,_ in invalidate();url="" }
         .onChange(of:session?.token) { _,_ in invalidate();feeds=[];url="" }
         .onChange(of:suggestion) { previous,_ in
@@ -65,6 +73,14 @@ struct EpgSection: View {
         .onChange(of:sourceTimeZone) { _,_ in invalidate();error=nil }
         .onChange(of:xml) { _,_ in invalidate() }
         .onDisappear { task?.cancel();generation=UUID();replayCoordinator.invalidate() }
+    }
+    private var sourceZoneInput: Binding<String> {
+        Binding(get: { sourceTimeZone }, set: { sourceZoneFromSuggestion=false;sourceTimeZone=$0 })
+    }
+    private func clearSuggestedSourceZone() {
+        if sourceZoneFromSuggestion {
+            sourceZoneFromSuggestion=false;sourceTimeZone=""
+        }
     }
     private var subscriptionControls: some View {
         VStack(alignment:.leading,spacing:10) {

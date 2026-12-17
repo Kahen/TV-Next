@@ -137,6 +137,7 @@ final class MediaLibraryStore: ObservableObject {
     @Published private(set) var channels: [TVChannel] = []
     // One imported guide address, only in memory and never part of a snapshot.
     @Published private(set) var playlistGuideSuggestion: String?
+    @Published private(set) var playlistTimeZoneSuggestion: String?
     @Published private(set) var favorites: [String] = []
     @Published private(set) var recent: [TVChannel] = []
     @Published private(set) var positions: [String: Double] = [:]
@@ -699,7 +700,7 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     @discardableResult
-    func importChannels(_ input: [TVChannel], epgSuggestion: String? = nil) -> Bool {
+    func importChannels(_ input: [TVChannel], epgSuggestion: String? = nil, epgTimeZoneSuggestion: String? = nil) -> Bool {
         // Preserve the original order and remove duplicate stream URLs.
         var seen = Set<String>()
         let replacement = Array(input.filter {
@@ -709,6 +710,8 @@ final class MediaLibraryStore: ObservableObject {
         libraryPlaybackGeneration = nil
         channels = replacement.map(\.normalizingChannelNumber)
         playlistGuideSuggestion = M3UParser.guideSuggestion(epgSuggestion)
+        playlistTimeZoneSuggestion = epgTimeZoneSuggestion.flatMap { NativeEpgRequest.normalizedSourceTimeZone($0) }
+            .flatMap { $0.utf16.count <= 64 ? $0 : nil }
         persist()
         return true
     }
@@ -857,7 +860,9 @@ final class MediaLibraryStore: ObservableObject {
         }
         // A retry or recent-item selection must not reuse the Basic header.
         recent.removeAll(where: belongs)
+        let channelCount = channels.count
         channels.removeAll(where: belongs)
+        if channels.count != channelCount { playlistTimeZoneSuggestion = nil }
         recentTimes = recentTimes.filter { key, _ in recent.contains(where: { $0.url == key }) }
         positions = positions.filter { !revokedURLs.contains($0.key) }
         favorites.removeAll(where: { revokedURLs.contains($0) })
@@ -1350,6 +1355,7 @@ final class MediaLibraryStore: ObservableObject {
         playbackError = nil
         channels = []
         playlistGuideSuggestion = nil
+        playlistTimeZoneSuggestion = nil
         favorites = []
         recent = []
         recentTimes = [:]
@@ -1390,6 +1396,7 @@ final class MediaLibraryStore: ObservableObject {
         libraryPlaybackGeneration = nil
         channels=Array(value.channels.filter { MediaAddress.valid($0.url) }.prefix(1500)).map(\.normalizingChannelNumber)
         playlistGuideSuggestion = nil
+        playlistTimeZoneSuggestion = nil
         favorites=Array(value.favorites.filter { MediaAddress.valid($0) }.prefix(300))
         recent=Array(value.recent.filter { MediaAddress.valid($0.channel.url) && $0.openedAt.isFinite && $0.openedAt>=0 }.map(\.channel).prefix(100)).map(\.normalizingChannelNumber)
         recentTimes=Dictionary(value.recent.map { ($0.channel.url,$0.openedAt) },uniquingKeysWith:max)

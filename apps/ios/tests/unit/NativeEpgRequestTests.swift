@@ -24,6 +24,13 @@ final class NativeEpgRequestTests: XCTestCase {
         XCTAssertEqual((cached["channels"] as? [[String: String]])?.first?["tvgName"], "Guide TV")
     }
 
+    func testLiveResponseDecodesWithOrWithoutTheSourceZoneHint() throws {
+        let withoutHint = Data(#"{"channels":[],"warnings":[]}"#.utf8)
+        let withHint = Data(#"{"channels":[],"warnings":[],"epgTimeZoneSuggestion":"+08:00"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(NativeLiveResponse.self, from: withoutHint).epgTimeZoneSuggestion)
+        XCTAssertEqual(try JSONDecoder().decode(NativeLiveResponse.self, from: withHint).epgTimeZoneSuggestion, "+08:00")
+    }
+
     private func json(_ request: NativeEpgRequest) throws -> [String: Any] {
         let data = try JSONEncoder().encode(request)
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
