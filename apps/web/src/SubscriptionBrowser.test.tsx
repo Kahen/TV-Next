@@ -665,3 +665,15 @@ it.each([false, true])("automatic next episode honors a later fallback toggle (e
     expect(attempts).toEqual([[0,0],[0,1]]);
   }
 });
+
+it("passes live-source timezone metadata without requiring an XMLTV URL", async () => {
+  const channels = [{name: "TV", url: "https://example.org/live.m3u8", group: "Live"}];
+  request.mockResolvedValueOnce({...doc, liveCount: 1})
+    .mockResolvedValueOnce({channels, warnings: [], epgTimeZoneSuggestion: "Asia/Shanghai"});
+  const onImport = vi.fn();
+  render(<SubscriptionBrowser onPlay={vi.fn()} onImport={onImport}/>);
+  fireEvent.change(screen.getByLabelText("订阅配置"), {target: {value: doc.content}});
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button", {name: "导入直播源 1"}));
+  await waitFor(() => expect(onImport).toHaveBeenCalledWith(channels, undefined, "Asia/Shanghai"));
+});

@@ -98,7 +98,7 @@ export default function App() {
   const [configText, setConfigText] = useState("");
   const [library, setLibrary] = useState<LibraryState>(loadLibrary);
   // Keep guide addresses out of the persisted or synced channel snapshot.
-  const [playlistGuide, setPlaylistGuide] = useState<{ channels: Channel[]; url: string } | null>(null);
+  const [playlistGuide, setPlaylistGuide] = useState<{ channels: Channel[]; url?: string; sourceTimeZone?: string } | null>(null);
   const [preview, setPreview] = useState<ConfigPreview | null>(null);
   const [catalog, setCatalog] = useState<CatalogPreview | null>(null);
   const [titleTrackKey, setTitleTrackKey] = useState<string>();
@@ -1029,11 +1029,11 @@ export default function App() {
             <span className="hint">可同时选择一个媒体文件和多份字幕。文件仅在本机使用。</span>
           </div>
         </div>
-        {tab === "home" ? <HomeServerPanel library={library} onRestore={state=>{setPlaylistGuide(null);setLibrary(state);}} session={homeSession} onSessionChange={setHomeSession} remoteState={remoteState}/> : tab === "media" ? <><SubscriptionBrowser session={homeSession} onPlay={playChannel} getPlaybackOwner={getPlaybackOwner} getPlaybackSignal={()=>playbackSelection.current.signal} onImport={(entries, url)=>{
+        {tab === "home" ? <HomeServerPanel library={library} onRestore={state=>{setPlaylistGuide(null);setLibrary(state);}} session={homeSession} onSessionChange={setHomeSession} remoteState={remoteState}/> : tab === "media" ? <><SubscriptionBrowser session={homeSession} onPlay={playChannel} getPlaybackOwner={getPlaybackOwner} getPlaybackSignal={()=>playbackSelection.current.signal} onImport={(entries, url, sourceTimeZone)=>{
           const channels=entries.slice(0,1500);
           setLibrary(state=>({...state,channels}));
-          setPlaylistGuide(channels.length&&url ? {channels,url} : null);
-        }}/><CloudBrowser onPlay={playChannel}/><MediaBrowser onPlay={playChannel} /></> : tab === "epg" ? <EpgGuide channels={channels} onPlay={playChannel} session={homeSession} cancellationKey={playbackGeneration} suggestion={playlistGuide?.channels===channels ? playlistGuide.url : undefined} /> : tab === "config" ? <>
+          setPlaylistGuide(channels.length&&(url||sourceTimeZone) ? {channels,url,sourceTimeZone} : null);
+        }}/><CloudBrowser onPlay={playChannel}/><MediaBrowser onPlay={playChannel} /></> : tab === "epg" ? <EpgGuide channels={channels} onPlay={playChannel} session={homeSession} cancellationKey={playbackGeneration} suggestion={playlistGuide?.channels===channels ? playlistGuide.url : undefined} timeZoneSuggestion={playlistGuide?.channels===channels ? playlistGuide.sourceTimeZone : undefined} /> : tab === "config" ? <>
           <div className="section-heading"><h2>检查 FongMi JSON 配置</h2><span>STATIC INSPECTION ONLY</span></div>
           <section className="panel">
             <p className="hint">只展示站点、直播分组及 Spider 声明，不会运行 Java/JS/Python 插件或获取远程内容。</p>
