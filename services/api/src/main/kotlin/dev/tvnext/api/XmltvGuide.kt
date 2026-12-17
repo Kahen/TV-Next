@@ -61,6 +61,7 @@ data class EpgGuideResponse(
 )
 
 private data class XmlProgram(val channel: String, val start: Instant, val stop: Instant, val title: String, val description: String?)
+private data class ProgrammeIdentity(val channel: String, val start: Instant, val stop: Instant, val title: String)
 private data class XmlProgramDraft(val channel: String, val start: Instant, val stop: Instant?, val title: String, val description: String?)
 private data class XmlFeed(val aliases: Map<String, List<String>>, val programs: List<XmlProgram>, val warnings: List<String>)
 
@@ -174,7 +175,12 @@ class XmltvGuideService {
         } catch (_: Exception) {
             fail("Invalid XMLTV document")
         }
-        return XmlFeed(handler.aliases, inferProgrammeStops(handler.programs), handler.warnings)
+        // Match TV's programme identity after resolving missing stops. Keep the first
+        // entry (including its description); a repeat on another channel is independent.
+        val programmes = inferProgrammeStops(handler.programs).distinctBy {
+            ProgrammeIdentity(it.channel, it.start, it.stop, it.title)
+        }
+        return XmlFeed(handler.aliases, programmes, handler.warnings)
     }
 
     private fun inferProgrammeStops(programs: List<XmlProgramDraft>): List<XmlProgram> {
