@@ -13,9 +13,9 @@ private struct SavedLibrary: Codable {
     let recentTimes: [String:Double]?
 }
 
-/// A subscription title is independent from any episode, line, or playback URL.
+/// A hashed subscription title key for local preferences, independent of episode, line, or playback URL.
 struct NativePlaybackSpeedTitle {
-    fileprivate let digest: String
+    let digest: String
 
     init?(subscription: String, site: String, title: String) {
         guard !subscription.isEmpty, !site.isEmpty, !title.isEmpty,
