@@ -97,7 +97,7 @@ class XmltvGuideTest {
           <programme channel="c" start="202610201300 EST" stop="202610201400Z"><title>Ambiguous zone</title></programme>
           <programme channel="c" start="202610201300+1860" stop="202610201400Z"><title>Invalid offset</title></programme>
           <programme channel="c" start="202610201300 UTC +0100" stop="202610201400Z"><title>Duplicate zones</title></programme>
-          <programme channel="c" start="2026102013" stop="202610201400Z"><title>Too little precision</title></programme>
+          <programme channel="c" start="20261020" stop="202610201400Z"><title>Too little precision</title></programme>
           <programme channel="c" start="20260230130000Z" stop="202610201400Z"><title>Invalid date</title></programme></tv>"""
         val request = EpgGuideRequest(xml = feed, channels = listOf(EpgChannelRequest("c", "C")),
             at = "2026-10-20T11:45:00Z", hours = 3)
@@ -107,6 +107,25 @@ class XmltvGuideTest {
         assertEquals(listOf("UTC name", "Compact offset"), guide.upcoming.map { it.title })
         assertEquals(listOf("2026-10-20T12:00:00Z", "2026-10-20T12:30:00Z"), guide.upcoming.map { it.start })
         assertEquals(listOf("2026-10-20T12:30:00Z", "2026-10-20T13:00:00Z"), guide.upcoming.map { it.stop })
+    }
+
+    @Test
+    fun parsesHourPrecisionWithExplicitOrSourceZonesAndRejectsDateOnly() {
+        val feed = """<tv>
+            <programme channel="one" start="2026102019+0800" stop="2026102020+0800"><title>Hour with offset</title></programme>
+            <programme channel="one" start="2026102021" stop="202610202200"><title>Local hour</title></programme>
+            <programme channel="one" start="20261020" stop="20261020190000"><title>Date only</title></programme>
+            <programme channel="one" start="2026102024" stop="202610210100"><title>Invalid hour</title></programme>
+            </tv>"""
+        val guide = service.guide(EpgGuideRequest(xml = feed, channels = listOf(EpgChannelRequest("one")),
+            at = "2026-10-20T11:30:00Z", sourceTimeZone = "Asia/Tokyo", pastHours = 12)).channels.single()
+        assertEquals("Hour with offset", guide.current?.title)
+        assertEquals("2026-10-20T11:00:00Z", guide.current?.start)
+        assertEquals("2026-10-20T12:00:00Z", guide.current?.stop)
+        val localHour = guide.upcoming.single()
+        assertEquals("Local hour", localHour.title)
+        assertEquals("2026-10-20T12:00:00Z", localHour.start)
+        assertEquals("2026-10-20T13:00:00Z", localHour.stop)
     }
 
     @Test
