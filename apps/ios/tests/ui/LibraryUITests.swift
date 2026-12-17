@@ -155,7 +155,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(reached, "Target was not visible and hittable after bounded scrolling")
     }
 
-    private func enter(_ element: XCUIElement, _ text: String) {
+    private func enter(_ element: XCUIElement, _ text: String, retryInitialFocus: Bool = false) {
         let clear = app.buttons["clear-" + element.identifier]
         if clear.exists && clear.isEnabled { reveal(clear); clear.tap() }
         reveal(element)
@@ -165,8 +165,19 @@ final class LibraryUITests: XCTestCase {
         } else {
             element.tap()
         }
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10),
-                      "Text input did not acquire keyboard focus")
+        let keyboard = app.keyboards.firstMatch
+        var focused = keyboard.waitForExistence(timeout: retryInitialFocus ? 3 : 10)
+        if !focused && retryInitialFocus {
+            // The first tap after the WebDAV section jump can land while the
+            // iPad navigation popover is dismissing. Recheck and tap once.
+            reveal(element)
+            element.tap()
+            focused = keyboard.waitForExistence(timeout: 7)
+        }
+        guard focused else {
+            XCTFail("Text input did not acquire keyboard focus")
+            return
+        }
         element.typeText(text)
         let done = app.buttons["收起键盘"]
         if done.exists { done.tap() }
@@ -801,7 +812,7 @@ final class LibraryUITests: XCTestCase {
 
     func testWebDAVRefreshAndLocalFilterAgainstOwnedFixture() {
         jump("WebDAV 文件")
-        enter(app.textFields["webdav-url"], "http://127.0.0.1:8767/dav/")
+        enter(app.textFields["webdav-url"], "http://127.0.0.1:8767/dav/", retryInitialFocus: true)
         let connect = app.buttons["webdav-connect"]
         reveal(connect)
         connect.tap()
