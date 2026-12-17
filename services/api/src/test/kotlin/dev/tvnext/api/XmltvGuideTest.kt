@@ -167,6 +167,33 @@ class XmltvGuideTest {
     }
 
     @Test
+    fun collapsesDuplicateProgrammeSlotsBeforeApplyingGuideLimits() {
+        val feed = buildString {
+            append("""<tv><programme channel="a" start="202610201200Z"><title>News</title><desc>First</desc></programme>""")
+            repeat(25) {
+                append("""<programme channel="a" start="202610201200Z" stop="202610201300Z"><title>News</title><desc>Duplicate</desc></programme>""")
+            }
+            append("""
+                <programme channel="a" start="202610201200Z" stop="202610201230Z"><title>News</title></programme>
+                <programme channel="a" start="202610201200Z" stop="202610201300Z"><title>Weather</title></programme>
+                <programme channel="a" start="202610201300Z" stop="202610201400Z"><title>News</title></programme>
+                <programme channel="b" start="202610201200Z" stop="202610201300Z"><title>News</title></programme>
+                </tv>
+            """.trimIndent())
+        }
+        val request = EpgGuideRequest(xml = feed, channels = listOf(EpgChannelRequest("a"), EpgChannelRequest("b")),
+            at = "2026-10-20T11:55:00Z", pastHours = 4)
+        val (a, b) = service.guide(request).channels
+        assertEquals(listOf("News", "News", "Weather", "News"), a.upcoming.map { it.title })
+        assertEquals(listOf("First", null, null, null), a.upcoming.map { it.description })
+        assertEquals(listOf("2026-10-20T13:00:00Z", "2026-10-20T12:30:00Z", "2026-10-20T13:00:00Z",
+            "2026-10-20T14:00:00Z"), a.upcoming.map { it.stop })
+        assertEquals("News", b.upcoming.single().title)
+        val past = service.guide(request.copy(at = "2026-10-20T14:00:00Z")).channels.first().previous
+        assertEquals(4, past.size)
+    }
+
+    @Test
     fun ambiguousDisplayNamesDoNotAssociateWrongChannels() {
         val feed = """<tv><channel id="a"><display-name>Same</display-name></channel>
           <channel id="b"><display-name> SAME </display-name></channel>
