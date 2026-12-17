@@ -300,14 +300,33 @@ jobs:
           index=0
           while IFS= read -r device; do
             index=$((index + 1))
-            xcrun simctl boot "$device" || true
-            xcrun simctl bootstatus "$device" -b
-            xcrun simctl ui "$device" appearance light
-            xcodebuild -project TVNext.xcodeproj -scheme TVNext -configuration Debug \
-              -destination "platform=iOS Simulator,id=$device" \
-              -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 300 \
-              -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-              -resultBundlePath "native-$index.xcresult" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual test
+            boot_simulator() {
+              xcrun simctl boot "$device" || true
+              xcrun simctl bootstatus "$device" -b
+              xcrun simctl ui "$device" appearance light
+            }
+            run_native_tests() {
+              xcodebuild -project TVNext.xcodeproj -scheme TVNext -configuration Debug \
+                -destination "platform=iOS Simulator,id=$device" \
+                -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 300 \
+                -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
+                -resultBundlePath "$1" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual test
+            }
+            boot_simulator
+            if run_native_tests "native-$index.xcresult" 2>&1 | tee "native-$index.log"; then
+              :
+            else
+              native_status=$?
+              # Retry exactly once only when FrontBoard could not find the test
+              # runner. Keep the original result and require a fresh full pass.
+              if ! bash ../../scripts/ios_retryable_runner_failure.sh "$native_status" "native-$index.log"; then
+                exit "$native_status"
+              fi
+              echo "::warning::Simulator could not launch the XCTest runner; rebooting and rerunning the full suite once."
+              xcrun simctl shutdown "$device"
+              boot_simulator
+              run_native_tests "native-$index-retry.xcresult" 2>&1 | tee "native-$index-retry.log"
+            fi
             xcrun simctl shutdown "$device"
           done < /tmp/tvnext-destinations.txt
       - name: Retain native test results and fixture diagnostics
@@ -317,6 +336,7 @@ jobs:
           name: native-${{ matrix.family }}-simulator-acceptance
           path: |
             apps/ios/*.xcresult
+            apps/ios/native-*.log
             /tmp/tvnext-native-fixture.log
             /tmp/tvnext-cross-site-ui-fixture.log
           retention-days: 14
