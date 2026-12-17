@@ -61,6 +61,7 @@ data class EpgGuideResponse(
 )
 
 private data class XmlProgram(val channel: String, val start: Instant, val stop: Instant, val title: String, val description: String?)
+private data class XmlProgramDraft(val channel: String, val start: Instant, val stop: Instant?, val title: String, val description: String?)
 private data class XmlFeed(val aliases: Map<String, List<String>>, val programs: List<XmlProgram>, val warnings: List<String>)
 
 /**
@@ -173,7 +174,26 @@ class XmltvGuideService {
         } catch (_: Exception) {
             fail("Invalid XMLTV document")
         }
-        return XmlFeed(handler.aliases, handler.programs, handler.warnings)
+        return XmlFeed(handler.aliases, inferProgrammeStops(handler.programs), handler.warnings)
+    }
+
+    private fun inferProgrammeStops(programs: List<XmlProgramDraft>): List<XmlProgram> {
+        if (programs.none { it.stop == null }) return programs.map {
+            XmlProgram(it.channel, it.start, requireNotNull(it.stop), it.title, it.description)
+        }
+        return programs.groupBy { it.channel }.values.flatMap { channel ->
+            val entries = channel.sortedBy { it.start }
+            val resolved = mutableListOf<XmlProgram>()
+            var precedingStart: Instant? = null
+            var nextDistinctStart: Instant? = null
+            for (entry in entries.asReversed()) {
+                if (precedingStart != entry.start) nextDistinctStart = precedingStart
+                val stop = entry.stop ?: nextDistinctStart
+                if (stop != null) resolved.add(XmlProgram(entry.channel, entry.start, stop, entry.title, entry.description))
+                precedingStart = entry.start
+            }
+            resolved.asReversed()
+        }
     }
 
     private fun fail(message: String): Nothing =
@@ -181,7 +201,7 @@ class XmltvGuideService {
 
     private inner class SafeXmltvHandler(private val sourceZone: ZoneId) : DefaultHandler() {
         val aliases = linkedMapOf<String, List<String>>()
-        val programs = mutableListOf<XmlProgram>()
+        val programs = mutableListOf<XmlProgramDraft>()
         val warnings = mutableListOf<String>()
         private var depth = 0
         private var currentChannel: String? = null
@@ -251,8 +271,9 @@ class XmltvGuideService {
                 if (programCount <= 20_000 && !programChannel.isNullOrBlank() && title.isNotBlank()) {
                     val start = parseTimestamp(programStart)
                     val stop = parseTimestamp(programStop)
-                    if (start != null && stop != null && stop.isAfter(start)) {
-                        programs += XmlProgram(programChannel!!, start, stop, title, description)
+                    // Only a missing or empty stop can be inferred. Reject an explicitly invalid one.
+                    if (start != null && (programStop.isNullOrEmpty() || (stop != null && stop.isAfter(start)))) {
+                        programs += XmlProgramDraft(programChannel!!, start, stop, title, description)
                     }
                 }
                 programChannel = null
