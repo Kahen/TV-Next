@@ -1079,7 +1079,7 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["没有匹配的频道，请调整搜索。"].waitForExistence(timeout: 5))
     }
 
-    func testImportFavoritesSearchHistoryRelaunchAndInvalidImportRecovery() {
+    func testImportSearchTuneFavoritesAndRecentPlayback() {
         importPlaylist("#EXTM3U\n#EXTINF:-1 group-title=\"Owned\" tvg-chno=\"007.2\",Fixture MP4\nhttp://127.0.0.1:8765/fixture.mp4\n#EXTINF:-1,Second\nhttp://127.0.0.1:8765/fixture.m3u8")
         jump("媒体库")
         let channel = app.buttons["channel-Fixture MP4"]
@@ -1108,6 +1108,14 @@ final class LibraryUITests: XCTestCase {
         channel.tap()
         chooseCollection("最近播放")
         XCTAssertTrue(channel.exists)
+    }
+
+    func testFavoriteSurvivesRelaunchAndInvalidImportThenClearPersists() {
+        importPlaylist("#EXTM3U\n#EXTINF:-1,Fixture MP4\nhttp://127.0.0.1:8765/fixture.mp4")
+        jump("媒体库")
+        let channel = app.buttons["channel-Fixture MP4"]
+        reveal(channel)
+        app.buttons["favorite-Fixture MP4"].tap()
         app.terminate()
         app.launch()
         jump("媒体库")
