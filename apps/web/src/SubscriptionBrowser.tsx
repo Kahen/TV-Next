@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { hlsTitleKey } from "./hlsTrackPreferences";
+import { hlsTitleKey, readTrackPreferences, saveTrackPreference } from "./hlsTrackPreferences";
 import { RequestJsonError, requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, PlaybackQuality, SubscriptionDocument } from "./api";
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
@@ -48,10 +48,16 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
   }
   const [lineFallbackNotice, setLineFallbackNotice] = useState("");
   const [episodeQuery, setEpisodeQuery] = useState("");
+  const [episodeOrderKey, setEpisodeOrderKey] = useState<string>();
   const [reverseEpisodeList, setReverseEpisodeList] = useState(false);
   const [reverseEpisodePlayback, setReverseEpisodePlayback] = useState(false);
   const reversePlaybackRef = useRef(false);
   reversePlaybackRef.current = reverseEpisodePlayback;
+  function updateEpisodeOrder(kind: "reverseEpisodeList" | "reverseEpisodePlayback", reversed: boolean) {
+    if (kind === "reverseEpisodeList") setReverseEpisodeList(reversed);
+    else { reversePlaybackRef.current = reversed; setReverseEpisodePlayback(reversed); }
+    saveTrackPreference(episodeOrderKey, kind, reversed || undefined);
+  }
   const [lastEpisode, setLastEpisode] = useState<number | null>(null);
   const [qualityState, setQualityState] = useState<{options: PlaybackQuality[]; selected: number | null; owner: EpisodeContinuation} | null>(null);
   const [qualityBusy, setQualityBusy] = useState(false);
@@ -148,12 +154,18 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     if (item.folder) { await browse(key,"category",1,item.id); return; }
     if (item.action) { await performAction({...body(key), action: item.action}); return; }
     const {controller, id} = start();
+    // A pending title must not expose the previous title's episode buttons.
+    setDetail(null);
     try {
       const result = await sourceRequest<MediaDetail>("/api/v1/subscriptions/detail", {...body(key), vodId: item.id}, controller.signal);
-      if (id === requestId.current) {
-        setDetail(result); setLine(0); setSite(key);
-        setEpisodeQuery(""); setReverseEpisodeList(false); setReverseEpisodePlayback(false); setLastEpisode(null);
-      }
+      if (id !== requestId.current || controller.signal.aborted) return;
+      const orderKey = await hlsTitleKey(doc?.content || doc?.url || "", key, result.item.id);
+      if (id !== requestId.current || controller.signal.aborted) return;
+      const saved = readTrackPreferences(orderKey);
+      setDetail(result); setLine(0); setSite(key); setEpisodeOrderKey(orderKey);
+      setEpisodeQuery(""); setLastEpisode(null);
+      setReverseEpisodeList(saved.reverseEpisodeList === true);
+      setReverseEpisodePlayback(saved.reverseEpisodePlayback === true);
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
@@ -409,8 +421,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">
         <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
         {episodes.length > 1 && <>
-          <label><input type="checkbox" checked={reverseEpisodeList} onChange={e=>setReverseEpisodeList(e.target.checked)} /> 倒序显示剧集</label>
-          <label><input type="checkbox" checked={reverseEpisodePlayback} onChange={e=>setReverseEpisodePlayback(e.target.checked)} /> 按倒序播放剧集</label>
+          <label><input type="checkbox" checked={reverseEpisodeList} onChange={e=>updateEpisodeOrder("reverseEpisodeList", e.target.checked)} /> 倒序显示剧集</label>
+          <label><input type="checkbox" checked={reverseEpisodePlayback} onChange={e=>updateEpisodeOrder("reverseEpisodePlayback", e.target.checked)} /> 按倒序播放剧集</label>
           <button disabled={busy || previousEpisode===null} onClick={()=>{if(previousEpisode!==null) void play(previousEpisode);}}>上一集</button>
           <button disabled={busy || nextEpisode===null} onClick={()=>{if(nextEpisode!==null) void play(nextEpisode);}}>下一集</button>
         </>}

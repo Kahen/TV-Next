@@ -41,3 +41,18 @@ it("rejects corrupt stored speeds and preserves audio/subtitles on rate changes"
   expect(readTrackPreferences(id)).toMatchObject({audio, subtitle: "off"});
   expect(readTrackPreferences(id).speed).toBeUndefined();
 });
+
+it("remembers each episode-order switch per title without changing media preferences", () => {
+  const a = "a".repeat(64), b = "b".repeat(64);
+  saveTrackPreference(a, "speed", 1.25);
+  saveTrackPreference(a, "reverseEpisodeList", true);
+  saveTrackPreference(a, "reverseEpisodePlayback", true);
+  saveTrackPreference(b, "reverseEpisodePlayback", true);
+  saveTrackPreference(a, "reverseEpisodeList", undefined);
+  expect(readTrackPreferences(a)).toEqual({speed: 1.25, reverseEpisodePlayback: true});
+  expect(readTrackPreferences(b)).toEqual({reverseEpisodePlayback: true});
+  localStorage.setItem("tv-next-hls-track-preferences-v1", JSON.stringify([[a, {
+    speed: 1.25, reverseEpisodeList: "true", reverseEpisodePlayback: 1
+  }]]));
+  expect(readTrackPreferences(a)).toEqual({speed: 1.25});
+});
