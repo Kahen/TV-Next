@@ -75,7 +75,7 @@ class XmltvGuideService {
         const val MAX_REQUEST_CHANNELS = 300
         private val timestampFormat = DateTimeFormatter.ofPattern("uuuuMMddHHmmss", Locale.ROOT)
             .withResolverStyle(ResolverStyle.STRICT)
-        private val xmltvTimestamp = Regex("([0-9]{12}(?:[0-9]{2})?)(?:\\s*(Z|z|UTC|GMT|[+-][0-9]{2}:?[0-9]{2}))?")
+        private val xmltvTimestamp = Regex("([0-9]{10}(?:[0-9]{2}){0,2})(?:\\s*(Z|z|UTC|GMT|[+-][0-9]{2}:?[0-9]{2}))?")
     }
 
     fun guide(request: EpgGuideRequest): EpgGuideResponse {
@@ -288,7 +288,7 @@ class XmltvGuideService {
         private fun parseTimestamp(raw: String?): Instant? {
             val match = raw?.trim()?.let(xmltvTimestamp::matchEntire) ?: return null
             val time = match.groupValues[1]
-            val date = runCatching { LocalDateTime.parse(if (time.length == 12) time + "00" else time, timestampFormat) }
+            val date = runCatching { LocalDateTime.parse(time.padEnd(14, '0'), timestampFormat) }
                 .getOrNull() ?: return null
             return when (val offset = match.groups[2]?.value) {
                 null -> date.atZone(sourceZone).toInstant()
