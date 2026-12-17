@@ -21,7 +21,7 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
     private val transport: ProviderTransport, private val m3u: PlaylistParser) {
     fun load(r: LiveImportRequest): LiveImportResponse {
         if (r.liveIndex !in 0..49) bad("Invalid liveIndex")
-        var content = r.content.ifBlank { transport.get(Subscriptions.httpUri(r.url)) }
+        var content = r.content.ifBlank { transport.get(Subscriptions.httpUri(r.url)) }.removePrefix("\uFEFF")
         var base = r.url
         var headers = emptyMap<String,String>()
         val warnings = mutableListOf<String>()
@@ -43,14 +43,14 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
             headers = jsonHeaders(live, node)
             content = if (live.path("groups").isArray && !live.path("groups").isEmpty) live.path("groups").toString() else {
                 base = live.path("url").asText("")
-                transport.get(Subscriptions.httpUri(base),headers)
+                transport.get(Subscriptions.httpUri(base),headers).removePrefix("\uFEFF")
             }
         }
         if (content.toByteArray(Charsets.UTF_8).size > 1_048_576) bad("Live playlist exceeds 1 MiB")
         if (headers.isNotEmpty()) warnings += "Live source request headers are retained; native header-dependent playback requires a media adapter."
         val channels = when {
             content.trimStart().startsWith("[") -> groups(content,warnings)
-            Regex("(?im)^[ \t]*#EXTM3U(?:[ \t]|$)").containsMatchIn(content.removePrefix("\uFEFF")) -> {
+            Regex("(?im)^[ \t]*#EXTM3U(?:[ \t]|$)").containsMatchIn(content) -> {
                 val parsed = m3u.parse(content, inheritedCatchup)
                 if (parsed.channels.any { it.headers.isNotEmpty() } ||
                     Regex("(?im)^#EXTVLCOPT|^#EXTHTTP|\\|(?:User-Agent|Referer|Cookie)").containsMatchIn(content))
@@ -105,10 +105,11 @@ class LiveSubscriptions(private val mapper: ObjectMapper, private val subscripti
         for (raw in lines) {
             val line = raw.trim()
             val split = line.indexOf(',')
-            if (line.contains("#genre#")) { group = line.substringBefore(',').trim().take(100); continue }
-            if (split < 1) continue
+            if (split < 1 || line.startsWith('#')) continue
             val name = line.substring(0,split).trim().take(200)
-            line.substring(split+1).split('#').take(20).forEach { source ->
+            val sources = line.substring(split + 1).trim()
+            if (sources.equals("#genre#", ignoreCase = true)) { group = name.take(100); continue }
+            sources.split('#', limit = 21).take(20).forEach { source ->
                 if (source.contains('|')) warnings += "Inline live headers require a media adapter."
                 val url = source.substringBefore('|').trim()
                 if (valid(url)) add(result,Channel(name,url,group,headers=LiveHeaders.inline(source.substringAfter('|',""))))
