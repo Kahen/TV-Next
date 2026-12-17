@@ -7,7 +7,8 @@ import { RequestJsonError, requestJson } from "./api";
 vi.mock("./api",async importOriginal=>({...await importOriginal<typeof import("./api")>(),requestJson:vi.fn()}));
 const request=vi.mocked(requestJson);
 const doc={content:'{"sites":[]}',url:"https://example.org/config.json",sites:[{key:"cloud",name:"Cloud",type:4,searchable:true,hidden:false,support:"http-spider"},{key:"android",name:"Android",type:3,searchable:true,hidden:false,support:"requires-spider-runtime"}],warnings:[],depots:[],liveCount:0};
-afterEach(cleanup);beforeEach(()=>{request.mockReset();});
+afterEach(() => { cleanup(); window.localStorage.clear(); });
+beforeEach(() => { request.mockReset(); });
 it("requires login before browsing a server-approved Android site",async()=>{
   request.mockResolvedValueOnce({...doc,sites:[{...doc.sites[1],support:"android-spider"}]});
   const onPlay=vi.fn();const view=render(<SubscriptionBrowser onPlay={onPlay}/>);
