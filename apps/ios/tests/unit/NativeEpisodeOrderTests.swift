@@ -43,4 +43,35 @@ final class NativeEpisodeOrderTests: XCTestCase {
         defaults.set(Data("not JSON".utf8), forKey: NativeEpisodeOrderStore.storageKey)
         XCTAssertEqual(store.order(for: titles[100]), NativeEpisodeOrder())
     }
+
+    func testRemembersUniquePlayableLineDespiteReorderingButNeverGuesses() throws {
+        func line(_ name: String, playable: Bool = true) -> NativeMediaDetail.Line {
+            NativeMediaDetail.Line(name: name, episodes: [.init(name: "Episode", playable: playable)])
+        }
+        let main = line("Primary"), alternate = line("Owned Alternate")
+        let digest = try XCTUnwrap(NativeSubscriptionLineMemory.rememberedDigest(lines: [main, alternate], index: 1))
+        XCTAssertEqual(digest.utf8.count, 64)
+        XCTAssertFalse(digest.contains("Owned"))
+        XCTAssertEqual(NativeSubscriptionLineMemory.restoredLine(lines: [alternate, main], digest: digest), 0)
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredLine(lines: [main, line("Other")], digest: digest))
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredLine(lines: [alternate, line(alternate.name, playable: false)], digest: digest))
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredLine(lines: [main, line(alternate.name, playable: false)], digest: digest))
+        XCTAssertNil(NativeSubscriptionLineMemory.rememberedDigest(lines: [main, line("   ")], index: 1))
+    }
+
+    func testLinePreferenceRoundTripsIndependentlyOfOrderSwitches() throws {
+        let suite = "episode-line-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let title = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "site", title: "title"))
+        let store = NativeEpisodeOrderStore(defaults: defaults)
+        let digest = String(repeating: "a", count: 64)
+        store.save(NativeEpisodeOrder(reversePlayback: true, lastLineDigest: digest), for: title)
+        var state = NativeEpisodeOrderStore(defaults: defaults).order(for: title)
+        XCTAssertEqual(state.lastLineDigest, digest)
+        state.lastLineDigest = nil
+        store.save(state, for: title)
+        XCTAssertTrue(store.order(for: title).reversePlayback)
+        XCTAssertNil(store.order(for: title).lastLineDigest)
+    }
 }

@@ -1,11 +1,45 @@
+import CryptoKit
 import Foundation
 
 struct NativeEpisodeOrder: Codable, Equatable {
     var reverseList = false
     var reversePlayback = false
+    var lastLineDigest: String?
 }
 
-/// Device-local and bounded. Store only the existing hashed title identity and the switches.
+/// A display label is usable only when it uniquely identifies a playable line.
+enum NativeSubscriptionLineMemory {
+    private static func name(_ line: NativeMediaDetail.Line) -> String? {
+        let value = line.name.precomposedStringWithCanonicalMapping
+        guard value.utf8.count <= 160,
+              !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return value
+    }
+
+    private static func digest(_ name: String) -> String {
+        SHA256.hash(data: Data(("tv-next-subscription-line-v1:" + name).utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func rememberedDigest(lines: [NativeMediaDetail.Line], index: Int) -> String? {
+        guard (2...64).contains(lines.count), lines.indices.contains(index),
+              lines[index].episodes.contains(where: { $0.playable }),
+              let label = name(lines[index]),
+              lines.lazy.filter({ name($0) == label }).prefix(2).count == 1 else { return nil }
+        return digest(label)
+    }
+
+    static func restoredLine(lines: [NativeMediaDetail.Line], digest expected: String?) -> Int? {
+        guard let expected, (2...64).contains(lines.count) else { return nil }
+        guard let index = lines.firstIndex(where: { line in
+            name(line).map { digest($0) == expected } == true
+        }), rememberedDigest(lines: lines, index: index) == expected else { return nil }
+        return index
+    }
+}
+
+/// Device-local and bounded. Stores only hashed title/line identities and the order switches.
 struct NativeEpisodeOrderStore {
     static let storageKey = "tv-next-subscription-episode-order-v1"
     private let defaults: UserDefaults
@@ -30,7 +64,8 @@ struct NativeEpisodeOrderStore {
               let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
         var seen = Set<String>()
         return Array(entries.reversed().filter {
-            Self.validDigest($0.digest) && $0.order != NativeEpisodeOrder() && seen.insert($0.digest).inserted
+            Self.validDigest($0.digest) && ($0.order.lastLineDigest.map(Self.validDigest) ?? true)
+                && $0.order != NativeEpisodeOrder() && seen.insert($0.digest).inserted
         }.prefix(100).reversed())
     }
 
@@ -40,7 +75,7 @@ struct NativeEpisodeOrderStore {
     }
 
     func save(_ order: NativeEpisodeOrder, for title: NativePlaybackSpeedTitle?) {
-        guard let title else { return }
+        guard let title, order.lastLineDigest.map(Self.validDigest) ?? true else { return }
         var entries = read().filter { $0.digest != title.digest }
         if order != NativeEpisodeOrder() {
             entries.append(Entry(digest: title.digest, order: order))

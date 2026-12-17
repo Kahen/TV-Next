@@ -388,11 +388,12 @@ struct SubscriptionSection: View {
             let result: NativeMediaDetail = try await api.request("subscriptions/detail",body:r)
             guard generation == id, !Task.isCancelled else { return }
             switchDetailSite(targetKey)
-            detail = result; line = 0; lastPlayedEpisode = nil; ownedPlaybackGeneration = nil; episodeQuery = ""
+            detail = result; lastPlayedEpisode = nil; ownedPlaybackGeneration = nil; episodeQuery = ""
             let orderTitle = NativePlaybackSpeedTitle(subscription: r.content.isEmpty ? r.url : r.content,
                                                       site: targetKey, title: result.item.id)
             episodeOrderTitle = orderTitle
             episodeOrder = episodeOrderStore.order(for: orderTitle)
+            line = NativeSubscriptionLineMemory.restoredLine(lines: result.lines, digest: episodeOrder.lastLineDigest) ?? 0
             retryAction = nil
             actionResult = nil
         }
@@ -515,6 +516,11 @@ struct SubscriptionSection: View {
             let chosen = detail.lines[destination.line].episodes[destination.episode]
             let playbackTitle = NativeFongMiEpisodeTitle.compose(series: detail.item.name, episode: chosen.name)
             guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner ?? lineOwner) else { return }
+            let rememberedLine = NativeSubscriptionLineMemory.rememberedDigest(lines: detail.lines, index: destination.line)
+            if episodeOrder.lastLineDigest != rememberedLine {
+                episodeOrder.lastLineDigest = rememberedLine
+                episodeOrderStore.save(episodeOrder, for: speedTitle)
+            }
             if destination.line != selectedLine {
                 line = destination.line
                 lineFallbackNotice = "原线路解析失败，已切换到：" + detail.lines[destination.line].name
