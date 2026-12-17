@@ -170,7 +170,7 @@ struct ContentView: View {
                     importSection.id("import")
                     HomeServerSection(serverURL:$serverURL,library:library,onSessionChange:{ homeSession=$0;remote.configure($0,server:$1);library.configureRelay(server:$1,session:$0) },remoteState:remote.state).id("home-server")
                     EpgSection(serverURL:serverURL,session:homeSession,channels:library.channels,playbackGeneration:library.playbackGeneration,
-                               suggestion:library.playlistGuideSuggestion) { library.play($0) }
+                               suggestion:library.playlistGuideSuggestion, timeZoneSuggestion:library.playlistTimeZoneSuggestion) { library.play($0) }
                         .id(serverURL+"|"+(homeSession?.token ?? ""))
                     ConfigPreviewSection().id("config")
                     CloudSection(serverURL: serverURL) { library.play($0) }.id("cloud")
@@ -196,7 +196,7 @@ struct ContentView: View {
                         return library.playbackGeneration
                     }, activePlaybackGeneration: { library.playbackGeneration },
                        activePlayerItem: { library.player.currentItem },
-                       onImport: { channels, suggestion in library.importChannels(channels, epgSuggestion: suggestion) }).id("subscription")
+                       onImport: { channels, suggestion, zone in library.importChannels(channels, epgSuggestion: suggestion, epgTimeZoneSuggestion: zone) }).id("subscription")
                     MediaCatalogSection { channel in
                         errorMessage = nil
                         captionFileName = nil
