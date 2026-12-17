@@ -143,6 +143,30 @@ class XmltvGuideTest {
     }
 
     @Test
+    fun infersOnlyMissingStopsFromNextDistinctStartOnTheSameChannel() {
+        val feed = """<tv>
+          <programme channel="one" start="202610200650UTC"><title>No later start</title></programme>
+          <programme channel="one" start="202610200500UTC" stop="202610200540UTC"><title>Explicit end</title></programme>
+          <programme channel="one" start="202610201200"><title>Local first</title></programme>
+          <programme channel="two" start="202610200330UTC" stop="202610200400UTC"><title>Other channel</title></programme>
+          <programme channel="one" start="202610200300UTC" stop=""><title>Same start</title></programme>
+          <programme channel="one" start="202610200400UTC" stop="invalid"><title>Bad stop</title></programme>
+          <programme channel="one" start="202610200420UTC" stop="202610200419UTC"><title>Backwards stop</title></programme>
+        </tv>"""
+        val request = EpgGuideRequest(xml = feed, channels = listOf(EpgChannelRequest("one")),
+            at = "2026-10-20T03:30:00Z", sourceTimeZone = "Asia/Tokyo", pastHours = 6)
+        val current = service.guide(request).channels.single()
+        assertEquals("Local first", current.current?.title)
+        assertEquals("2026-10-20T05:00:00Z", current.current?.stop)
+        assertEquals(listOf("Explicit end"), current.upcoming.map { it.title })
+        assertEquals("2026-10-20T05:40:00Z", current.upcoming.single().stop)
+        val historical = service.guide(request.copy(at = "2026-10-20T05:45:00Z")).channels.single()
+        assertEquals(listOf("Explicit end", "Local first", "Same start"), historical.previous.map { it.title })
+        assertEquals(listOf("2026-10-20T05:00:00Z", "2026-10-20T05:00:00Z"),
+            historical.previous.drop(1).map { it.stop })
+    }
+
+    @Test
     fun ambiguousDisplayNamesDoNotAssociateWrongChannels() {
         val feed = """<tv><channel id="a"><display-name>Same</display-name></channel>
           <channel id="b"><display-name> SAME </display-name></channel>
