@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.use({serviceWorkers:"block"});
-test("restores the previously resolved line after a reload and provider reordering", async ({page}) => {
+test("offers the previous episode after a reload and reordering of lines and episodes", async ({page}) => {
   const item = {id:"owned-show",name:"Owned route series"};
   const primary = {name:"Primary route",episodes:[{name:"Primary episode",playable:true}]};
   const spare = {name:"Spare route",episodes:[{name:"Spare episode",playable:true}]};
@@ -17,7 +17,7 @@ test("restores the previously resolved line after a reload and provider reorderi
       case "detail": return route.fulfill({json:{item,lines:order}});
       case "play":
         playbackRequests += 1;
-        expect(route.request().postDataJSON()).toMatchObject({lineIndex:2,episodeIndex:0});
+        expect(route.request().postDataJSON()).toMatchObject(playbackRequests === 1 ? {lineIndex:2,episodeIndex:0} : {lineIndex:1,episodeIndex:1});
         return route.fulfill({json:{url:"http://127.0.0.1:8765/fixture.mp4",name:"Remembered episode",lineName:remembered.name}});
       default: return route.fulfill({status:404});
     }
@@ -35,10 +35,16 @@ test("restores the previously resolved line after a reload and provider reorderi
   // The player header also contains a format badge, so assert the title within it.
   await expect(page.locator(".player-header")).toContainText(`${item.name} · Remembered episode`);
   await expect(page.getByRole("button",{name:"Remembered episode",exact:true})).toHaveAttribute("aria-pressed","true");
-  order = [primary,remembered,spare];
+  order = [primary,{...remembered,episodes:[{name:"New first episode",playable:true},...remembered.episodes]},spare];
   await page.reload();
   await openTitle();
   await expect(page.getByRole("button",{name:remembered.name,exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByRole("button",{name:"Remembered episode",exact:true})).toBeVisible();
+  const resume = page.getByRole("button",{name:"打开上次选集：Remembered episode",exact:true});
+  await expect(resume).toBeVisible();
   expect(playbackRequests).toBe(1);
+  await resume.click();
+  await expect(page.getByRole("button",{name:"Remembered episode",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(resume).toHaveCount(0);
+  expect(playbackRequests).toBe(2);
 });

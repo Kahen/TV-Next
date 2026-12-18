@@ -702,7 +702,11 @@ it("remembers a subscription title's speed across episodes but not for another t
   expect(video.playbackRate).toBe(1.5);
   expect(video.defaultPlaybackRate).toBe(1.5);
   const persisted = localStorage.getItem("tv-next-hls-track-preferences-v1");
-  expect(JSON.parse(persisted ?? "null")).toEqual([[expect.stringMatching(/^[a-f0-9]{64}$/), {speed: 1.5}]]);
+  expect(JSON.parse(persisted ?? "null")).toEqual([[expect.stringMatching(/^[a-f0-9]{64}$/), {
+    speed: 1.5,
+    lastLineDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    lastEpisodeDigest: expect.stringMatching(/^[a-f0-9]{64}$/)
+  }]]);
   fireEvent.click(screen.getByRole("button", {name: "Episode 2"}));
   await screen.findByText(titles[0].name + " · Episode 2");
   expect(speed().value).toBe("1.5");
