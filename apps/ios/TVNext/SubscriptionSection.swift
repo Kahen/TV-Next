@@ -5,7 +5,7 @@ import AVFoundation
 struct SubscriptionSection: View {
     let serverURL: String
     var session: NativeHomeSession? = nil
-    let onPlay: (NativeMediaPlayback, String, NativeDanmakuSearchRequest?, NativePlaybackSpeedTitle?, Int?) -> Int?
+    let onPlay: (NativeMediaPlayback, String, NativeDanmakuSearchRequest?, NativePlaybackSpeedTitle?, Int?, Bool) -> Int?
     /// Track ownership before a relayed player item is ready.
     let activePlaybackGeneration: () -> Int
     let activePlayerItem: () -> AVPlayerItem?
@@ -473,12 +473,13 @@ struct SubscriptionSection: View {
         if let matchingEpisode, let lineOwner { play(matchingEpisode, lineOwner: lineOwner) }
     }
 
-    private func play(_ index: Int, quality: NativePlaybackQuality? = nil, lineOwner: Int? = nil) {
+    private func play(_ index: Int, quality: NativePlaybackQuality? = nil, lineOwner: Int? = nil, restart: Bool = false) {
+        if restart, lineOwner == nil || lineOwner != ownedPlaybackGeneration { return }
         if let lineOwner, lineOwner != activePlaybackGeneration() { return }
         let qualityOwner = quality == nil ? nil : ownedPlaybackGeneration
         if let quality {
             guard !busy, let qualityOwner, qualityOwner == activePlaybackGeneration(),
-                  lastPlayedEpisode == index, quality.index != selectedQualityIndex,
+                  lastPlayedEpisode == index, (restart ? quality.index == selectedQualityIndex : quality.index != selectedQualityIndex),
                   qualityChoices.contains(quality) else { return }
         }
         guard let detail, detail.lines.indices.contains(line),
@@ -524,7 +525,7 @@ struct SubscriptionSection: View {
                                                      site: r.siteKey, title: detail.item.id)
             let chosen = detail.lines[destination.line].episodes[destination.episode]
             let playbackTitle = NativeFongMiEpisodeTitle.compose(series: detail.item.name, episode: chosen.name)
-            guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner ?? lineOwner) else { return }
+            guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner ?? lineOwner, restart) else { return }
             let rememberedLine = NativeSubscriptionLineMemory.rememberedDigest(lines: detail.lines, index: destination.line)
             let episodeDigest = NativeSubscriptionLineMemory.rememberedEpisode(
                 episodes: detail.lines[destination.line].episodes, index: destination.episode,
@@ -723,10 +724,15 @@ struct SubscriptionSection: View {
                 }
                 .disabled(busy || NativeEpisodeNavigation.firstPlayable(playable) == nil)
                 .accessibilityIdentifier("restart-subscription-line")
-                Button("重播当前集") {
-                    if let index = NativeEpisodeNavigation.replayIndex(lastPlayedEpisode, playable: playable) { play(index) }
+                let replay = NativeEpisodeNavigation.ownedReplayIndex(lastPlayedEpisode, playable: playable,
+                    owner: ownedPlaybackGeneration, active: activePlaybackGeneration())
+                Button("从头重播当前集") {
+                    if let replay, let owner = ownedPlaybackGeneration {
+                        let quality = qualityChoices.first { $0.index == selectedQualityIndex }
+                        play(replay, quality: quality, lineOwner: owner, restart: true)
+                    }
                 }
-                .disabled(busy || NativeEpisodeNavigation.replayIndex(lastPlayedEpisode, playable: playable) == nil)
+                .disabled(busy || replay == nil)
                 .accessibilityIdentifier("replay-subscription-episode")
             }
             HStack {

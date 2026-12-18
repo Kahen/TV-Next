@@ -11,6 +11,11 @@ enum NativeEpisodeNavigation {
         return current
     }
 
+    static func ownedReplayIndex(_ current: Int?, playable: [Bool], owner: Int?, active: Int) -> Int? {
+        guard ownsPlayback(owner, current: active) else { return nil }
+        return replayIndex(current, playable: playable)
+    }
+
     /// A request owns its playback generation even while a relay is still loading.
     static func ownsPlayback(_ requested: Int?, current: Int) -> Bool {
         guard let requested else { return false }

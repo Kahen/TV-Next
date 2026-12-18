@@ -734,6 +734,8 @@ final class MediaLibraryStore: ObservableObject {
     struct PlaybackHandoff {
         let position: Double?
         let shouldPlay: Bool
+
+        static let restart = Self(position: 0, shouldPlay: true)
     }
 
     func capturePlaybackHandoff() -> PlaybackHandoff {

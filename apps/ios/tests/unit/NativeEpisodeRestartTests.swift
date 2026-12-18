@@ -19,4 +19,11 @@ final class NativeEpisodeRestartTests: XCTestCase {
         XCTAssertNil(NativeEpisodeNavigation.replayIndex(2, playable: [true]))
         XCTAssertNil(NativeEpisodeNavigation.replayIndex(0, playable: [false, true]))
     }
+
+    func testRestartRequiresCurrentOwnership() {
+        XCTAssertEqual(NativeEpisodeNavigation.ownedReplayIndex(1, playable: [false, true], owner: 3, active: 3), 1)
+        XCTAssertNil(NativeEpisodeNavigation.ownedReplayIndex(1, playable: [false, true], owner: 3, active: 4))
+        XCTAssertNil(NativeEpisodeNavigation.ownedReplayIndex(1, playable: [false, true], owner: nil, active: 3))
+        XCTAssertNil(NativeEpisodeNavigation.ownedReplayIndex(0, playable: [false, true], owner: 3, active: 3))
+    }
 }
