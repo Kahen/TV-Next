@@ -54,7 +54,7 @@ export function nextSubscriptionLine(
 /** Keep only unique playable labels, never persisted strings or provider indices. */
 export async function subscriptionLineDigests(title: string | undefined,
   lines: readonly {name: string; episodes: readonly Episode[]}[]): Promise<ReadonlyMap<number, string>> {
-  if (!title || lines.length < 2 || lines.length > 64) return new Map();
+  if (!title || lines.length > 64) return new Map();
   const encoder = new TextEncoder();
   const names = lines.map(line => {
     if (typeof line.name !== "string" || line.name.length > 160) return "";
@@ -74,4 +74,33 @@ export async function subscriptionLineDigests(title: string | undefined,
 export function restoredSubscriptionLine(digests: ReadonlyMap<number, string>, saved: string | undefined): number {
   if (saved) for (const [index, digest] of digests) if (digest === saved) return index;
   return 0;
+}
+
+
+function resumableEpisodeNames(episodes: readonly Episode[]) {
+  if (episodes.length > 512) return [];
+  const encoder = new TextEncoder();
+  const names = episodes.map(episode => {
+    if (typeof episode.name !== "string" || episode.name.length > 160) return "";
+    const name = episode.name.normalize("NFC").trim();
+    return encoder.encode(name).length <= 160 && !/[\x00-\x1f\x7f-\x9f]/.test(name) ? name : "";
+  });
+  const count = new Map<string, number>();
+  for (const name of names) count.set(name, (count.get(name) ?? 0) + 1);
+  return names.map((name, index) => episodes[index].playable && count.get(name) === 1 ? name : "");
+}
+
+/** Match by a unique usable label scoped to the exact title and stable line. */
+export async function subscriptionEpisodeDigest(lineDigest: string | undefined, episodes: readonly Episode[], index: number) {
+  if (!lineDigest || !episodes[index]?.playable) return;
+  const name = resumableEpisodeNames(episodes)[index];
+  if (name) return hlsTitleKey(lineDigest, "subscription-episode-v1", name);
+}
+
+export async function restoredSubscriptionEpisode(lineDigest: string | undefined, episodes: readonly Episode[], saved: string | undefined) {
+  if (!lineDigest || !saved) return null;
+  const names = resumableEpisodeNames(episodes);
+  const candidates = await Promise.all(names.map(name => name ? hlsTitleKey(lineDigest, "subscription-episode-v1", name) : undefined));
+  const index = candidates.indexOf(saved);
+  return index < 0 ? null : index;
 }

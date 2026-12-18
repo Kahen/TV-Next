@@ -3,7 +3,7 @@ import { hlsTitleKey, readTrackPreferences, saveTrackPreference } from "./hlsTra
 import { RequestJsonError, requestJson, supportedSubscriptionSite } from "./api";
 import type { Channel, MediaDetail, MediaItem, MediaPage, MediaPlayback, PlaybackQuality, SubscriptionDocument } from "./api";
 import type { EpisodeContinuation } from "./subscriptionEpisodes";
-import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, nextSubscriptionLine, restoredSubscriptionLine, subscriptionLineDigests, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
+import { adjacentSubscriptionEpisode, matchingSubscriptionEpisode, nextSubscriptionLine, restoredSubscriptionEpisode, restoredSubscriptionLine, subscriptionEpisodeDigest, subscriptionLineDigests, visibleSubscriptionEpisodes } from "./subscriptionEpisodes";
 import { MAX_SUBSCRIPTION_PAGE, subscriptionPageNumber } from "./subscriptionPagination";
 import { initialSiteFilters } from "./subscriptionFilters";
 import { retryFailedSearchSites, searchAcrossSites, searchAlternateSites } from "./crossSiteSearch";
@@ -60,6 +60,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     saveTrackPreference(episodeOrderKey, kind, reversed || undefined);
   }
   const [lastEpisode, setLastEpisode] = useState<number | null>(null);
+  const [savedEpisode, setSavedEpisode] = useState<{line: number; index: number} | null>(null);
   const [qualityState, setQualityState] = useState<{options: PlaybackQuality[]; selected: number | null; owner: EpisodeContinuation} | null>(null);
   const [qualityBusy, setQualityBusy] = useState(false);
   const qualityRequest = useRef<AbortController | null>(null);
@@ -165,7 +166,11 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       const digests = await subscriptionLineDigests(orderKey, result.lines);
       if (id !== requestId.current || controller.signal.aborted) return;
       const saved = readTrackPreferences(orderKey);
-      setDetail(result); setLine(restoredSubscriptionLine(digests, saved.lastLineDigest)); setSite(key);
+      const restoredLine = restoredSubscriptionLine(digests, saved.lastLineDigest);
+      const restoredEpisode = await restoredSubscriptionEpisode(digests.get(restoredLine), result.lines[restoredLine]?.episodes ?? [], saved.lastEpisodeDigest);
+      if (id !== requestId.current || controller.signal.aborted) return;
+      setSavedEpisode(restoredEpisode === null ? null : {line: restoredLine, index: restoredEpisode});
+      setDetail(result); setLine(restoredLine); setSite(key);
       setEpisodeOrderKey(orderKey); setLineDigests(digests);
       setEpisodeQuery(""); setLastEpisode(null);
       setReverseEpisodeList(saved.reverseEpisodeList === true);
@@ -232,6 +237,9 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       if (id !== requestId.current || signal.aborted) return;
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
       if (id !== requestId.current || signal.aborted) return;
+      const episodeDigest = await subscriptionEpisodeDigest(lineDigests.get(destination.lineIndex),
+        detail.lines[destination.lineIndex].episodes, destination.episodeIndex);
+      if (id !== requestId.current || signal.aborted) return;
       if (options.fromOwner) {
         // Resolution can take seconds. Take the old video's clock and paused
         // state at handoff, not at the instant the user clicked the line.
@@ -245,6 +253,9 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       } else {
         acceptPlayback(p, destination.episodeIndex, destination.lineIndex, titleKey, id, controller, options);
       }
+      if (readTrackPreferences(titleKey).lastEpisodeDigest !== episodeDigest)
+        saveTrackPreference(titleKey, "lastEpisodeDigest", episodeDigest);
+      setSavedEpisode(episodeDigest ? {line: destination.lineIndex, index: destination.episodeIndex} : null);
       if (switched) {
         setLine(destination.lineIndex);
         setLineFallbackNotice("原线路解析失败，已切换到：" + detail.lines[destination.lineIndex].name);
@@ -425,6 +436,10 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
       {lineFallbackNotice && <p role="status">{lineFallbackNotice}</p>}
       <div className="media-controls">{detail.lines.map((l,i)=><button key={i} disabled={busy}
         onClick={()=>changeLine(i)} aria-pressed={line===i}>{l.name}</button>)}</div>
+      {savedEpisode?.line === line && lastEpisode === null && episodes[savedEpisode.index]?.playable &&
+        <button disabled={busy} onClick={() => void play(savedEpisode.index)}>
+          打开上次选集：{episodes[savedEpisode.index].name}
+        </button>}
       {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">
         <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
         {episodes.length > 1 && <>
