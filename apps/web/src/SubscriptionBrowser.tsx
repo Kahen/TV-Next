@@ -178,7 +178,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     } catch (e) { if (id === requestId.current && !controller.signal.aborted) setError(e instanceof Error ? e.message : "详情加载失败"); }
     finally { if (id === requestId.current) setBusy(false); }
   }
-  type PlaybackOptions = {lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean; resumeAt?: number; fromOwner?: EpisodeContinuation};
+  type PlaybackOptions = {lineIndex?: number; playbackSignal?: AbortSignal; startAutomatically?: boolean; skipSavedPosition?: boolean; resumeAt?: number; fromOwner?: EpisodeContinuation; quality?: PlaybackQuality};
   function acceptPlayback(p: MediaPlayback, index: number, lineIndex: number, titleKey: string | undefined,
     id: number, controller: AbortController, options: PlaybackOptions) {
     const lineEpisodes = detail?.lines[lineIndex]?.episodes ?? [];
@@ -218,14 +218,14 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
     const signal = playbackSignal ? AbortSignal.any([controller.signal, playbackSignal]) : controller.signal;
     try {
       const resolve = (lineIndex: number, episodeIndex: number) => sourceRequest<MediaPlayback>(
-        "/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex, episodeIndex}, signal);
+        "/api/v1/subscriptions/play", {...body(), vodId: detail.item.id, lineIndex, episodeIndex, ...(options.quality && {quality: options.quality})}, signal);
       let destination = {lineIndex, episodeIndex: index};
       let switched = false;
       let p: MediaPlayback;
       try {
         p = await resolve(lineIndex, index);
       } catch (error) {
-        if (!autoLineFallbackRef.current || doc?.sites.find(site => site.key === siteKey)?.changeable === false ||
+        if (options.quality || !autoLineFallbackRef.current || doc?.sites.find(site => site.key === siteKey)?.changeable === false ||
             signal.aborted || id !== requestId.current || !(error instanceof RequestJsonError) ||
             ![502, 504].includes(error.status)) throw error;
         const fallback = nextSubscriptionLine(detail.lines, lineIndex, detail.lines[lineIndex].episodes[index].name);
@@ -235,6 +235,7 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         switched = true;
       }
       if (id !== requestId.current || signal.aborted) return;
+      if (options.quality && p.selectedQualityIndex !== options.quality.index) throw new Error("站点未返回所选清晰度。");
       const titleKey = await hlsTitleKey(doc?.content || doc?.url || "", siteKey, detail.item.id);
       if (id !== requestId.current || signal.aborted) return;
       const episodeDigest = await subscriptionEpisodeDigest(lineDigests.get(destination.lineIndex),
@@ -293,6 +294,13 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         setQualityBusy(false);
       }
     }
+  }
+  function replayCurrentEpisode() {
+    const continuation = latestContinuation.current;
+    const owner = continuation ? getPlaybackOwner?.(continuation) : undefined;
+    if (busy || qualityBusy || lastEpisode === null || !owner || owner.signal.aborted) return;
+    const quality = activeQuality?.options.find(choice => choice.index === activeQuality.selected);
+    void play(lastEpisode, {playbackSignal: owner.signal, startAutomatically: true, skipSavedPosition: true, resumeAt: 0, quality});
   }
   function changeLine(lineIndex: number) {
     if (!detail || busy || lineIndex === line) return;
@@ -440,6 +448,8 @@ export default function SubscriptionBrowser({onPlay, onImport, session, getPlayb
         <button disabled={busy} onClick={() => void play(savedEpisode.index)}>
           打开上次选集：{episodes[savedEpisode.index].name}
         </button>}
+      {lastEpisode !== null && latestContinuation.current && getPlaybackOwner?.(latestContinuation.current) &&
+        <button disabled={busy || qualityBusy} onClick={replayCurrentEpisode}>从头重播当前集</button>}
       {(episodes.length > 1 || episodeQuery !== "") && <div className="media-controls">
         <label>筛选剧集 <input type="search" value={episodeQuery} onChange={e=>setEpisodeQuery(e.target.value)} /></label>
         {episodes.length > 1 && <>
