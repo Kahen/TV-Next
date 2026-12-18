@@ -678,3 +678,38 @@ it("passes live-source timezone metadata without requiring an XMLTV URL", async 
   fireEvent.click(await screen.findByRole("button", {name: "导入直播源 1"}));
   await waitFor(() => expect(onImport).toHaveBeenCalledWith(channels, undefined, "Asia/Shanghai"));
 });
+
+it.each([false, true])("replays the current owned episode at zero while keeping quality (explicit quality: %s)", async withQuality => {
+  const item = {id:"replay-show",name:"Replay fixture title"};
+  const episodes = [{name:"Earlier episode",playable:true},{name:"Replay this episode",playable:true}];
+  const attempted: {lineIndex:number; episodeIndex:number; quality?: {index:number; name:string}}[] = [];
+  const choices = [{index:0,name:"Standard"},{index:1,name:"High"}];
+  request.mockImplementation(async (path, raw) => {
+    if (path.endsWith("/load")) return doc;
+    if (path.endsWith("/home")) return {categories:[],items:[item],page:1,hasMore:false};
+    if (path.endsWith("/detail")) return {item,lines:[{name:"Primary",episodes}]};
+    const {lineIndex, episodeIndex, quality} = raw as typeof attempted[number];
+    attempted.push({lineIndex,episodeIndex,...(quality && {quality})});
+    return {url:"https://example.org/fixture.mp4",name:episodes[episodeIndex].name,lineName:"Primary", ...(withQuality && {qualities:choices,selectedQualityIndex:1})};
+  });
+  const onPlay = vi.fn();
+  const owner = new AbortController();
+  const getPlaybackOwner = () => owner.signal.aborted ? undefined : {signal:owner.signal, playing:false};
+  const view = render(<SubscriptionBrowser onPlay={onPlay} getPlaybackOwner={getPlaybackOwner}/>);
+  fireEvent.click(screen.getByText("加载订阅"));
+  fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
+  fireEvent.click(await screen.findByRole("button",{name:item.name}));
+  const replayLabel = "从头重播当前集";
+  const episode = await screen.findByRole("button",{name:episodes[1].name});
+  expect(screen.queryByRole("button",{name:replayLabel})).toBeNull();
+  fireEvent.click(episode);
+  fireEvent.click(await screen.findByRole("button",{name:replayLabel}));
+  await waitFor(()=>expect(onPlay).toHaveBeenCalledTimes(2));
+  expect(attempted).toEqual([{lineIndex:0,episodeIndex:1},{lineIndex:0,episodeIndex:1,...(withQuality && {quality:choices[1]})}]);
+  expect(onPlay.mock.calls[0][2]).toMatchObject({startAutomatically:false});
+  expect(onPlay.mock.calls[1][2]).toMatchObject({startAutomatically:true,skipSavedPosition:true,resumeAt:0});
+  owner.abort();
+  view.rerender(<SubscriptionBrowser onPlay={onPlay} getPlaybackOwner={getPlaybackOwner}/>);
+  expect(screen.queryByRole("button",{name:replayLabel})).toBeNull();
+  expect(attempted).toHaveLength(2);
+});
