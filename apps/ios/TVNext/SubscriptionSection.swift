@@ -50,6 +50,7 @@ struct SubscriptionSection: View {
     @State private var selectedQualityIndex: Int?
     @State private var episodeQuery = ""
     @State private var episodeOrder = NativeEpisodeOrder()
+    @State private var rememberedEpisode: (line: Int, index: Int)?
     @State private var episodeOrderTitle: NativePlaybackSpeedTitle?
     private let episodeOrderStore = NativeEpisodeOrderStore()
     @State private var error: String?
@@ -394,6 +395,14 @@ struct SubscriptionSection: View {
             episodeOrderTitle = orderTitle
             episodeOrder = episodeOrderStore.order(for: orderTitle)
             line = NativeSubscriptionLineMemory.restoredLine(lines: result.lines, digest: episodeOrder.lastLineDigest) ?? 0
+            rememberedEpisode = nil
+            if result.lines.indices.contains(line),
+               let index = NativeSubscriptionLineMemory.restoredEpisode(
+                   episodes: result.lines[line].episodes, title: orderTitle,
+                   line: NativeSubscriptionLineMemory.rememberedDigest(lines: result.lines, index: line),
+                   digest: episodeOrder.lastEpisodeDigest) {
+                rememberedEpisode = (line: line, index: index)
+            }
             retryAction = nil
             actionResult = nil
         }
@@ -517,10 +526,15 @@ struct SubscriptionSection: View {
             let playbackTitle = NativeFongMiEpisodeTitle.compose(series: detail.item.name, episode: chosen.name)
             guard let committed = onPlay(result, playbackTitle, search, speedTitle, qualityOwner ?? lineOwner) else { return }
             let rememberedLine = NativeSubscriptionLineMemory.rememberedDigest(lines: detail.lines, index: destination.line)
-            if episodeOrder.lastLineDigest != rememberedLine {
+            let episodeDigest = NativeSubscriptionLineMemory.rememberedEpisode(
+                episodes: detail.lines[destination.line].episodes, index: destination.episode,
+                title: speedTitle, line: rememberedLine)
+            if episodeOrder.lastLineDigest != rememberedLine || episodeOrder.lastEpisodeDigest != episodeDigest {
                 episodeOrder.lastLineDigest = rememberedLine
+                episodeOrder.lastEpisodeDigest = episodeDigest
                 episodeOrderStore.save(episodeOrder, for: speedTitle)
             }
+            rememberedEpisode = episodeDigest == nil ? nil : (line: destination.line, index: destination.episode)
             if destination.line != selectedLine {
                 line = destination.line
                 lineFallbackNotice = "原线路解析失败，已切换到：" + detail.lines[destination.line].name
@@ -744,6 +758,14 @@ struct SubscriptionSection: View {
                 }
             }
             let episodes = detail.lines[line].episodes
+            if lastPlayedEpisode == nil, let rememberedEpisode, rememberedEpisode.line == line,
+               episodes.indices.contains(rememberedEpisode.index), episodes[rememberedEpisode.index].playable {
+                Button("打开上次选集：" + episodes[rememberedEpisode.index].name) {
+                    play(rememberedEpisode.index)
+                }
+                .disabled(busy)
+                .accessibilityIdentifier("resume-subscription-episode")
+            }
             TextField("筛选当前线路的剧集", text: $episodeQuery)
                 .textFieldStyle(.roundedBorder)
                 .accessibilityIdentifier("fongmi-episode-filter")

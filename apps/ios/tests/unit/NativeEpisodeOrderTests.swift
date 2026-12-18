@@ -74,4 +74,54 @@ final class NativeEpisodeOrderTests: XCTestCase {
         XCTAssertTrue(store.order(for: title).reversePlayback)
         XCTAssertNil(store.order(for: title).lastLineDigest)
     }
+
+    func testEpisodeMemoryTracksLabelsAcrossReorderingAndRejectsAmbiguity() throws {
+        let title = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "site", title: "one"))
+        let other = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "site", title: "two"))
+        let first = NativeMediaDetail.Episode(name: "First", playable: true)
+        let last = NativeMediaDetail.Episode(name: "Last Episode", playable: true)
+        let unavailable = NativeMediaDetail.Episode(name: "  Last Episode ", playable: false)
+        let line = try XCTUnwrap(NativeSubscriptionLineMemory.rememberedDigest(lines: [
+            .init(name: "Main", episodes: [first, last])
+        ], index: 0))
+        let saved = try XCTUnwrap(NativeSubscriptionLineMemory.rememberedEpisode(
+            episodes: [first, last], index: 1, title: title, line: line))
+        XCTAssertEqual(saved.utf8.count, 64)
+        XCTAssertEqual(NativeSubscriptionLineMemory.restoredEpisode(
+            episodes: [last, first], title: title, line: line, digest: saved), 0)
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredEpisode(
+            episodes: [last], title: other, line: line, digest: saved))
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredEpisode(
+            episodes: [last], title: title, line: String(repeating: "a", count: 64), digest: saved))
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredEpisode(
+            episodes: [first], title: title, line: line, digest: saved))
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredEpisode(
+            episodes: [unavailable, last], title: title, line: line, digest: saved))
+        XCTAssertNil(NativeSubscriptionLineMemory.restoredEpisode(
+            episodes: [unavailable], title: title, line: line, digest: saved))
+        XCTAssertNil(NativeSubscriptionLineMemory.rememberedEpisode(
+            episodes: [last] + Array(repeating: first, count: 512), index: 0, title: title, line: line))
+    }
+
+    func testEpisodeDigestRoundTripsAndValidatesWithoutReplacingOtherPreferences() throws {
+        let suite = "episode-memory-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let title = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "site", title: "one"))
+        let line = String(repeating: "a", count: 64)
+        let episode = String(repeating: "b", count: 64)
+        let store = NativeEpisodeOrderStore(defaults: defaults)
+        let state = NativeEpisodeOrder(reverseList: true, lastLineDigest: line, lastEpisodeDigest: episode)
+        store.save(state, for: title)
+        XCTAssertEqual(NativeEpisodeOrderStore(defaults: defaults).order(for: title), state)
+        var invalid = state
+        invalid.lastEpisodeDigest = "not a digest"
+        store.save(invalid, for: title)
+        XCTAssertEqual(store.order(for: title), state)
+        let key = NativeEpisodeOrderStore.storageKey
+        let data = try XCTUnwrap(defaults.data(forKey: key))
+        let json = try XCTUnwrap(String(data: data, encoding: .utf8))
+        defaults.set(Data(json.replacingOccurrences(of: episode, with: "invalid").utf8), forKey: key)
+        XCTAssertEqual(store.order(for: title), NativeEpisodeOrder())
+    }
 }
