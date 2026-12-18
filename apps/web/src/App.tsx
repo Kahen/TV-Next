@@ -1,4 +1,5 @@
 import CaptionTranscript, {seekToTranscriptCue} from "./CaptionTranscript";
+import SubscriptionOpeningControls from "./SubscriptionOpeningControls";
 import {HoldPlaybackSpeed} from "./HoldPlaybackSpeed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
@@ -1004,6 +1005,10 @@ export default function App() {
           {selected && !localVideo && !selected.replay && !selected.timeshift && <ProviderSkipControls
             key={`${playbackGeneration}:${relay.url ?? ""}`} video={videoRef} segments={selected.skipSegments} hlsSource={hlsSkipSource}
             mediaURL={relay.required ? relay.url ?? null : selected.url} />}
+          {selected && titleTrackKey && episodeOwner.current && !localVideo && !selected.replay && !selected.timeshift &&
+            <SubscriptionOpeningControls key={`${titleTrackKey}:${playbackGeneration}:${relay.url ?? ""}`}
+              titleKey={titleTrackKey} video={videoRef} signal={episodeOwner.current.controller.signal}
+              mediaURL={relay.required ? relay.url ?? null : selected.url} hlsSource={hlsSkipSource} />}
           {selected && <div className="player-actions">
             <button className="secondary" onClick={() => setLibrary((state) => toggleFavorite(state, selected.url))}>
               {library.favorites.includes(selected.url) ? "★ 取消收藏" : "☆ 收藏此频道"}
