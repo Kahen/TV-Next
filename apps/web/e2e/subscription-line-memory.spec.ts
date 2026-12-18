@@ -32,7 +32,9 @@ test("restores the previously resolved line after a reload and provider reorderi
   await openTitle();
   await page.getByRole("button",{name:remembered.name,exact:true}).click();
   await page.getByRole("button",{name:"Remembered episode",exact:true}).click();
-  await expect(page.getByText("Owned route series · Remembered episode",{exact:true})).toBeVisible();
+  // The player header also contains a format badge, so assert the title within it.
+  await expect(page.locator(".player-header")).toContainText(`${item.name} · Remembered episode`);
+  await expect(page.getByRole("button",{name:"Remembered episode",exact:true})).toHaveAttribute("aria-pressed","true");
   order = [primary,remembered,spare];
   await page.reload();
   await openTitle();
