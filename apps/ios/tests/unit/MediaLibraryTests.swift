@@ -146,6 +146,25 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(store.player.timeControlStatus, .paused)
     }
 
+    func testExplicitSubscriptionRestartPlaysFromZeroInsteadOfSavedPosition() async throws {
+        let source = channel("Restart owned episode", url: "http://127.0.0.1:8765/fixture.mp4?restart")
+        store.play(source)
+        try await waitUntil { self.store.player.currentItem?.status == .readyToPlay }
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(31)))
+        try await waitUntil { abs(self.store.player.currentTime().seconds - 31) < 0.2 }
+        store.savePosition()
+        XCTAssertGreaterThanOrEqual(store.positions[source.url] ?? 0, 30)
+        let oldGeneration = store.playbackGeneration
+        store.play(source, playbackHandoff: .restart)
+        XCTAssertGreaterThan(store.playbackGeneration, oldGeneration)
+        try await waitUntil {
+            let clock = self.store.player.currentTime().seconds
+            return self.store.player.currentItem?.status == .readyToPlay &&
+                self.store.player.timeControlStatus == .playing && clock > 0.2 && clock < 8
+        }
+    }
+
     func testProviderSkipSeeksOnlyCurrentSubscriptionAndNeverPersistsHints() async throws {
         let source = channel("Skip owned fixture", url: "http://127.0.0.1:8765/fixture.mp4?skip-test")
         let segment = NativeProviderSkipSegment(type: "opening", startMs: 0, endMs: 15_250)
