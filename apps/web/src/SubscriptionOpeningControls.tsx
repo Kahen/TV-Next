@@ -1,0 +1,79 @@
+import { useEffect, useState } from "react";
+import type { RefObject } from "react";
+import {readTrackPreferences, saveTrackPreference, validOpeningMark} from "./hlsTrackPreferences";
+import type {HlsSkipSource} from "./ProviderSkipControls";
+
+export default function SubscriptionOpeningControls({titleKey, video, signal, mediaURL, hlsSource}: {
+  titleKey: string;
+  video: RefObject<HTMLVideoElement | null>;
+  signal: AbortSignal;
+  mediaURL: string | null;
+  hlsSource: RefObject<HlsSkipSource | null>;
+}) {
+  const [mark, setMark] = useState(() => readTrackPreferences(titleKey).openingMark);
+  const [ready, setReady] = useState(false);
+  const [canMark, setCanMark] = useState(false);
+  const [canSkip, setCanSkip] = useState(false);
+
+  function currentMedia() {
+    const element = video.current;
+    if (signal.aborted || !element || !mediaURL || element.error || element.seeking || element.readyState < 1 ||
+        !Number.isFinite(element.duration) || element.duration <= 1 || !Number.isFinite(element.currentTime)) return;
+    const source = new URL(mediaURL, document.baseURI).href;
+    const hls = hlsSource.current;
+    if (hls?.url === source) {
+      if (hls.live !== false || hls.objectURL !== element.currentSrc) return;
+    } else if (element.currentSrc !== source) return;
+    return element;
+  }
+
+  function usableTarget(element: HTMLVideoElement | undefined, point: number | undefined): point is number {
+    if (!element || !validOpeningMark(point) || point >= element.duration) return false;
+    const ranges = element.seekable;
+    for (let i = 0; i < ranges.length; i++)
+      if (ranges.start(i) <= point && point <= ranges.end(i)) return true;
+    return false;
+  }
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !mediaURL) return;
+    const refresh = () => {
+      const current = currentMedia();
+      setReady(Boolean(current));
+      setCanMark(usableTarget(current, current && Math.floor(current.currentTime)));
+      setCanSkip(Boolean(current && usableTarget(current, mark) && current.currentTime < mark));
+    };
+    const events = ["loadedmetadata", "durationchange", "timeupdate", "progress", "seeking", "seeked", "emptied", "error"];
+    events.forEach(name => element.addEventListener(name, refresh));
+    signal.addEventListener("abort", refresh, {once:true});
+    refresh();
+    return () => {
+      events.forEach(name => element.removeEventListener(name, refresh));
+      signal.removeEventListener("abort", refresh);
+    };
+  }, [video, mediaURL, hlsSource, signal, mark]);
+
+  if (!ready && mark === undefined) return null;
+  return <div className="player-actions" aria-label="本剧片头标记">
+    <button disabled={!canMark} onClick={() => {
+      const element = currentMedia();
+      const point = element && Math.floor(element.currentTime);
+      if (!usableTarget(element, point)) return;
+      saveTrackPreference(titleKey, "openingMark", point);
+      setMark(point);
+    }}>标记此处为片头结束</button>
+    {mark !== undefined && <>
+      <button disabled={!canSkip} onClick={() => {
+        const element = currentMedia();
+        if (!element || !usableTarget(element, mark) || element.currentTime >= mark) return;
+        try { element.currentTime = mark; } catch { /* The decoder stopped accepting seeks. */ }
+      }}>跳过我的片头（{mark}秒）</button>
+      <button onClick={() => {
+        if (signal.aborted) return;
+        saveTrackPreference(titleKey, "openingMark", undefined);
+        setMark(undefined);
+      }}>清除本剧片头标记</button>
+    </>}
+  </div>;
+}
