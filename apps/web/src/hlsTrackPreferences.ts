@@ -8,11 +8,15 @@ export type PlaybackSpeed = typeof playbackSpeeds[number];
 export function isPlaybackSpeed(value: unknown): value is PlaybackSpeed {
   return typeof value === "number" && playbackSpeeds.some(speed => speed === value);
 }
-type Choices = {audio?: Identity; subtitle?: Identity | "off"; speed?: PlaybackSpeed; reverseEpisodeList?: boolean; reverseEpisodePlayback?: boolean; lastLineDigest?: string; lastEpisodeDigest?: string; openingMark?: number};
+type Choices = {audio?: Identity; subtitle?: Identity | "off"; speed?: PlaybackSpeed; reverseEpisodeList?: boolean; reverseEpisodePlayback?: boolean; lastLineDigest?: string; lastEpisodeDigest?: string; openingMark?: number; endingMark?: number};
 type Kind = keyof Choices;
 
 export function validOpeningMark(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 1 && value <= 900;
+}
+
+export function validEndingMark(value: unknown): value is number {
+  return validOpeningMark(value) && Number.isInteger(value);
 }
 
 export async function hlsTitleKey(config: string, site: string, id: string): Promise<string | undefined> {
@@ -45,14 +49,15 @@ function entries(): [string, Choices][] {
     return data.slice(-maxEntries).flatMap(entry => {
       if (!Array.isArray(entry) || !/^[a-f0-9]{64}$/.test(entry[0]) ||
           !entry[1] || typeof entry[1] !== "object") return [];
-      const {audio, subtitle, speed, reverseEpisodeList, reverseEpisodePlayback, lastLineDigest, lastEpisodeDigest, openingMark} = entry[1];
+      const {audio, subtitle, speed, reverseEpisodeList, reverseEpisodePlayback, lastLineDigest, lastEpisodeDigest, openingMark, endingMark} = entry[1];
       return [[entry[0], {audio: readIdentity(audio), subtitle: subtitle === "off" ? subtitle : readIdentity(subtitle),
         ...(isPlaybackSpeed(speed) ? {speed} : {}),
         ...(reverseEpisodeList === true ? {reverseEpisodeList} : {}),
         ...(reverseEpisodePlayback === true ? {reverseEpisodePlayback} : {}),
         ...(typeof lastLineDigest === "string" && /^[a-f0-9]{64}$/.test(lastLineDigest) ? {lastLineDigest} : {}),
         ...(typeof lastEpisodeDigest === "string" && /^[a-f0-9]{64}$/.test(lastEpisodeDigest) ? {lastEpisodeDigest} : {}),
-        ...(validOpeningMark(openingMark) ? {openingMark} : {})}]];
+        ...(validOpeningMark(openingMark) ? {openingMark} : {}),
+        ...(validEndingMark(endingMark) ? {endingMark} : {})}]];
     });
   } catch { return []; }
 }

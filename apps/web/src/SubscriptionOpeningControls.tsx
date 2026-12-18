@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
-import {readTrackPreferences, saveTrackPreference, validOpeningMark} from "./hlsTrackPreferences";
+import {readTrackPreferences, saveTrackPreference, validEndingMark, validOpeningMark} from "./hlsTrackPreferences";
 import type {HlsSkipSource} from "./ProviderSkipControls";
 
 export default function SubscriptionOpeningControls({titleKey, video, signal, mediaURL, hlsSource}: {
@@ -11,6 +11,9 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
   hlsSource: RefObject<HlsSkipSource | null>;
 }) {
   const [mark, setMark] = useState(() => readTrackPreferences(titleKey).openingMark);
+  const [ending, setEnding] = useState(() => readTrackPreferences(titleKey).endingMark);
+  const [canMarkEnd, setCanMarkEnd] = useState(false);
+  const [canSkipEnd, setCanSkipEnd] = useState(false);
   const [ready, setReady] = useState(false);
   const [canMark, setCanMark] = useState(false);
   const [canSkip, setCanSkip] = useState(false);
@@ -29,9 +32,29 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
 
   function usableTarget(element: HTMLVideoElement | undefined, point: number | undefined): point is number {
     if (!element || !validOpeningMark(point) || point >= element.duration) return false;
+    return seekableAt(element, point);
+  }
+
+  function seekableAt(element: HTMLVideoElement, point: number) {
     const ranges = element.seekable;
     for (let i = 0; i < ranges.length; i++)
       if (ranges.start(i) <= point && point <= ranges.end(i)) return true;
+    return false;
+  }
+
+  // Keep a distance from the end so episodes of different lengths share the mark.
+  function endingAtCurrentTime(element: HTMLVideoElement | undefined) {
+    if (!element || element.currentTime <= 0 || !seekableAt(element, element.currentTime)) return;
+    const distance = Math.ceil(element.duration - element.currentTime);
+    return validEndingMark(distance) && distance < element.duration ? distance : undefined;
+  }
+
+  function canFinish(element: HTMLVideoElement | undefined) {
+    if (!element || !validEndingMark(ending) || ending >= element.duration ||
+        element.currentTime < element.duration - ending || element.currentTime >= element.duration) return false;
+    const ranges = element.seekable;
+    for (let i = 0; i < ranges.length; i++)
+      if (ranges.start(i) <= element.currentTime && element.duration <= ranges.end(i)) return true;
     return false;
   }
 
@@ -41,6 +64,8 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
     const refresh = () => {
       const current = currentMedia();
       setReady(Boolean(current));
+      setCanMarkEnd(endingAtCurrentTime(current) !== undefined);
+      setCanSkipEnd(canFinish(current));
       setCanMark(usableTarget(current, current && Math.floor(current.currentTime)));
       setCanSkip(Boolean(current && usableTarget(current, mark) && current.currentTime < mark));
     };
@@ -52,10 +77,10 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
       events.forEach(name => element.removeEventListener(name, refresh));
       signal.removeEventListener("abort", refresh);
     };
-  }, [video, mediaURL, hlsSource, signal, mark]);
+  }, [video, mediaURL, hlsSource, signal, mark, ending]);
 
-  if (!ready && mark === undefined) return null;
-  return <div className="player-actions" aria-label="本剧片头标记">
+  if (!ready && mark === undefined && ending === undefined) return null;
+  return <div className="player-actions" aria-label="本剧片头和片尾标记">
     <button disabled={!canMark} onClick={() => {
       const element = currentMedia();
       const point = element && Math.floor(element.currentTime);
@@ -74,6 +99,25 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
         saveTrackPreference(titleKey, "openingMark", undefined);
         setMark(undefined);
       }}>清除本剧片头标记</button>
+    </>}
+    <button disabled={!canMarkEnd} onClick={() => {
+      const distance = endingAtCurrentTime(currentMedia());
+      if (distance === undefined) return;
+      saveTrackPreference(titleKey, "endingMark", distance);
+      setEnding(distance);
+    }}>标记此处为片尾开始</button>
+    {ending !== undefined && <>
+      <button disabled={!canSkipEnd} onClick={() => {
+        const element = currentMedia();
+        if (!element || !canFinish(element)) return;
+        // Let the browser's real ended event go through the existing episode continuation.
+        try { element.currentTime = element.duration; } catch { /* The decoder stopped accepting seeks. */ }
+      }}>跳过我的片尾（{ending}秒）</button>
+      <button onClick={() => {
+        if (signal.aborted) return;
+        saveTrackPreference(titleKey, "endingMark", undefined);
+        setEnding(undefined);
+      }}>清除本剧片尾标记</button>
     </>}
   </div>;
 }

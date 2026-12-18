@@ -68,3 +68,48 @@ it("rejects an invalid saved mark and never marks an HLS live or unknown timelin
   fireEvent(video.current,new Event("progress"));
   expect(screen.queryByRole("button",{name:label})).toBeNull();
 });
+
+it("stores a per-title ending distance and only finishes an owned seekable episode on click", () => {
+  const element = document.createElement("video");
+  let duration = 120, clock = 104.5, limit = 120, source = url;
+  Object.defineProperties(element, {
+    currentSrc: {get: () => source}, readyState: {value: 1}, duration: {get: () => duration},
+    currentTime: {get: () => clock, set: (value: number) => {clock = value;}},
+    seekable: {value: {length: 1, start: () => 0, end: () => limit}}
+  });
+  const video = createRef<HTMLVideoElement>();
+  video.current = element;
+  const owner = new AbortController();
+  const props = {video, signal:owner.signal, mediaURL:url, hlsSource:createRef<HlsSkipSource>()};
+  const view = render(<SubscriptionOpeningControls key={title} titleKey={title} {...props}/>);
+  saveTrackPreference(otherTitle, "endingMark", 2.5);
+  expect(readTrackPreferences(otherTitle).endingMark).toBeUndefined();
+  saveTrackPreference(title, "openingMark", 42);
+  fireEvent.click(screen.getByRole("button", {name:"标记此处为片尾开始"}));
+  expect(readTrackPreferences(title)).toMatchObject({openingMark:42, endingMark:16});
+  expect(clock).toBe(104.5);
+  view.rerender(<SubscriptionOpeningControls key={otherTitle} titleKey={otherTitle} {...props}/>);
+  expect(screen.queryByRole("button", {name:/跳过我的片尾/})).toBeNull();
+  duration = limit = 185;
+  clock = 168;
+  view.rerender(<SubscriptionOpeningControls key={title} titleKey={title} {...props}/>);
+  const skip = screen.getByRole("button", {name:"跳过我的片尾（16秒）"}) as HTMLButtonElement;
+  expect(skip.disabled).toBe(true);
+  clock = 170;
+  fireEvent(element, new Event("timeupdate"));
+  expect(clock).toBe(170);
+  expect(skip.disabled).toBe(false);
+  limit = 180;
+  fireEvent.click(skip);
+  expect(clock).toBe(170);
+  limit = 185;
+  source = "https://example.invalid/changed.mp4";
+  fireEvent.click(skip);
+  expect(clock).toBe(170);
+  source = url;
+  fireEvent.click(skip);
+  expect(clock).toBe(185);
+  fireEvent.click(screen.getByRole("button", {name:"清除本剧片尾标记"}));
+  expect(readTrackPreferences(title).endingMark).toBeUndefined();
+  expect(readTrackPreferences(title).openingMark).toBe(42);
+});
