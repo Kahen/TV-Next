@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {readTrackPreferences, saveTrackPreference, validEndingMark, validOpeningMark} from "./hlsTrackPreferences";
+import {seekToSubscriptionEnd} from "./subscriptionEnd";
 import type {HlsSkipSource} from "./ProviderSkipControls";
 
 export default function SubscriptionOpeningControls({titleKey, video, signal, mediaURL, hlsSource}: {
@@ -83,10 +84,7 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
 
   function finish(element: HTMLVideoElement) {
     // Keep the existing real ended event, including the current episode continuation policy.
-    try {
-      element.currentTime = element.duration;
-      finishedEnding.current = true;
-    } catch { /* The decoder stopped accepting seeks. */ }
+    if (seekToSubscriptionEnd(element, signal)) finishedEnding.current = true;
   }
 
   useEffect(() => {
