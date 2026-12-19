@@ -52,7 +52,7 @@ struct NativeAutomaticSkipState {
     private var previousTime: Double?
 
     mutating func target(markers: NativeIntroOutroMarkers, current: Double,
-                         duration: Double, playing: Bool) -> Double? {
+                         duration: Double, playing: Bool, allowIntro: Bool = true) -> Double? {
         guard markers.automatic == true, markers.isValid(duration: duration),
               current.isFinite, current >= 0, current <= duration else { return nil }
         let previous = previousTime
@@ -63,7 +63,7 @@ struct NativeAutomaticSkipState {
             if let outro = markers.outroStart, current >= outro { outroSkipped = true }
             return nil
         }
-        if !introSkipped, let target = markers.introTarget(current: current, duration: duration) {
+        if allowIntro, !introSkipped, let target = markers.introTarget(current: current, duration: duration) {
             introSkipped = true
             return target
         }

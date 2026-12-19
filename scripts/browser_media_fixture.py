@@ -10,10 +10,14 @@ import urllib.parse
 
 with tempfile.TemporaryDirectory(prefix="tv-next-browser-media-") as temporary:
     directory = Path(temporary)
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                    "testsrc=size=160x90:rate=5", "-t", "90", "-c:v", "libx264", "-threads", "1",
-                    "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "10", "-movflags", "+faststart",
-                    str(directory / "fixture.mp4")], check=True, timeout=60)
+    def make_mp4(name, seconds):
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc=size=160x90:rate=5", "-t", str(seconds), "-c:v", "libx264", "-threads", "1",
+                        "-pix_fmt", "yuv420p", "-profile:v", "baseline", "-g", "10", "-movflags", "+faststart",
+                        str(directory / name)], check=True, timeout=60)
+
+    make_mp4("fixture.mp4", 90)
+    make_mp4("fixture-long.mp4", 130)
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(directory / "fixture.mp4"),
                     "-c", "copy", "-hls_time", "6", "-hls_list_size", "0", "-hls_segment_filename",
                     str(directory / "segment-%03d.ts"), str(directory / "fixture.m3u8")], check=True, timeout=30)
@@ -40,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix="tv-next-browser-media-") as temporary:
             extensionless_hls = name == "owned-manifest"
             if extensionless_hls:
                 name = "fixture.m3u8"
-            if not re.fullmatch(r"fixture\.(mp4|m3u8)|segment-[0-9]{3}\.ts", name):
+            if not re.fullmatch(r"fixture\.(mp4|m3u8)|fixture-long\.mp4|segment-[0-9]{3}\.ts", name):
                 self.send_error(404)
                 return
             path = directory / name

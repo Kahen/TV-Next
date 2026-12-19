@@ -556,6 +556,7 @@ final class MediaLibraryStore: ObservableObject {
     private let introOutroStore: NativeIntroOutroMarkerStore
     @Published private(set) var introOutroMarkers: NativeIntroOutroMarkers?
     private var automaticSkipState = NativeAutomaticSkipState()
+    private var preserveIntroGeneration: Int?
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
     private var durationObservation: NSKeyValueObservation?
@@ -735,7 +736,15 @@ final class MediaLibraryStore: ObservableObject {
         let position: Double?
         let shouldPlay: Bool
 
-        static let restart = Self(position: 0, shouldPlay: true)
+        let preservesIntro: Bool
+
+        init(position: Double?, shouldPlay: Bool, preservesIntro: Bool = false) {
+            self.position = position
+            self.shouldPlay = shouldPlay
+            self.preservesIntro = preservesIntro
+        }
+
+        static let restart = Self(position: 0, shouldPlay: true, preservesIntro: true)
     }
 
     func capturePlaybackHandoff() -> PlaybackHandoff {
@@ -820,6 +829,7 @@ final class MediaLibraryStore: ObservableObject {
         guard prepareAudioSession() else { return }
         let item = AVPlayerItem(url: url)
         let handoff = channel.timeshift == nil && channel.replay == nil ? playbackHandoff : nil
+        preserveIntroGeneration = handoff?.preservesIntro == true ? playbackGeneration : nil
         observe(item, resume: channel.replay == nil && handoff == nil ? positions[channel.url] : nil,
                 handoffPosition: handoff?.position)
         player.replaceCurrentItem(with: item)
@@ -1074,7 +1084,8 @@ final class MediaLibraryStore: ObservableObject {
         guard !playbackSeekInFlight,
               let context = introOutroContext(), let markers = introOutroMarkers,
               let target = automaticSkipState.target(markers: markers, current: context.time,
-                  duration: context.duration, playing: player.timeControlStatus == .playing) else { return false }
+                  duration: context.duration, playing: player.timeControlStatus == .playing,
+                  allowIntro: preserveIntroGeneration != playbackGeneration) else { return false }
         return handleSystemPlaybackCommand(.seek(target))
     }
 
