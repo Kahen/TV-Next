@@ -4,14 +4,16 @@ import {readTrackPreferences, saveTrackPreference, validEndingMark, validOpening
 import {seekToSubscriptionEnd} from "./subscriptionEnd";
 import type {HlsSkipSource} from "./ProviderSkipControls";
 
-export default function SubscriptionOpeningControls({titleKey, video, signal, mediaURL, hlsSource}: {
+export default function SubscriptionOpeningControls({titleKey, video, signal, mediaURL, hlsSource, automaticOpeningAvailable}: {
   titleKey: string;
   video: RefObject<HTMLVideoElement | null>;
   signal: AbortSignal;
   mediaURL: string | null;
   hlsSource: RefObject<HlsSkipSource | null>;
+  automaticOpeningAvailable?: boolean;
 }) {
   const [mark, setMark] = useState(() => readTrackPreferences(titleKey).openingMark);
+  const [automaticOpening, setAutomaticOpening] = useState(() => readTrackPreferences(titleKey).automaticOpening === true);
   const [ending, setEnding] = useState(() => readTrackPreferences(titleKey).endingMark);
   const [automaticEnding, setAutomaticEnding] = useState(() => readTrackPreferences(titleKey).automaticEnding === true);
   const finishedEnding = useRef(false);
@@ -127,10 +129,19 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
         if (!element || !usableTarget(element, mark) || element.currentTime >= mark) return;
         try { element.currentTime = mark; } catch { /* The decoder stopped accepting seeks. */ }
       }}>跳过我的片头（{mark}秒）</button>
+      {automaticOpeningAvailable && <label>
+        <input type="checkbox" checked={automaticOpening} onChange={event => {
+          if (signal.aborted) return;
+          const enabled = event.currentTarget.checked;
+          saveTrackPreference(titleKey, "automaticOpening", enabled ? true : undefined);
+          setAutomaticOpening(enabled);
+        }} /> 自动跳过本剧片头（直接点播）
+      </label>}
       <button onClick={() => {
         if (signal.aborted) return;
         saveTrackPreference(titleKey, "openingMark", undefined);
         setMark(undefined);
+        setAutomaticOpening(false);
       }}>清除本剧片头标记</button>
     </>}
     <button disabled={!canMarkEnd} onClick={() => {

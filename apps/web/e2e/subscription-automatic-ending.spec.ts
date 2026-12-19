@@ -92,3 +92,52 @@ test("skips a naturally reached custom ending and advances on the browser's actu
   await expect(page.getByRole("button",{name:episodes[1].name,exact:true})).toHaveAttribute("aria-pressed","true");
   expect(played).toEqual([0,1]);
 });
+
+test("starts the next direct episode at its opted-in opening without overriding restart", async ({page}) => {
+  const series = {id:"opening-series",name:"Owned opening series"};
+  const episodes = [{name:"Opening episode one",playable:true},{name:"Opening episode two",playable:true}];
+  const played: number[] = [];
+  await page.route("**/api/v1/subscriptions/*", async route => {
+    const request = route.request();
+    switch (new URL(request.url()).pathname.split("/").pop()) {
+      case "load": return route.fulfill({json:{content:'{"sites":[]}',sites:[
+        {key:"own",name:"Owned opening site",type:4,support:"http-spider"}
+      ],depots:[],warnings:[],liveCount:0}});
+      case "home": return route.fulfill({json:{categories:[],items:[series],page:1,hasMore:false}});
+      case "detail": return route.fulfill({json:{item:series,lines:[{name:"Owned opening line",episodes}]}});
+      case "play": {
+        const index: number = request.postDataJSON().episodeIndex;
+        played.push(index);
+        return route.fulfill({json:{url:"http://127.0.0.1:8765/fixture.mp4?opening-episode="+index,
+          name:episodes[index].name,lineName:"Owned opening line"}});
+      }
+      default: return route.fulfill({status:404});
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:/影视目录/}).click();
+  await page.getByRole("button",{name:"加载订阅"}).click();
+  await page.getByRole("button",{name:"Owned opening site"}).click();
+  await page.getByRole("button",{name:series.name,exact:true}).click();
+  await page.getByRole("button",{name:episodes[0].name,exact:true}).click();
+  const video = page.getByLabel("视频播放器");
+  const current = () => video.evaluate(node => (node as HTMLVideoElement).currentTime);
+  await expect.poll(() => video.evaluate(node => Math.round((node as HTMLVideoElement).duration))).toBe(90);
+  expect(await current()).toBeLessThan(2);
+  await seek(video,16);
+  await page.getByRole("button",{name:"标记此处为片头结束",exact:true}).click();
+  const auto = page.getByRole("checkbox",{name:"自动跳过本剧片头（直接点播）",exact:true});
+  await expect(auto).not.toBeChecked();
+  await auto.check();
+
+  await page.getByRole("button",{name:episodes[1].name,exact:true}).click();
+  await expect(page.locator(".player-header")).toContainText(episodes[1].name);
+  await expect.poll(() => video.evaluate(node => {
+    const player = node as HTMLVideoElement;
+    return player.currentSrc.endsWith("?opening-episode=1") && !player.seeking
+      ? Math.round(player.currentTime) : -1;
+  })).toBe(16);
+  await page.getByRole("button",{name:"从头重播当前集",exact:true}).click();
+  await expect.poll(() => [...played]).toEqual([0,1,1]);
+  await expect.poll(current).toBeLessThan(8);
+});
