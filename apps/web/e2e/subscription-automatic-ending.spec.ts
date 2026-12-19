@@ -2,15 +2,15 @@ import { expect, test, type Locator } from "@playwright/test";
 
 test.use({serviceWorkers:"block"});
 
-async function seek(video: Locator, point: number) {
-  await video.evaluate(async (node, seconds) => {
+async function seek(video: Locator, seconds: number, keepPlaying = false) {
+  await video.evaluate(async (node, {seconds, keepPlaying}) => {
     const player = node as HTMLVideoElement;
-    player.pause();
+    if (!keepPlaying) player.pause();
     await new Promise<void>(resolve => {
       player.addEventListener("seeked", () => resolve(), {once:true});
       player.currentTime = seconds;
     });
-  }, point);
+  }, {seconds, keepPlaying});
 }
 
 async function play(video: Locator) {
@@ -71,9 +71,14 @@ test("skips a naturally reached custom ending and advances on the browser's actu
   expect(played).toEqual([0]);
   await expect(page.locator("body")).toHaveAttribute("data-owned-ended","0");
 
-  // Cross the credits boundary while playing, far enough from natural EOF to distinguish it.
-  await seek(video,72);
-  await play(video);
+  // A native seek while playing leaves the media running. Avoid a second
+  // programmatic play() promise, which can stall in headless WebKit on resume.
+  await seek(video,72,true);
+  await expect.poll(() => video.evaluate(node => {
+    const player = node as HTMLVideoElement;
+    return {paused:player.paused, seeking:player.seeking, error:player.error?.code ?? null};
+  }),{timeout:4000}).toEqual({paused:false,seeking:false,error:null});
+  // Real media time crosses the mark well before the fixture's natural EOF.
   await expect(page.locator("body")).toHaveAttribute("data-owned-ended","1",{timeout:8000});
   await expect(page.locator(".player-header")).toContainText(episodes[1].name);
   await expect(page.getByRole("button",{name:episodes[1].name,exact:true})).toHaveAttribute("aria-pressed","true");
