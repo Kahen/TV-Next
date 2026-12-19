@@ -1,0 +1,81 @@
+import { expect, test, type Locator } from "@playwright/test";
+
+test.use({serviceWorkers:"block"});
+
+async function seek(video: Locator, point: number) {
+  await video.evaluate(async (node, seconds) => {
+    const player = node as HTMLVideoElement;
+    player.pause();
+    await new Promise<void>(resolve => {
+      player.addEventListener("seeked", () => resolve(), {once:true});
+      player.currentTime = seconds;
+    });
+  }, point);
+}
+
+async function play(video: Locator) {
+  await video.evaluate(async node => {
+    const player = node as HTMLVideoElement;
+    player.muted = true;
+    await player.play();
+  });
+}
+
+test("skips a naturally reached custom ending and advances on the browser's actual ended event", async ({page}) => {
+  const item = {id:"ending-series",name:"Owned ending series"};
+  const episodes = [{name:"Owned first episode",playable:true},{name:"Owned second episode",playable:true}];
+  const played: number[] = [];
+  await page.route("**/api/v1/subscriptions/*", async route => {
+    const request = route.request();
+    switch (new URL(request.url()).pathname.split("/").pop()) {
+      case "load": return route.fulfill({json:{content:'{"sites":[]}',sites:[
+        {key:"own",name:"Owned ending site",type:4,support:"http-spider"}
+      ],depots:[],warnings:[],liveCount:0}});
+      case "home": return route.fulfill({json:{categories:[],items:[item],page:1,hasMore:false}});
+      case "detail": return route.fulfill({json:{item,lines:[{name:"Owned ending line",episodes}]}});
+      case "play": {
+        const index: number = request.postDataJSON().episodeIndex;
+        played.push(index);
+        return route.fulfill({json:{url:"http://127.0.0.1:8765/fixture.mp4?episode="+index,
+          name:episodes[index].name,lineName:"Owned ending line"}});
+      }
+      default: return route.fulfill({status:404});
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button",{name:/影视目录/}).click();
+  await page.getByRole("button",{name:"加载订阅"}).click();
+  await page.getByRole("button",{name:"Owned ending site"}).click();
+  await page.getByRole("button",{name:item.name,exact:true}).click();
+  await page.getByRole("button",{name:episodes[0].name,exact:true}).click();
+  const video = page.getByLabel("视频播放器");
+  const mark = page.getByRole("button",{name:"标记此处为片尾开始",exact:true});
+  await expect.poll(() => video.evaluate(node => Math.round((node as HTMLVideoElement).duration))).toBe(90);
+  await seek(video,75);
+  await expect(mark).toBeEnabled();
+  await mark.click();
+  const auto = page.getByRole("checkbox",{name:"自动跳过本剧片尾",exact:true});
+  await expect(auto).not.toBeChecked();
+  await auto.check();
+
+  await video.evaluate(node => {
+    document.body.dataset.ownedEnded = "0";
+    node.addEventListener("ended", event => {
+      if (event.isTrusted) document.body.dataset.ownedEnded = String(Number(document.body.dataset.ownedEnded)+1);
+    });
+  });
+  // Scrub into the credits: playback must advance there without ending.
+  await seek(video,77);
+  await play(video);
+  await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).currentTime),{timeout:4000}).toBeGreaterThan(77.5);
+  expect(played).toEqual([0]);
+  await expect(page.locator("body")).toHaveAttribute("data-owned-ended","0");
+
+  // Cross the credits boundary while playing, far enough from natural EOF to distinguish it.
+  await seek(video,72);
+  await play(video);
+  await expect(page.locator("body")).toHaveAttribute("data-owned-ended","1",{timeout:8000});
+  await expect(page.locator(".player-header")).toContainText(episodes[1].name);
+  await expect(page.getByRole("button",{name:episodes[1].name,exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(played).toEqual([0,1]);
+});
