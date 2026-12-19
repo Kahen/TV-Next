@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
 import { consumeSubscriptionEnd } from "./subscriptionEnd";
-import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
+import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, subscriptionOpeningStart, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
 import { observeNativeAudio, type NativeAudioMenu } from "./nativeAudioTracks";
 import { observeNativeSubtitles, type NativeSubtitleMenu } from "./nativeSubtitleTracks";
 import { postText, requestJson } from "./api";
@@ -329,8 +329,13 @@ export default function App() {
       }
       if (ownerAtLoad?.continuation.skipSavedPosition) return;
       const position = libraryRef.current.positions[positionKey];
-      if (position && Number.isFinite(video.duration) && video.duration - position > 15) {
-        try { video.currentTime = position; } catch { /* non-seekable stream */ }
+      const saved = position && Number.isFinite(video.duration) && video.duration - position > 15 ? position : undefined;
+      const preferences = !isHls && !selected?.timeshift && ownerAtLoad && episodeOwner.current === ownerAtLoad &&
+        !ownerAtLoad.controller.signal.aborted && video.currentSrc === new URL(url, document.baseURI).href
+        ? readTrackPreferences(titleTrackKey) : undefined;
+      const start = subscriptionOpeningStart(video.duration, saved, preferences?.automaticOpening && preferences.openingMark);
+      if (start !== undefined) {
+        try { video.currentTime = start; } catch { /* non-seekable stream */ }
       }
     };
     const onError = () => setPlayerError("播放失败：媒体地址不可访问、跨域限制或编解码不兼容。");
@@ -1014,6 +1019,7 @@ export default function App() {
           {selected && titleTrackKey && episodeOwner.current && !localVideo && !selected.replay && !selected.timeshift &&
             <SubscriptionOpeningControls key={`${titleTrackKey}:${playbackGeneration}:${relay.url ?? ""}`}
               titleKey={titleTrackKey} video={videoRef} signal={episodeOwner.current.controller.signal}
+              automaticOpeningAvailable={!mediaUsesHls(selected.url, relay.hls, selected.hlsHint)}
               mediaURL={relay.required ? relay.url ?? null : selected.url} hlsSource={hlsSkipSource} />}
           {selected && <div className="player-actions">
             <button className="secondary" onClick={() => setLibrary((state) => toggleFavorite(state, selected.url))}>
