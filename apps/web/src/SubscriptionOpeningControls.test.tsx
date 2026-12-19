@@ -113,3 +113,59 @@ it("stores a per-title ending distance and only finishes an owned seekable episo
   expect(readTrackPreferences(title).endingMark).toBeUndefined();
   expect(readTrackPreferences(title).openingMark).toBe(42);
 });
+
+it("auto-finishes at most once after opt-in and natural playback into an owned ending", () => {
+  const element = document.createElement("video");
+  let clock = 100, paused = false, seeks = 0, source = url;
+  Object.defineProperties(element, {
+    currentSrc: {get: () => source}, readyState: {value: 1}, duration: {value: 120},
+    paused: {get: () => paused},
+    currentTime: {get: () => clock, set: (value:number) => {seeks++; clock=value;}},
+    seekable: {value: {length: 1, start: () => 0, end: () => 120}}
+  });
+  const video = createRef<HTMLVideoElement>();
+  video.current = element;
+  const owner = new AbortController();
+  const props = {video, signal:owner.signal, mediaURL:url, hlsSource:createRef<HlsSkipSource>()};
+  saveTrackPreference(title,"endingMark",15);
+  const view = render(<SubscriptionOpeningControls titleKey={title} {...props}/>);
+  const autoLabel = "自动跳过本剧片尾";
+  const tick = (value:number) => {
+    clock = value;
+    fireEvent(element,new Event("timeupdate"));
+  };
+  tick(100);
+  tick(106);
+  expect(seeks).toBe(0);
+  fireEvent.click(screen.getByRole("checkbox",{name:autoLabel}));
+  expect(readTrackPreferences(title).automaticEnding).toBe(true);
+  tick(107); // Enabling after the boundary does not finish this episode.
+  expect(seeks).toBe(0);
+  tick(104);
+  fireEvent(element,new Event("seeking"));
+  fireEvent(element,new Event("seeked"));
+  tick(110); // A scrub/restore into the ending does not count as crossing it.
+  expect(seeks).toBe(0);
+  tick(104);
+  paused = true;
+  tick(106);
+  expect(seeks).toBe(0);
+  paused = false;
+  tick(104);
+  source = "https://example.invalid/replaced.mp4";
+  tick(106);
+  expect(seeks).toBe(0);
+  source = url;
+  tick(104);
+  tick(106);
+  expect(clock).toBe(120);
+  tick(104);
+  tick(106);
+  expect(seeks).toBe(1);
+  view.unmount();
+  render(<SubscriptionOpeningControls titleKey={title} {...props}/>);
+  expect((screen.getByRole("checkbox",{name:autoLabel}) as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"清除本剧片尾标记"}));
+  expect(readTrackPreferences(title).automaticEnding).toBeUndefined();
+  expect(screen.queryByRole("checkbox",{name:autoLabel})).toBeNull();
+});

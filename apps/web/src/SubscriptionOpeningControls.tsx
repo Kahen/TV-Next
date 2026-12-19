@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {readTrackPreferences, saveTrackPreference, validEndingMark, validOpeningMark} from "./hlsTrackPreferences";
 import type {HlsSkipSource} from "./ProviderSkipControls";
@@ -12,6 +12,8 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
 }) {
   const [mark, setMark] = useState(() => readTrackPreferences(titleKey).openingMark);
   const [ending, setEnding] = useState(() => readTrackPreferences(titleKey).endingMark);
+  const [automaticEnding, setAutomaticEnding] = useState(() => readTrackPreferences(titleKey).automaticEnding === true);
+  const finishedEnding = useRef(false);
   const [canMarkEnd, setCanMarkEnd] = useState(false);
   const [canSkipEnd, setCanSkipEnd] = useState(false);
   const [ready, setReady] = useState(false);
@@ -79,6 +81,39 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
     };
   }, [video, mediaURL, hlsSource, signal, mark, ending]);
 
+  function finish(element: HTMLVideoElement) {
+    // Keep the existing real ended event, including the current episode continuation policy.
+    try {
+      element.currentTime = element.duration;
+      finishedEnding.current = true;
+    } catch { /* The decoder stopped accepting seeks. */ }
+  }
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !mediaURL || !automaticEnding || !validEndingMark(ending)) return;
+    let playedBeforeEnding = false;
+    const reset = () => { playedBeforeEnding = false; };
+    const tick = () => {
+      if (finishedEnding.current) return;
+      const current = currentMedia();
+      if (!current || current.paused || current.ended || current.loop || ending >= current.duration) return reset();
+      if (current.currentTime < current.duration - ending) {
+        playedBeforeEnding = true;
+      } else if (playedBeforeEnding && canFinish(current)) {
+        reset();
+        finish(current);
+      }
+    };
+    const resets = ["seeking", "seeked", "durationchange", "emptied", "pause", "error"];
+    element.addEventListener("timeupdate", tick);
+    resets.forEach(name => element.addEventListener(name, reset));
+    return () => {
+      element.removeEventListener("timeupdate", tick);
+      resets.forEach(name => element.removeEventListener(name, reset));
+    };
+  }, [video, mediaURL, hlsSource, signal, ending, automaticEnding]);
+
   if (!ready && mark === undefined && ending === undefined) return null;
   return <div className="player-actions" aria-label="本剧片头和片尾标记">
     <button disabled={!canMark} onClick={() => {
@@ -110,13 +145,21 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
       <button disabled={!canSkipEnd} onClick={() => {
         const element = currentMedia();
         if (!element || !canFinish(element)) return;
-        // Let the browser's real ended event go through the existing episode continuation.
-        try { element.currentTime = element.duration; } catch { /* The decoder stopped accepting seeks. */ }
+        finish(element);
       }}>跳过我的片尾（{ending}秒）</button>
+      <label>
+        <input type="checkbox" checked={automaticEnding} onChange={event => {
+          if (signal.aborted) return;
+          const enabled = event.currentTarget.checked;
+          saveTrackPreference(titleKey, "automaticEnding", enabled ? true : undefined);
+          setAutomaticEnding(enabled);
+        }} /> 自动跳过本剧片尾
+      </label>
       <button onClick={() => {
         if (signal.aborted) return;
         saveTrackPreference(titleKey, "endingMark", undefined);
         setEnding(undefined);
+        setAutomaticEnding(false);
       }}>清除本剧片尾标记</button>
     </>}
   </div>;
