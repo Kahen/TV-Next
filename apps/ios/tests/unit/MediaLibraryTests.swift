@@ -165,6 +165,31 @@ final class MediaLibraryTests: XCTestCase {
         }
     }
 
+    func testExplicitRestartPreservesMarkedIntroWithoutChangingSavedPreference() async throws {
+        let source = channel("Owned marked episode", url: "http://127.0.0.1:8765/fixture-long.mp4?restart")
+        let digest = SHA256.hash(data: Data(source.url.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let markers = NativeIntroOutroMarkers(introEnd: 20, outroStart: 115, automatic: true)
+        XCTAssertTrue(NativeIntroOutroMarkerStore(defaults: defaults).save(markers, digest: digest, duration: 130))
+        // The store loads the preferences once, so recreate it after seeding.
+        store = MediaLibraryStore(defaults: defaults)
+        store.play(source)
+        try await waitUntil {
+            let clock = self.store.player.currentTime().seconds
+            return clock >= 19.9 && clock < 26
+        }
+        XCTAssertEqual(store.introOutroMarkers, markers)
+        store.play(source, playbackHandoff: .restart)
+        try await waitUntil {
+            let clock = self.store.player.currentTime().seconds
+            return self.store.player.timeControlStatus == .playing && clock > 2 && clock < 8
+        }
+        XCTAssertEqual(store.introOutroMarkers, markers)
+        XCTAssertTrue(store.skipMarkedIntro(), "Restart must not disable the manual skip button")
+        try await waitUntil { self.store.player.currentTime().seconds >= 19.9 }
+        XCTAssertEqual(NativeIntroOutroMarkerStore(defaults: defaults).markers(for: digest, duration: 130), markers)
+    }
+
     func testProviderSkipSeeksOnlyCurrentSubscriptionAndNeverPersistsHints() async throws {
         let source = channel("Skip owned fixture", url: "http://127.0.0.1:8765/fixture.mp4?skip-test")
         let segment = NativeProviderSkipSegment(type: "opening", startMs: 0, endMs: 15_250)
