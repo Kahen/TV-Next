@@ -3,7 +3,7 @@ import SubscriptionOpeningControls from "./SubscriptionOpeningControls";
 import {HoldPlaybackSpeed} from "./HoldPlaybackSpeed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
-import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
+import { isTrustedNativeSubscriptionEnd, type EpisodeContinuation, type EpisodeDanmakuQuery } from "./subscriptionEpisodes";
 import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
 import { observeNativeAudio, type NativeAudioMenu } from "./nativeAudioTracks";
 import { observeNativeSubtitles, type NativeSubtitleMenu } from "./nativeSubtitleTracks";
@@ -346,10 +346,13 @@ export default function App() {
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") onPageHide();
     };
-    const onEnded = () => {
+    const onEnded = (event: Event) => {
       if (!isLocal && !selected?.replay && Number.isFinite(video.duration)) {
         setLibrary((state) => setPosition(state, positionKey, video.duration, video.duration));
-        if (video.ended && ownerAtLoad && !ownerAtLoad.ended && episodeOwner.current === ownerAtLoad) {
+        const ownedEnd = video.ended || (!isHls && !selected?.timeshift &&
+          isTrustedNativeSubscriptionEnd(event, video, new URL(url, document.baseURI).href));
+        if (ownedEnd && ownerAtLoad && !ownerAtLoad.ended && episodeOwner.current === ownerAtLoad &&
+            !ownerAtLoad.controller.signal.aborted) {
           ownerAtLoad.ended = true;
           ownerAtLoad.continuation.onEnded(ownerAtLoad.controller.signal);
         }

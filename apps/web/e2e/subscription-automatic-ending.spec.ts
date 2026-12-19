@@ -61,7 +61,13 @@ test("skips a naturally reached custom ending and advances on the browser's actu
   await video.evaluate(node => {
     document.body.dataset.ownedEnded = "0";
     node.addEventListener("ended", event => {
-      if (event.isTrusted) document.body.dataset.ownedEnded = String(Number(document.body.dataset.ownedEnded)+1);
+      if (!event.isTrusted) return;
+      const player = node as HTMLVideoElement;
+      document.body.dataset.ownedEnded = String(Number(document.body.dataset.ownedEnded)+1);
+      document.body.dataset.ownedEofState = JSON.stringify({
+        ended:player.ended, time:player.currentTime, duration:player.duration,
+        episode:new URL(player.currentSrc).searchParams.get("episode")
+      });
     });
   });
   // Scrub into the credits: playback must advance there without ending.
@@ -80,6 +86,8 @@ test("skips a naturally reached custom ending and advances on the browser's actu
   }),{timeout:4000}).toEqual({paused:false,seeking:false,error:null});
   // Real media time crosses the mark well before the fixture's natural EOF.
   await expect(page.locator("body")).toHaveAttribute("data-owned-ended","1",{timeout:8000});
+  const eofState = await page.locator("body").getAttribute("data-owned-eof-state");
+  await expect.poll(() => [...played], {message:`Next request after browser EOF: ${eofState}`}).toEqual([0,1]);
   await expect(page.locator(".player-header")).toContainText(episodes[1].name);
   await expect(page.getByRole("button",{name:episodes[1].name,exact:true})).toHaveAttribute("aria-pressed","true");
   expect(played).toEqual([0,1]);

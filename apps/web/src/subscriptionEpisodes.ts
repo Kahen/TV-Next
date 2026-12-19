@@ -104,3 +104,12 @@ export async function restoredSubscriptionEpisode(lineDigest: string | undefined
   const index = candidates.indexOf(saved);
   return index < 0 ? null : index;
 }
+
+/** Some native players report ended before the ended property reflects an EOF seek. */
+export function isTrustedNativeSubscriptionEnd(event: Pick<Event, "isTrusted">,
+  media: Pick<HTMLMediaElement, "currentSrc" | "duration" | "currentTime" | "error" | "loop">,
+  expectedURL: string) {
+  return event.isTrusted && !media.error && !media.loop && media.currentSrc === expectedURL &&
+    Number.isFinite(media.duration) && media.duration > 0.5 && Number.isFinite(media.currentTime) &&
+    Math.abs(media.duration - media.currentTime) <= 0.25;
+}
