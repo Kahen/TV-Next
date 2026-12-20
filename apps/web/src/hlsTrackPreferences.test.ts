@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach, expect, it} from "vitest";
-import {matchingTrack, readTrackPreferences, saveTrackPreference, trackIdentity} from "./hlsTrackPreferences";
+import {matchingTrack, ownedHlsVod, readTrackPreferences, saveTrackPreference, trackIdentity} from "./hlsTrackPreferences";
 
 afterEach(() => localStorage.clear());
 
@@ -55,4 +55,15 @@ it("remembers each episode-order switch per title without changing media prefere
     speed: 1.25, reverseEpisodeList: "true", reverseEpisodePlayback: 1
   }]]));
   expect(readTrackPreferences(a)).toEqual({speed: 1.25});
+});
+
+
+it("recognizes only explicitly non-live HLS for the current exact object URL and manifest", () => {
+  const source = {url: "https://owned.invalid/hls", objectURL: "blob:https://owned.invalid/vod", live: false};
+  expect(ownedHlsVod(source, source.url, source.objectURL)).toBe(true);
+  for (const live of [true, null])
+    expect(ownedHlsVod({...source, live}, source.url, source.objectURL)).toBe(false);
+  expect(ownedHlsVod(source, source.url, "blob:https://owned.invalid/old")).toBe(false);
+  expect(ownedHlsVod(source, "https://owned.invalid/other", source.objectURL)).toBe(false);
+  expect(ownedHlsVod({...source, objectURL: source.url}, source.url, source.url)).toBe(false);
 });

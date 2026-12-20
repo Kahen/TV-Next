@@ -93,7 +93,8 @@ test("skips a naturally reached custom ending and advances on the browser's actu
   expect(played).toEqual([0,1]);
 });
 
-test("starts the next direct episode at its opted-in opening without overriding restart", async ({page}) => {
+for (const hlsEpisode of [false, true]) test(
+  `starts the next ${hlsEpisode ? "HLS VOD" : "direct"} episode at its opted-in opening without overriding restart`, async ({page}) => {
   const series = {id:"opening-series",name:"Owned opening series"};
   const episodes = [{name:"Opening episode one",playable:true},{name:"Opening episode two",playable:true}];
   const played: number[] = [];
@@ -108,8 +109,9 @@ test("starts the next direct episode at its opted-in opening without overriding 
       case "play": {
         const index: number = request.postDataJSON().episodeIndex;
         played.push(index);
-        return route.fulfill({json:{url:"http://127.0.0.1:8765/fixture.mp4?opening-episode="+index,
-          name:episodes[index].name,lineName:"Owned opening line"}});
+        const fixture = hlsEpisode && index === 1 ? "owned-manifest" : "fixture.mp4";
+        return route.fulfill({json:{url:`http://127.0.0.1:8765/${fixture}?opening-episode=${index}`,
+          hlsHint: fixture === "owned-manifest",name:episodes[index].name,lineName:"Owned opening line"}});
       }
       default: return route.fulfill({status:404});
     }
@@ -132,12 +134,21 @@ test("starts the next direct episode at its opted-in opening without overriding 
 
   await page.getByRole("button",{name:episodes[1].name,exact:true}).click();
   await expect(page.locator(".player-header")).toContainText(episodes[1].name);
-  await expect.poll(() => video.evaluate(node => {
+  await expect.poll(() => video.evaluate((node, hls) => {
     const player = node as HTMLVideoElement;
-    return player.currentSrc.endsWith("?opening-episode=1") && !player.seeking
-      ? Math.round(player.currentTime) : -1;
-  })).toBe(16);
+    const ownsSource = hls ? player.currentSrc.startsWith("blob:") : player.currentSrc.endsWith("?opening-episode=1");
+    return ownsSource && !player.seeking ? Math.round(player.currentTime) : -1;
+  }, hlsEpisode)).toBe(16);
+  if (hlsEpisode) {
+    await expect(page.getByRole("checkbox",{name:"自动跳过本剧片头（HLS 点播）",exact:true})).toBeChecked();
+    await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).currentSrc.startsWith("blob:"))).toBe(true);
+  }
+  const previousSource = await video.evaluate(node => (node as HTMLVideoElement).currentSrc);
   await page.getByRole("button",{name:"从头重播当前集",exact:true}).click();
   await expect.poll(() => [...played]).toEqual([0,1,1]);
-  await expect.poll(current).toBeLessThan(8);
+  await expect.poll(() => video.evaluate((node, oldURL) => {
+    const player = node as HTMLVideoElement;
+    return player.readyState >= 1 && (!oldURL || (player.currentSrc.startsWith("blob:") && player.currentSrc !== oldURL))
+      ? player.currentTime : 99;
+  }, hlsEpisode ? previousSource : null)).toBeLessThan(8);
 });

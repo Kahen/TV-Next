@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import {readTrackPreferences, saveTrackPreference, validEndingMark, validOpeningMark} from "./hlsTrackPreferences";
+import {ownedHlsVod, readTrackPreferences, saveTrackPreference, validEndingMark, validOpeningMark} from "./hlsTrackPreferences";
 import {seekToSubscriptionEnd} from "./subscriptionEnd";
 import type {HlsSkipSource} from "./ProviderSkipControls";
 
@@ -114,6 +114,10 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
     };
   }, [video, mediaURL, hlsSource, signal, ending, automaticEnding]);
 
+  const active = currentMedia();
+  const hlsVod = active && mediaURL &&
+    ownedHlsVod(hlsSource.current, new URL(mediaURL, document.baseURI).href, active.currentSrc);
+
   if (!ready && mark === undefined && ending === undefined) return null;
   return <div className="player-actions" aria-label="本剧片头和片尾标记">
     <button disabled={!canMark} onClick={() => {
@@ -129,13 +133,13 @@ export default function SubscriptionOpeningControls({titleKey, video, signal, me
         if (!element || !usableTarget(element, mark) || element.currentTime >= mark) return;
         try { element.currentTime = mark; } catch { /* The decoder stopped accepting seeks. */ }
       }}>跳过我的片头（{mark}秒）</button>
-      {automaticOpeningAvailable && <label>
+      {(automaticOpeningAvailable || hlsVod) && <label>
         <input type="checkbox" checked={automaticOpening} onChange={event => {
           if (signal.aborted) return;
           const enabled = event.currentTarget.checked;
           saveTrackPreference(titleKey, "automaticOpening", enabled ? true : undefined);
           setAutomaticOpening(enabled);
-        }} /> 自动跳过本剧片头（直接点播）
+        }} /> 自动跳过本剧片头{hlsVod ? "（HLS 点播）" : "（直接点播）"}
       </label>}
       <button onClick={() => {
         if (signal.aborted) return;
