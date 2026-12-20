@@ -117,7 +117,14 @@ struct NativeAutomaticSkipState {
 
 /// Keep shared endings independent of per-item intro and outro preferences.
 struct NativeSharedEndingProgress {
-    private var lastPlayingTime: Double?
+    private struct Sample {
+        let clock: Double
+        let uptime: TimeInterval
+        let marker: Double
+    }
+
+    private var previous: Sample?
+    private var crossingUptime: TimeInterval?
     private var consumed = false
 
     static func boundary(secondsFromEnd: Double, duration: Double) -> Double? {
@@ -127,18 +134,41 @@ struct NativeSharedEndingProgress {
         return marker
     }
 
-    mutating func resetObservation() { lastPlayingTime = nil }
+    mutating func resetObservation() {
+        previous = nil
+        crossingUptime = nil
+    }
 
-    mutating func target(secondsFromEnd: Double, duration: Double, clock: Double, playing: Bool) -> Double? {
-        guard !consumed, playing, clock.isFinite, clock >= 0, clock < duration,
+    mutating func target(secondsFromEnd: Double, duration: Double, clock: Double,
+                         uptime: TimeInterval, rate: Double) -> Double? {
+        guard !consumed, rate.isFinite, rate > 0, uptime.isFinite,
+              clock.isFinite, clock >= 0, clock < duration - 1,
               let marker = Self.boundary(secondsFromEnd: secondsFromEnd, duration: duration) else {
             resetObservation()
             return nil
         }
-        let previous = lastPlayingTime
-        lastPlayingTime = clock
-        guard let previous, previous < marker, clock >= marker, clock - previous <= 3,
-              clock < duration - 1 else { return nil }
+        let last = previous
+        previous = Sample(clock: clock, uptime: uptime, marker: marker)
+        guard let last, last.marker == marker else {
+            crossingUptime = nil
+            return nil
+        }
+        let elapsed = uptime - last.uptime
+        let advanced = clock - last.clock
+        // A periodic observer can fire for a seek before AVPlayerItem posts its time jump.
+        // Reject advance faster than the playback clock, with a little sampling tolerance.
+        guard elapsed > 0, elapsed <= 3, advanced >= 0, advanced <= elapsed * rate + 0.35 else {
+            crossingUptime = nil
+            return nil
+        }
+        guard advanced > 0 else { return nil }
+        if last.clock < marker, clock >= marker {
+            crossingUptime = uptime
+            return nil
+        }
+        // Confirm continuous playback on a subsequent tick, so a lagging time-jump
+        // notification can cancel the candidate before any competing seek is sent.
+        guard let crossingUptime, uptime - crossingUptime >= 0.35 else { return nil }
         consumed = true
         return duration - 1
     }

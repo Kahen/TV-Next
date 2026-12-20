@@ -86,16 +86,33 @@ import Foundation
         precondition(NativeSharedEndingProgress.boundary(secondsFromEnd: 100, duration: 140) == nil)
         precondition(NativeSharedEndingProgress.boundary(secondsFromEnd: 15, duration: .infinity) == nil)
         var ending = NativeSharedEndingProgress()
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 114, playing: true) == nil)
-        ending.resetObservation() // The player accepted an explicit seek into the credits.
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 116, playing: true) == nil)
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 114, playing: false) == nil)
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 115, playing: true) == nil)
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 113, playing: true) == nil)
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 115, playing: true) == 129)
+        func sample(_ clock: Double, _ uptime: Double, _ rate: Double = 1) -> Double? {
+            ending.target(secondsFromEnd: 15, duration: 130, clock: clock, uptime: uptime, rate: rate)
+        }
+        // Model the seek-triggered periodic callback arriving before the jump notification.
+        precondition(sample(114, 1) == nil)
+        precondition(sample(116, 1.1) == nil)
+        precondition(sample(117, 2.1) == nil)
         ending.resetObservation()
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 114, playing: true) == nil)
-        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 116, playing: true) == nil)
+
+        // Even a tiny seek that looks like normal clock advance can be cancelled.
+        precondition(sample(114, 3) == nil)
+        precondition(sample(115, 4) == nil)
+        precondition(sample(115.1, 4.1) == nil)
+        ending.resetObservation()
+        precondition(sample(116, 5) == nil)
+        precondition(sample(117, 6) == nil)
+        precondition(sample(114, 7, 0) == nil)
+        precondition(sample(115, 8) == nil)
+        ending.resetObservation()
+
+        precondition(sample(114, 9) == nil)
+        precondition(sample(115, 10) == nil)
+        precondition(sample(116, 11) == 129)
+        ending.resetObservation()
+        precondition(sample(114, 12) == nil)
+        precondition(sample(115, 13) == nil)
+        precondition(sample(116, 14) == nil)
         print("Native manual intro/outro marker bounds and persistence passed")
     }
 }

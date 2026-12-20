@@ -1128,7 +1128,8 @@ final class MediaLibraryStore: ObservableObject {
             return false
         }
         guard let target = sharedEndingProgress.target(secondsFromEnd: distance, duration: context.duration,
-                clock: context.time, playing: player.timeControlStatus == .playing) else { return false }
+                clock: context.time, uptime: ProcessInfo.processInfo.systemUptime,
+                rate: player.timeControlStatus == .playing ? Double(player.rate) : 0) else { return false }
         // Allow AVPlayer to reach its natural end and use the existing next-episode policy.
         return seekPlayback(to: target)
     }
