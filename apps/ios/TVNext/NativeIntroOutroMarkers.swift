@@ -20,6 +20,16 @@ struct NativeIntroOutroMarkers: Codable, Equatable {
         return introEnd != nil || outroStart != nil
     }
 
+    /// Evaluate the shared opening against the episode that will actually play.
+    static func subscriptionOpeningStart(opening: Double?, resume: Double?, duration: Double) -> Double? {
+        let saved: Double? = resume.flatMap { value in
+            value.isFinite && value >= 5 && duration.isFinite && duration >= 60 &&
+                duration - value >= 15 ? value : nil
+        }
+        guard let opening, NativeIntroOutroMarkers(introEnd: opening).isValid(duration: duration) else { return saved }
+        return max(opening, saved ?? 0)
+    }
+
     func settingIntro(_ time: Double, duration: Double) -> NativeIntroOutroMarkers? {
         let candidate = NativeIntroOutroMarkers(introEnd: time, outroStart: outroStart, automatic: automatic)
         return candidate.isValid(duration: duration) ? candidate : nil
@@ -91,11 +101,13 @@ private struct NativeIntroOutroSnapshot: Codable {
 final class NativeIntroOutroMarkerStore {
     static let storageKey = "tv-next-intro-outro-v1"
     private let defaults: UserDefaults
+    private let key: String
     private var records: [NativeIntroOutroRecord] = []
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, key: String = NativeIntroOutroMarkerStore.storageKey) {
         self.defaults = defaults
-        guard let data = defaults.data(forKey: Self.storageKey), data.count <= 64_000,
+        self.key = key
+        guard let data = defaults.data(forKey: key), data.count <= 64_000,
               let snapshot = try? JSONDecoder().decode(NativeIntroOutroSnapshot.self, from: data),
               snapshot.version == 1 else { return }
         var seen = Set<String>()
@@ -118,6 +130,11 @@ final class NativeIntroOutroMarkerStore {
         return entry.markers
     }
 
+    func storedOpening(for digest: String) -> Double? {
+        guard Self.validDigest(digest) else { return nil }
+        return records.first(where: { $0.digest == digest })?.markers.introEnd
+    }
+
     @discardableResult
     func save(_ markers: NativeIntroOutroMarkers, digest: String, duration: Double) -> Bool {
         guard Self.validDigest(digest), markers.isValid(duration: duration) else { return false }
@@ -126,7 +143,7 @@ final class NativeIntroOutroMarkerStore {
         ]).suffix(100))
         let snapshot = NativeIntroOutroSnapshot(version: 1, records: updated)
         guard let data = try? JSONEncoder().encode(snapshot), data.count <= 64_000 else { return false }
-        defaults.set(data, forKey: Self.storageKey)
+        defaults.set(data, forKey: key)
         records = updated
         return true
     }
@@ -138,12 +155,12 @@ final class NativeIntroOutroMarkerStore {
 
     func clear() {
         records = []
-        defaults.removeObject(forKey: Self.storageKey)
+        defaults.removeObject(forKey: key)
     }
 
     private func write() {
         guard let data = try? JSONEncoder().encode(NativeIntroOutroSnapshot(version: 1, records: records)),
               data.count <= 64_000 else { return }
-        defaults.set(data, forKey: Self.storageKey)
+        defaults.set(data, forKey: key)
     }
 }

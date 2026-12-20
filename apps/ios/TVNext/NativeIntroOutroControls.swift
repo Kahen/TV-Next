@@ -41,6 +41,22 @@ struct NativeIntroOutroControls: View {
                     Text("片尾开始：\(Int(outro)) 秒").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if library.canShareSubscriptionOpening {
+                if library.introOutroMarkers?.introEnd != nil {
+                    Button("本剧后续选集也自动跳过此片头") {
+                        act(library.shareMarkedSubscriptionOpening(), error: "无法保存本剧片头标记。")
+                    }.buttonStyle(.bordered)
+                    .accessibilityIdentifier("share-subscription-opening")
+                }
+                if let point = library.subscriptionOpening {
+                    HStack {
+                        Text("本剧共用片头：\(Int(point)) 秒").font(.caption).foregroundStyle(.secondary)
+                        Button("取消本剧共用片头") { library.clearSharedSubscriptionOpening(); feedback = nil }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("clear-subscription-opening")
+                    }
+                }
+            }
             if let feedback {
                 Text(feedback).font(.caption).foregroundStyle(.secondary)
                     .accessibilityIdentifier("intro-outro-feedback")

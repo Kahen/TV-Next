@@ -47,6 +47,17 @@ import Foundation
         precondition(storage.save(both, digest: digest, duration: 1200))
         storage.clear()
         precondition(defaults.object(forKey: NativeIntroOutroMarkerStore.storageKey) == nil)
+        let shared = NativeIntroOutroMarkerStore(defaults: defaults, key: "test-shared-opening")
+        precondition(shared.save(intro, digest: digest, duration: 1200))
+        precondition(NativeIntroOutroMarkerStore(defaults: defaults, key: "test-shared-opening").storedOpening(for: digest) == 90)
+        precondition(storage.storedOpening(for: digest) == nil)
+        precondition(shared.storedOpening(for: "unknown") == nil)
+        precondition(NativeIntroOutroMarkers.subscriptionOpeningStart(opening: 90, resume: 150, duration: 400) == 150)
+        precondition(NativeIntroOutroMarkers.subscriptionOpeningStart(opening: 90, resume: 60, duration: 400) == 90)
+        precondition(NativeIntroOutroMarkers.subscriptionOpeningStart(opening: 90, resume: nil, duration: 130) == nil)
+        precondition(NativeIntroOutroMarkers.subscriptionOpeningStart(opening: 30, resume: nil, duration: .infinity) == nil)
+        shared.clear()
+        precondition(shared.storedOpening(for: digest) == nil)
         print("Native manual intro/outro marker bounds and persistence passed")
     }
 }
