@@ -244,8 +244,9 @@ final class MediaLibraryTests: XCTestCase {
         try await waitUntil({ self.store.player.currentTime().seconds >= 114 }, timeout: 5)
         XCTAssertLessThan(store.player.currentTime().seconds, 115)
         // A short seek via the AVKit-owned player timeline is not a natural crossing.
-        store.player.seek(to: CMTime(seconds: 116, preferredTimescale: 600),
-                          toleranceBefore: .zero, toleranceAfter: .zero)
+        let seekCompleted = await store.player.seek(to: CMTime(seconds: 116, preferredTimescale: 600),
+                                                    toleranceBefore: .zero, toleranceAfter: .zero)
+        XCTAssertTrue(seekCompleted)
         try await waitUntil({ self.store.player.currentTime().seconds > 117.2 }, timeout: 5)
         XCTAssertLessThan(store.player.currentTime().seconds, 120)
 
