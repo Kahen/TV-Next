@@ -53,6 +53,35 @@ struct NativeIntroOutroMarkers: Codable, Equatable {
     }
 }
 
+/// A single startup decision, owned by the installed item. An indefinite duration
+/// is not a final answer; the status and duration observers can both retry.
+struct NativePendingSharedOpening {
+    let item: ObjectIdentifier
+    let generation: Int
+    let opening: Double
+    let resume: Double?
+    private(set) var finished = false
+
+    init(item: ObjectIdentifier, generation: Int, opening: Double, resume: Double?) {
+        self.item = item
+        self.generation = generation
+        self.opening = opening
+        self.resume = resume
+    }
+
+    mutating func cancel() { finished = true }
+
+    mutating func take(item: ObjectIdentifier, generation: Int, ready: Bool,
+                       duration: Double, currentTime: Double) -> Double? {
+        guard !finished, item == self.item, generation == self.generation, ready,
+              duration.isFinite, duration > 0, currentTime.isFinite, currentTime >= 0 else { return nil }
+        finished = true
+        guard let start = NativeIntroOutroMarkers.subscriptionOpeningStart(
+                opening: opening, resume: resume, duration: duration), start > currentTime else { return nil }
+        return start
+    }
+}
+
 /// At most one intro and one outro seek per playback. Discontinuous position
 /// changes are treated as explicit seeking, so rewatching a marked section does
 /// not trap the user in an automatic seek loop. Paused playback never seeks.

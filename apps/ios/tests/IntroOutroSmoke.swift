@@ -58,6 +58,25 @@ import Foundation
         precondition(NativeIntroOutroMarkers.subscriptionOpeningStart(opening: 30, resume: nil, duration: .infinity) == nil)
         shared.clear()
         precondition(shared.storedOpening(for: digest) == nil)
+        let originalItem = NSObject()
+        let replacementItem = NSObject()
+        let original = ObjectIdentifier(originalItem)
+        let replacement = ObjectIdentifier(replacementItem)
+        let initial = NativePendingSharedOpening(item: original, generation: 7, opening: 20, resume: 31)
+        var pending = initial
+        precondition(pending.take(item: original, generation: 7, ready: true, duration: .infinity, currentTime: 0) == nil)
+        precondition(pending.take(item: replacement, generation: 7, ready: true, duration: 130, currentTime: 0) == nil)
+        precondition(pending.take(item: original, generation: 8, ready: true, duration: 130, currentTime: 0) == nil)
+        precondition(pending.take(item: original, generation: 7, ready: false, duration: 130, currentTime: 0) == nil)
+        precondition(pending.take(item: original, generation: 7, ready: true, duration: 130, currentTime: 2) == 31)
+        precondition(pending.take(item: original, generation: 7, ready: true, duration: 130, currentTime: 2) == nil)
+        pending = initial
+        precondition(pending.take(item: original, generation: 7, ready: true, duration: .nan, currentTime: 0) == nil)
+        pending.cancel()
+        precondition(pending.take(item: original, generation: 7, ready: true, duration: 130, currentTime: 3) == nil)
+        pending = initial
+        precondition(pending.take(item: original, generation: 7, ready: true, duration: 130, currentTime: 45) == nil)
+        precondition(pending.finished)
         print("Native manual intro/outro marker bounds and persistence passed")
     }
 }

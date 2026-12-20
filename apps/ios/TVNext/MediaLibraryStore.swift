@@ -83,6 +83,7 @@ final class MediaLibraryStore: ObservableObject {
         automaticProviderSkipState = NativeAutomaticProviderSkipState()
         playbackSeekInFlight = false
         playbackSeekID = UUID()
+        pendingSharedOpening = nil
     }
 
     var providerSkipSegments: [NativeProviderSkipSegment] {
@@ -962,12 +963,26 @@ final class MediaLibraryStore: ObservableObject {
                     toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
+    private var pendingSharedOpening: NativePendingSharedOpening?
+
+    private func restoreSharedOpening(for item: AVPlayerItem, generation: Int) {
+        guard generation == playbackGeneration, player.currentItem === item,
+              let start = pendingSharedOpening?.take(item: ObjectIdentifier(item), generation: generation,
+                                                      ready: item.status == .readyToPlay,
+                                                      duration: item.duration.seconds,
+                                                      currentTime: player.currentTime().seconds) else { return }
+        _ = seekPlayback(to: start)
+    }
+
     /// Status callbacks may arrive after another selection, clear or relay cancellation.
     /// Only the currently installed item may change UI state or seek the player.
     private func observe(_ item: AVPlayerItem, resume: Double?, handoffPosition: Double? = nil,
                          sharedOpening: Double? = nil) {
         let generation = playbackGeneration
         pendingHandoffResume = handoffPosition.map { HandoffResume(item: ObjectIdentifier(item), generation: generation, position: $0) }
+        pendingSharedOpening = sharedOpening.map {
+            NativePendingSharedOpening(item: ObjectIdentifier(item), generation: generation, opening: $0, resume: resume)
+        }
         resetMediaSelections()
         statusObservation?.invalidate()
         durationObservation?.invalidate()
@@ -976,6 +991,7 @@ final class MediaLibraryStore: ObservableObject {
                 guard let self, self.playbackGeneration == generation, self.player.currentItem === observed else { return }
                 if observed.status == .failed {
                     self.pendingHandoffResume = nil
+                    self.pendingSharedOpening = nil
                     self.endPlaybackSpeedHold()
                     self.playbackError = "播放失败：媒体不可访问或编解码不受支持。可重试或选择其他媒体。"
                     self.updateSystemMetadata()
@@ -986,16 +1002,11 @@ final class MediaLibraryStore: ObservableObject {
                     self.discoverAudioTracks(for: observed)
                     self.discoverEmbeddedSubtitles(for: observed)
                     self.restoreHandoffPosition(for: observed, generation: generation)
-                    let duration = observed.duration.seconds
-                    if let start = NativeIntroOutroMarkers.subscriptionOpeningStart(opening: sharedOpening,
-                            resume: resume, duration: duration) {
-                        if sharedOpening != nil {
-                            // Never rewind playback if the decoder already passed the target.
-                            guard self.player.currentTime().seconds < start else { return }
-                            _ = self.seekPlayback(to: start)
-                        } else {
-                            self.player.seek(to: CMTime(seconds: start, preferredTimescale: 600))
-                        }
+                    if sharedOpening != nil {
+                        self.restoreSharedOpening(for: observed, generation: generation)
+                    } else if let start = NativeIntroOutroMarkers.subscriptionOpeningStart(opening: nil,
+                            resume: resume, duration: observed.duration.seconds) {
+                        self.player.seek(to: CMTime(seconds: start, preferredTimescale: 600))
                     }
                 }
             }
@@ -1014,6 +1025,7 @@ final class MediaLibraryStore: ObservableObject {
                 guard let self, self.playbackGeneration == generation, self.player.currentItem === observed else { return }
                 self.refreshIntroOutroMarkers(for: observed)
                 self.restoreHandoffPosition(for: observed, generation: generation)
+                self.restoreSharedOpening(for: observed, generation: generation)
             }
         }
     }
@@ -1067,6 +1079,7 @@ final class MediaLibraryStore: ObservableObject {
     func clearSharedSubscriptionOpening() {
         guard let title = playbackSpeedTitle else { return }
         titleOpeningStore.remove(digest: title.digest)
+        pendingSharedOpening?.cancel()
         subscriptionOpening = nil
     }
 
@@ -1266,6 +1279,9 @@ final class MediaLibraryStore: ObservableObject {
     private func seekPlayback(to value: Double, automaticProvider: Bool = false,
                               completed: (@MainActor () -> Void)? = nil) -> Bool {
         guard let item = player.currentItem, item.status != .failed else { return false }
+        // A later seek request takes priority over a delayed startup decision,
+        // even if the decoder cannot yet fulfill that request.
+        pendingSharedOpening?.cancel()
         let duration = item.duration.seconds
         guard value.isFinite, value >= 0, duration.isFinite, duration > 0,
               duration < 604_800, value <= duration else { return false }
