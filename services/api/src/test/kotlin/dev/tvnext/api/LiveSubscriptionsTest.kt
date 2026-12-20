@@ -189,6 +189,33 @@ class LiveSubscriptionsTest {
         assertNull(service.load(LiveImportRequest("News,https://example.org/news.m3u8")).epgTimeZoneSuggestion)
     }
 
+    @Test fun acceptsBareGuideUrlsWithoutInterpretingEmbeddedAttributes() {
+        val parser = PlaylistParser()
+        val url = "https://example.org/guide.xml.gz?region=CN&fmt=xml"
+        val tail = "\n#EXTINF:-1,News\nhttps://example.org/live"
+        for (header in listOf(
+            "tvg-url=$url",
+            "url-tvg=$url",
+            "url-tvg='https://example.org/fallback.xml' TVG-URL = $url",
+            """description="label tvg-url='https://example.org/hidden.xml'" tvg-url=$url"""
+        )) {
+            assertEquals(url, parser.parse("#EXTM3U $header" + tail).epgSuggestion, header)
+        }
+        for (header in listOf(
+            "tvg-url=$url tvg-url='https://example.org/other.xml'",
+            """description="label tvg-url='https://example.org/hidden.xml'"""",
+            """description="unclosed tvg-url=$url""",
+            "tvg-url=${url},https://example.org/other.xml",
+            "tvg-url=https://user:pass@example.org/guide.xml",
+            "url-tvg=${url}#fragment",
+            "tvg-url=../guide.xml"
+        )) {
+            val result = parser.parse("#EXTM3U $header" + tail)
+            assertNull(result.epgSuggestion, header)
+            assertEquals(1, result.total)
+        }
+    }
+
     @Test fun ignoresAmbiguousUnsafeAndChannelLevelGuideDeclarations() {
         val parser = PlaylistParser()
         listOf(

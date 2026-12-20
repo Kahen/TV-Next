@@ -36,6 +36,33 @@ enum M3UParser {
         options: []
     )
 
+    // Match complete tokens in order, so quoted descriptions cannot introduce
+    // guide declarations. Other M3U metadata retains its existing grammar.
+    private static let guideAttributeRegex = try! NSRegularExpression(
+        pattern: #"\G[ \t]+([A-Za-z0-9_-]++)[ \t]*+=[ \t]*+(?:"([^"]*)"|'([^']*)'|([^ \t"']++))(?=$|[ \t])"#
+    )
+
+    private static func declaredGuide(_ line: String) -> String? {
+        guard line.utf8.count <= 8192 else { return nil }
+        let metadata = String(line.dropFirst("#EXTM3U".count))
+        let utf16 = metadata as NSString
+        var consumed = 0
+        var guides: [(String, String)] = []
+        for match in guideAttributeRegex.matches(in: metadata, range: NSRange(location: 0, length: utf16.length)) {
+            guard match.range.location == consumed else { return nil }
+            consumed = NSMaxRange(match.range)
+            let key = utf16.substring(with: match.range(at: 1)).lowercased()
+            if key == "tvg-url" || key == "url-tvg",
+               let valueRange = (2...4).map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) {
+                guides.append((key, utf16.substring(with: valueRange)))
+            }
+        }
+        guard consumed == utf16.length else { return nil }
+        let primary = guides.filter { $0.0 == "tvg-url" }
+        let candidates = primary.isEmpty ? guides : primary
+        return candidates.count == 1 ? guideSuggestion(candidates[0].1) : nil
+    }
+
     static func parse(_ text: String) throws -> [TVChannel] {
         try parseDocument(text).channels
     }
@@ -152,9 +179,7 @@ enum M3UParser {
                 defaultCatchup = parseCatchup(Dictionary(pairs, uniquingKeysWith: { _, last in last }))
                 if !seenHeader {
                     seenHeader = true
-                    let primary = pairs.filter { $0.0 == "tvg-url" }
-                    let candidates = primary.isEmpty ? pairs.filter { $0.0 == "url-tvg" } : primary
-                    if candidates.count == 1 { guide = guideSuggestion(candidates[0].1) }
+                    guide = declaredGuide(line)
                 }
             } else if line.lowercased().hasPrefix("#extinf") {
                 if usedDescriptor { resetDescriptor() }

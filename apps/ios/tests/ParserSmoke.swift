@@ -137,7 +137,24 @@ struct ParserSmoke {
         precondition(doc.channels.count == 1 && doc.epgSuggestion == guideA)
         let fallback = try M3UParser.parseDocument("#EXTM3U url-tvg='\(guideB)'" + stream)
         precondition(fallback.epgSuggestion == guideB)
+        let bareGuide = "https://example.org/guide.xml.gz?region=CN&fmt=xml"
         for header in [
+            "#EXTM3U tvg-url=\(bareGuide)",
+            "#EXTM3U url-tvg=\(bareGuide)",
+            "#EXTM3U url-tvg='\(guideB)' TVG-URL = \(bareGuide)",
+            "#EXTM3U description=\"label tvg-url='\(guideB)'\" tvg-url=\(bareGuide)"
+        ] {
+            let guide = try M3UParser.parseDocument(header + stream)
+            precondition(guide.channels.count == 1 && guide.epgSuggestion == bareGuide)
+        }
+        for header in [
+            "#EXTM3U tvg-url=\(bareGuide) tvg-url='\(guideB)'",
+            "#EXTM3U description=\"label tvg-url='\(guideB)'\"",
+            "#EXTM3U description=\"unclosed tvg-url=\(bareGuide)",
+            "#EXTM3U tvg-url=\(bareGuide),\(guideB)",
+            "#EXTM3U tvg-url=https://user:pass@example.org/guide.xml",
+            "#EXTM3U url-tvg=\(bareGuide)#fragment",
+            "#EXTM3U tvg-url=../guide.xml",
             "#EXTM3U",
             "#EXTM3U tvg-url='\(guideA),\(guideB)'",
             "#EXTM3U tvg-url='\(guideA)' tvg-url='\(guideB)'",

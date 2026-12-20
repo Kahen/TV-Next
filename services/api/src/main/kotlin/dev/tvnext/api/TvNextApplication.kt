@@ -58,6 +58,28 @@ class PlaylistParser {
         private val attribute = Regex("""(?<![A-Za-z0-9_-])([A-Za-z0-9_-]++)\s*+=\s*+(?:"([^"]*)"|'([^']*)')""")
     }
 
+    // Read whole header attributes in order; never treat text nested in another
+    // attribute as a guide declaration. Bare values are allowed for this hint only.
+    private val guideAttribute = Regex("""\G[ \t]+([A-Za-z0-9_-]++)[ \t]*+=[ \t]*+(?:"([^"]*)"|'([^']*)'|([^ \t"']++))(?=$|[ \t])""")
+
+    private fun declaredGuide(line: String): String? {
+        if (line.length > 8192) return null
+        val metadata = line.drop("#EXTM3U".length)
+        var consumed = 0
+        val guides = mutableListOf<Pair<String, String>>()
+        for (match in guideAttribute.findAll(metadata)) {
+            if (match.range.first != consumed) return null
+            consumed = match.range.last + 1
+            val key = match.groupValues[1].lowercase()
+            if (key == "tvg-url" || key == "url-tvg") {
+                guides += key to (match.groups[2]?.value ?: match.groups[3]?.value ?: match.groupValues[4])
+            }
+        }
+        if (consumed != metadata.length) return null
+        val primary = guides.filter { it.first == "tvg-url" }
+        return playlistEpgSuggestion(primary.ifEmpty { guides }.singleOrNull()?.second)
+    }
+
     private fun attributes(metadata: String): Map<String, String> = attribute.findAll(metadata).associate {
         it.groupValues[1].lowercase() to (it.groups[2]?.value ?: it.groupValues[3])
     }
@@ -175,11 +197,7 @@ class PlaylistParser {
                     globalCatchup = m3uCatchup(attributes(line))
                     if (!guideHeaderSeen) {
                         guideHeaderSeen = true
-                        val declared = attribute.findAll(line).map { match ->
-                            match.groupValues[1].lowercase() to (match.groups[2]?.value ?: match.groupValues[3])
-                        }.filter { (key, _) -> key == "tvg-url" || key == "url-tvg" }.toList()
-                        val higher = declared.filter { it.first == "tvg-url" }
-                        epgSuggestion = playlistEpgSuggestion((higher.ifEmpty { declared }).singleOrNull()?.second)
+                        epgSuggestion = declaredGuide(line)
                     }
                 }
                 line.startsWith("#EXTINF", ignoreCase = true) -> {
