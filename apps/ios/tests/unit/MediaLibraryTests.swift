@@ -190,6 +190,36 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertEqual(NativeIntroOutroMarkerStore(defaults: defaults).markers(for: digest, duration: 130), markers)
     }
 
+    func testSharedSubscriptionOpeningStartsNextEpisodeOnlyForTheSameTitle() async throws {
+        let first = channel("Owned first episode", url: "http://127.0.0.1:8765/fixture-long.mp4?opening=1")
+        let next = channel("Owned second episode", url: "http://127.0.0.1:8765/fixture-long.mp4?opening=2")
+        let title = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "owned", title: "series"))
+        let other = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "owned", title: "other"))
+        store.play(first, speedTitle: title)
+        try await waitUntil { self.store.player.currentItem?.status == .readyToPlay }
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(20)))
+        try await waitUntil { abs(self.store.player.currentTime().seconds - 20) < 0.2 }
+        XCTAssertTrue(store.markIntroEnd())
+        XCTAssertNil(store.subscriptionOpening)
+        XCTAssertTrue(store.shareMarkedSubscriptionOpening())
+
+        store.play(next, speedTitle: title)
+        try await waitUntil {
+            let clock = self.store.player.currentTime().seconds
+            return clock >= 19.8 && clock < 25
+        }
+        XCTAssertNil(store.introOutroMarkers, "The shared intro must not copy other per-file controls")
+        store.play(next, speedTitle: title, playbackHandoff: .restart)
+        try await waitUntil {
+            let clock = self.store.player.currentTime().seconds
+            return self.store.player.timeControlStatus == .playing && clock > 1 && clock < 7
+        }
+
+        store.play(first, speedTitle: other)
+        XCTAssertNil(store.subscriptionOpening, "Different subscription titles must not inherit the mark")
+    }
+
     func testProviderSkipSeeksOnlyCurrentSubscriptionAndNeverPersistsHints() async throws {
         let source = channel("Skip owned fixture", url: "http://127.0.0.1:8765/fixture.mp4?skip-test")
         let segment = NativeProviderSkipSegment(type: "opening", startMs: 0, endMs: 15_250)
