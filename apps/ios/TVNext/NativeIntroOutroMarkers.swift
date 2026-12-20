@@ -115,6 +115,35 @@ struct NativeAutomaticSkipState {
     }
 }
 
+/// Keep shared endings independent of per-item intro and outro preferences.
+struct NativeSharedEndingProgress {
+    private var lastPlayingTime: Double?
+    private var consumed = false
+
+    static func boundary(secondsFromEnd: Double, duration: Double) -> Double? {
+        let marker = duration - secondsFromEnd
+        guard secondsFromEnd.isFinite, (5...900).contains(secondsFromEnd),
+              NativeIntroOutroMarkers(outroStart: marker).isValid(duration: duration) else { return nil }
+        return marker
+    }
+
+    mutating func resetObservation() { lastPlayingTime = nil }
+
+    mutating func target(secondsFromEnd: Double, duration: Double, clock: Double, playing: Bool) -> Double? {
+        guard !consumed, playing, clock.isFinite, clock >= 0, clock < duration,
+              let marker = Self.boundary(secondsFromEnd: secondsFromEnd, duration: duration) else {
+            resetObservation()
+            return nil
+        }
+        let previous = lastPlayingTime
+        lastPlayingTime = clock
+        guard let previous, previous < marker, clock >= marker, clock - previous <= 3,
+              clock < duration - 1 else { return nil }
+        consumed = true
+        return duration - 1
+    }
+}
+
 private struct NativeIntroOutroRecord: Codable {
     let digest: String
     let markers: NativeIntroOutroMarkers
@@ -162,6 +191,14 @@ final class NativeIntroOutroMarkerStore {
     func storedOpening(for digest: String) -> Double? {
         guard Self.validDigest(digest) else { return nil }
         return records.first(where: { $0.digest == digest })?.markers.introEnd
+    }
+
+    func storedEndingDistance(for digest: String) -> Double? {
+        guard Self.validDigest(digest), let entry = records.first(where: { $0.digest == digest }),
+              let ending = entry.markers.outroStart else { return nil }
+        let distance = entry.duration - ending
+        return NativeSharedEndingProgress.boundary(secondsFromEnd: distance, duration: entry.duration) != nil
+            ? distance : nil
     }
 
     @discardableResult

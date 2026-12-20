@@ -41,7 +41,7 @@ struct NativeIntroOutroControls: View {
                     Text("片尾开始：\(Int(outro)) 秒").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if library.canShareSubscriptionOpening {
+            if library.canShareSubscriptionMarkers {
                 if library.introOutroMarkers?.introEnd != nil {
                     Button("本剧后续选集也自动跳过此片头") {
                         act(library.shareMarkedSubscriptionOpening(), error: "无法保存本剧片头标记。")
@@ -54,6 +54,20 @@ struct NativeIntroOutroControls: View {
                         Button("取消本剧共用片头") { library.clearSharedSubscriptionOpening(); feedback = nil }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("clear-subscription-opening")
+                    }
+                }
+                if library.introOutroMarkers?.outroStart != nil {
+                    Button("本剧其他集也自动跳过此片尾") {
+                        act(library.shareMarkedSubscriptionEnding(), error: "本剧片尾须离结尾 5 秒至 15 分钟。")
+                    }.buttonStyle(.bordered)
+                    .accessibilityIdentifier("share-subscription-ending")
+                }
+                if let distance = library.subscriptionEndingDistance {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("本剧共用片尾：距结尾 \(Int(distance)) 秒").font(.caption).foregroundStyle(.secondary)
+                        Button("取消本剧共用片尾") { library.clearSharedSubscriptionEnding(); feedback = nil }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("clear-subscription-ending")
                     }
                 }
             }

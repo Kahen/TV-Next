@@ -220,6 +220,32 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertNil(store.subscriptionOpening, "Different subscription titles must not inherit the mark")
     }
 
+    func testSharedSubscriptionEndingSkipsOnNaturalCrossingAfterEpisodeChange() async throws {
+        let first = channel("Owned first episode", url: "http://127.0.0.1:8765/fixture-long.mp4?ending=1")
+        let next = channel("Owned second episode", url: "http://127.0.0.1:8765/fixture-long.mp4?ending=2")
+        let title = try XCTUnwrap(NativePlaybackSpeedTitle(subscription: "fixture", site: "owned", title: "ending-series"))
+        store.play(first, speedTitle: title)
+        try await waitUntil { self.store.player.currentItem?.status == .readyToPlay }
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(115)))
+        try await waitUntil { abs(self.store.player.currentTime().seconds - 115) < 0.2 }
+        XCTAssertTrue(store.markOutroStart())
+        XCTAssertNil(store.subscriptionEndingDistance)
+        XCTAssertTrue(store.shareMarkedSubscriptionEnding())
+        XCTAssertEqual(try XCTUnwrap(store.subscriptionEndingDistance), 15, accuracy: 0.2)
+
+        store.play(next, speedTitle: title)
+        try await waitUntil { self.store.player.currentItem?.status == .readyToPlay }
+        XCTAssertNil(store.introOutroMarkers)
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.pause))
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(112)))
+        try await waitUntil { abs(self.store.player.currentTime().seconds - 112) < 0.2 }
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.play))
+        try await waitUntil({ self.store.player.currentTime().seconds > 128 }, timeout: 8)
+        store.clearSharedSubscriptionEnding()
+        XCTAssertNil(store.subscriptionEndingDistance)
+    }
+
     func testProviderSkipSeeksOnlyCurrentSubscriptionAndNeverPersistsHints() async throws {
         let source = channel("Skip owned fixture", url: "http://127.0.0.1:8765/fixture.mp4?skip-test")
         let segment = NativeProviderSkipSegment(type: "opening", startMs: 0, endMs: 15_250)

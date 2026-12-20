@@ -77,6 +77,25 @@ import Foundation
         pending = initial
         precondition(pending.take(item: original, generation: 7, ready: true, duration: 130, currentTime: 45) == nil)
         precondition(pending.finished)
+        let endStore = NativeIntroOutroMarkerStore(defaults: defaults, key: "test-shared-ending")
+        precondition(endStore.save(NativeIntroOutroMarkers(outroStart: 115), digest: digest, duration: 130))
+        precondition(NativeIntroOutroMarkerStore(defaults: defaults, key: "test-shared-ending")
+            .storedEndingDistance(for: digest) == 15)
+        precondition(storage.storedEndingDistance(for: digest) == nil)
+        precondition(NativeSharedEndingProgress.boundary(secondsFromEnd: 15, duration: 140) == 125)
+        precondition(NativeSharedEndingProgress.boundary(secondsFromEnd: 100, duration: 140) == nil)
+        precondition(NativeSharedEndingProgress.boundary(secondsFromEnd: 15, duration: .infinity) == nil)
+        var ending = NativeSharedEndingProgress()
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 114, playing: true) == nil)
+        ending.resetObservation() // The player accepted an explicit seek into the credits.
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 116, playing: true) == nil)
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 114, playing: false) == nil)
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 115, playing: true) == nil)
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 113, playing: true) == nil)
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 115, playing: true) == 129)
+        ending.resetObservation()
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 114, playing: true) == nil)
+        precondition(ending.target(secondsFromEnd: 15, duration: 130, clock: 116, playing: true) == nil)
         print("Native manual intro/outro marker bounds and persistence passed")
     }
 }

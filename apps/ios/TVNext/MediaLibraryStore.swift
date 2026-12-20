@@ -534,6 +534,8 @@ final class MediaLibraryStore: ObservableObject {
     private func beginPlaybackSpeedScope(_ title: NativePlaybackSpeedTitle?) {
         playbackSpeedTitle = title
         subscriptionOpening = title.flatMap { titleOpeningStore.storedOpening(for: $0.digest) }
+        subscriptionEndingDistance = title.flatMap { titleEndingStore.storedEndingDistance(for: $0.digest) }
+        sharedEndingProgress = NativeSharedEndingProgress()
         let saved = title.flatMap { key in savedPlaybackSpeeds().last { $0.digest == key.digest } }
         applyPlaybackSpeed(saved?.speed ?? 1)
     }
@@ -558,7 +560,10 @@ final class MediaLibraryStore: ObservableObject {
     private let introOutroStore: NativeIntroOutroMarkerStore
     private let titleOpeningStore: NativeIntroOutroMarkerStore
     @Published private(set) var subscriptionOpening: Double?
-    var canShareSubscriptionOpening: Bool { playbackSpeedTitle != nil && introOutroContext() != nil }
+    private let titleEndingStore: NativeIntroOutroMarkerStore
+    @Published private(set) var subscriptionEndingDistance: Double?
+    private var sharedEndingProgress = NativeSharedEndingProgress()
+    var canShareSubscriptionMarkers: Bool { playbackSpeedTitle != nil && introOutroContext() != nil }
     @Published private(set) var introOutroMarkers: NativeIntroOutroMarkers?
     private var automaticSkipState = NativeAutomaticSkipState()
     private var preserveIntroGeneration: Int?
@@ -642,6 +647,7 @@ final class MediaLibraryStore: ObservableObject {
         self.defaults = defaults
         self.introOutroStore = NativeIntroOutroMarkerStore(defaults: defaults)
         self.titleOpeningStore = NativeIntroOutroMarkerStore(defaults: defaults, key: "tv-next-subscription-opening-v1")
+        self.titleEndingStore = NativeIntroOutroMarkerStore(defaults: defaults, key: "tv-next-subscription-ending-v1")
         self.createRelay = createRelay
         self.resolveReplay = resolveReplay
         player.allowsExternalPlayback = true
@@ -653,6 +659,7 @@ final class MediaLibraryStore: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if self.player.rate == 0 && self.player.timeControlStatus == .paused {
+                    self.sharedEndingProgress.resetObservation()
                     self.endPlaybackSpeedHold()
                 }
                 self.updateSystemMetadata()
@@ -662,7 +669,9 @@ final class MediaLibraryStore: ObservableObject {
             Task { @MainActor [weak self] in
                 // User-created markers take priority. Never submit competing
                 // marker/provider seeks on the same observer tick.
-                if self?.tickAutomaticSkip() != true { self?.tickAutomaticProviderSkip() }
+                if self?.tickAutomaticSkip() != true, self?.tickSharedEnding() != true {
+                    self?.tickAutomaticProviderSkip()
+                }
                 self?.updateSystemMetadata()
             }
         }
@@ -1084,6 +1093,39 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     @discardableResult
+    func shareMarkedSubscriptionEnding() -> Bool {
+        guard let context = introOutroContext(), let title = playbackSpeedTitle,
+              let ending = introOutroMarkers?.outroStart else { return false }
+        let distance = context.duration - ending
+        guard NativeSharedEndingProgress.boundary(secondsFromEnd: distance, duration: context.duration) != nil,
+              titleEndingStore.save(NativeIntroOutroMarkers(outroStart: ending),
+                                    digest: title.digest, duration: context.duration) else { return false }
+        subscriptionEndingDistance = distance
+        sharedEndingProgress.resetObservation()
+        return true
+    }
+
+    func clearSharedSubscriptionEnding() {
+        guard let title = playbackSpeedTitle else { return }
+        titleEndingStore.remove(digest: title.digest)
+        subscriptionEndingDistance = nil
+        sharedEndingProgress.resetObservation()
+    }
+
+    private func tickSharedEnding() -> Bool {
+        // An explicit per-file outro takes precedence over a series-wide default.
+        guard !playbackSeekInFlight, introOutroMarkers?.outroStart == nil, let distance = subscriptionEndingDistance,
+              let context = introOutroContext() else {
+            sharedEndingProgress.resetObservation()
+            return false
+        }
+        guard let target = sharedEndingProgress.target(secondsFromEnd: distance, duration: context.duration,
+                clock: context.time, playing: player.timeControlStatus == .playing) else { return false }
+        // Allow AVPlayer to reach its natural end and use the existing next-episode policy.
+        return seekPlayback(to: target)
+    }
+
+    @discardableResult
     func markOutroStart() -> Bool {
         guard let context = introOutroContext(),
               let markers = (introOutroMarkers ?? NativeIntroOutroMarkers())
@@ -1282,6 +1324,7 @@ final class MediaLibraryStore: ObservableObject {
         // A later seek request takes priority over a delayed startup decision,
         // even if the decoder cannot yet fulfill that request.
         pendingSharedOpening?.cancel()
+        sharedEndingProgress.resetObservation()
         let duration = item.duration.seconds
         guard value.isFinite, value >= 0, duration.isFinite, duration > 0,
               duration < 604_800, value <= duration else { return false }
@@ -1406,6 +1449,7 @@ final class MediaLibraryStore: ObservableObject {
         introOutroMarkers = nil
         introOutroStore.clear()
         titleOpeningStore.clear()
+        titleEndingStore.clear()
         pictureInPictureActive = false
         mediaControls?.invalidate()
         backgroundPlaybackEnabled = false
