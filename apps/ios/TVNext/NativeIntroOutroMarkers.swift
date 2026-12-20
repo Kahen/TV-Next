@@ -115,6 +115,65 @@ struct NativeAutomaticSkipState {
     }
 }
 
+/// Keep shared endings independent of per-item intro and outro preferences.
+struct NativeSharedEndingProgress {
+    private struct Sample {
+        let clock: Double
+        let uptime: TimeInterval
+        let marker: Double
+    }
+
+    private var previous: Sample?
+    private var crossingUptime: TimeInterval?
+    private var consumed = false
+
+    static func boundary(secondsFromEnd: Double, duration: Double) -> Double? {
+        let marker = duration - secondsFromEnd
+        guard secondsFromEnd.isFinite, (5...900).contains(secondsFromEnd),
+              NativeIntroOutroMarkers(outroStart: marker).isValid(duration: duration) else { return nil }
+        return marker
+    }
+
+    mutating func resetObservation() {
+        previous = nil
+        crossingUptime = nil
+    }
+
+    mutating func target(secondsFromEnd: Double, duration: Double, clock: Double,
+                         uptime: TimeInterval, rate: Double) -> Double? {
+        guard !consumed, rate.isFinite, rate > 0, uptime.isFinite,
+              clock.isFinite, clock >= 0, clock < duration - 1,
+              let marker = Self.boundary(secondsFromEnd: secondsFromEnd, duration: duration) else {
+            resetObservation()
+            return nil
+        }
+        let last = previous
+        previous = Sample(clock: clock, uptime: uptime, marker: marker)
+        guard let last, last.marker == marker else {
+            crossingUptime = nil
+            return nil
+        }
+        let elapsed = uptime - last.uptime
+        let advanced = clock - last.clock
+        // A periodic observer can fire for a seek before AVPlayerItem posts its time jump.
+        // Reject advance faster than the playback clock, with a little sampling tolerance.
+        guard elapsed > 0, elapsed <= 3, advanced >= 0, advanced <= elapsed * rate + 0.35 else {
+            crossingUptime = nil
+            return nil
+        }
+        guard advanced > 0 else { return nil }
+        if last.clock < marker, clock >= marker {
+            crossingUptime = uptime
+            return nil
+        }
+        // Confirm continuous playback on a subsequent tick, so a lagging time-jump
+        // notification can cancel the candidate before any competing seek is sent.
+        guard let crossingUptime, uptime - crossingUptime >= 0.35 else { return nil }
+        consumed = true
+        return duration - 1
+    }
+}
+
 private struct NativeIntroOutroRecord: Codable {
     let digest: String
     let markers: NativeIntroOutroMarkers
@@ -162,6 +221,14 @@ final class NativeIntroOutroMarkerStore {
     func storedOpening(for digest: String) -> Double? {
         guard Self.validDigest(digest) else { return nil }
         return records.first(where: { $0.digest == digest })?.markers.introEnd
+    }
+
+    func storedEndingDistance(for digest: String) -> Double? {
+        guard Self.validDigest(digest), let entry = records.first(where: { $0.digest == digest }),
+              let ending = entry.markers.outroStart else { return nil }
+        let distance = entry.duration - ending
+        return NativeSharedEndingProgress.boundary(secondsFromEnd: distance, duration: entry.duration) != nil
+            ? distance : nil
     }
 
     @discardableResult

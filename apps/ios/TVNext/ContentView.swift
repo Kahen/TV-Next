@@ -300,8 +300,9 @@ struct ContentView: View {
                         library.player.playImmediately(atRate:library.playbackSpeed)
                     case "PAUSE": library.player.pause()
                     case "SEEK":
-                        guard let position=packet.position,position.isFinite,position>=0,let duration=library.player.currentItem?.duration.seconds,duration.isFinite,position<=duration else { throw NativeRequestError.message("媒体无法跳转到该位置") }
-                        library.player.seek(to:CMTime(seconds:position,preferredTimescale:600))
+                        guard let position = packet.position, library.handleSystemPlaybackCommand(.seek(position)) else {
+                            throw NativeRequestError.message("媒体无法跳转到该位置")
+                        }
                     default: throw NativeRequestError.message("未知遥控操作")
                     }
                 }
