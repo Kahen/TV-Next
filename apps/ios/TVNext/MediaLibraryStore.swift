@@ -152,7 +152,7 @@ final class MediaLibraryStore: ObservableObject {
     private var mediaControls: NativeMediaControls?
     private var rateObservation: NSKeyValueObservation?
     private var mediaTimeObserver: Any?
-    private var audioObservers: [NSObjectProtocol] = []
+    private var playbackObservers: [NSObjectProtocol] = []
     @Published private(set) var captionLines: [CaptionDisplayLine] = []
     @Published private(set) var videoPresentationSize: CGSize = .zero
     @Published private(set) var captionOffset: TimeInterval = 0
@@ -676,12 +676,20 @@ final class MediaLibraryStore: ObservableObject {
             }
         }
         let center = NotificationCenter.default
-        audioObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+        // AVKit's native timeline can seek without going through seekPlayback.
+        playbackObservers.append(center.addObserver(forName: AVPlayerItem.timeJumpedNotification,
+                                                     object: nil, queue: .main) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, let item = note.object as? AVPlayerItem, self.player.currentItem === item else { return }
+                self.sharedEndingProgress.resetObservation()
+            }
+        })
+        playbackObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
             Task { @MainActor [weak self] in self?.suspendPlayback(force: true) }
         })
-        audioObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+        playbackObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
             Task { @MainActor [weak self] in self?.suspendPlayback(force: true) }
@@ -701,7 +709,7 @@ final class MediaLibraryStore: ObservableObject {
     }
 
     deinit {
-        for observer in audioObservers { NotificationCenter.default.removeObserver(observer) }
+        for observer in playbackObservers { NotificationCenter.default.removeObserver(observer) }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         if let captionObserver { player.removeTimeObserver(captionObserver) }
         if let mediaTimeObserver { player.removeTimeObserver(mediaTimeObserver) }

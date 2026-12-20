@@ -241,6 +241,17 @@ final class MediaLibraryTests: XCTestCase {
         XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(112)))
         try await waitUntil { abs(self.store.player.currentTime().seconds - 112) < 0.2 }
         XCTAssertTrue(store.handleSystemPlaybackCommand(.play))
+        try await waitUntil({ self.store.player.currentTime().seconds >= 114 }, timeout: 5)
+        XCTAssertLessThan(store.player.currentTime().seconds, 115)
+        // A short seek via the AVKit-owned player timeline is not a natural crossing.
+        store.player.seek(to: CMTime(seconds: 116, preferredTimescale: 600),
+                          toleranceBefore: .zero, toleranceAfter: .zero)
+        try await waitUntil({ self.store.player.currentTime().seconds > 117.2 }, timeout: 5)
+        XCTAssertLessThan(store.player.currentTime().seconds, 120)
+
+        // The app and the paired remote both use the reset-aware seek path.
+        XCTAssertTrue(store.handleSystemPlaybackCommand(.seek(112)))
+        try await waitUntil { abs(self.store.player.currentTime().seconds - 112) < 0.25 }
         try await waitUntil({ self.store.player.currentTime().seconds > 128 }, timeout: 8)
         store.clearSharedSubscriptionEnding()
         XCTAssertNil(store.subscriptionEndingDistance)
