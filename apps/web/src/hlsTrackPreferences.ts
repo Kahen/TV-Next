@@ -21,6 +21,13 @@ export function subscriptionOpeningStart(duration: number, saved: number | undef
     ? Math.max(saved ?? 0, opening) : saved;
 }
 
+// Native HLS has no verified availability of playlist-type information here.
+export function ownedHlsVod(source: {url: string; objectURL: string; live: boolean | null} | null,
+                            expectedURL: string, currentSrc: string) {
+  return source?.live === false && source.url === expectedURL &&
+    currentSrc.startsWith("blob:") && source.objectURL === currentSrc;
+}
+
 export function validEndingMark(value: unknown): value is number {
   return validOpeningMark(value) && Number.isInteger(value);
 }

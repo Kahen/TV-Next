@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { EpisodeContinuation, EpisodeDanmakuQuery } from "./subscriptionEpisodes";
 import { consumeSubscriptionEnd } from "./subscriptionEnd";
-import {isPlaybackSpeed, matchingTrack, playbackSpeeds, readTrackPreferences, saveTrackPreference, subscriptionOpeningStart, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
+import {isPlaybackSpeed, matchingTrack, ownedHlsVod, playbackSpeeds, readTrackPreferences, saveTrackPreference, subscriptionOpeningStart, trackIdentity, type PlaybackSpeed} from "./hlsTrackPreferences";
 import { observeNativeAudio, type NativeAudioMenu } from "./nativeAudioTracks";
 import { observeNativeSubtitles, type NativeSubtitleMenu } from "./nativeSubtitleTracks";
 import { postText, requestJson } from "./api";
@@ -303,6 +303,7 @@ export default function App() {
     const ownerAtLoad = episodeOwner.current;
     // Relay/session changes can attach a fresh media source for the same episode.
     let handoffResumeApplied = false;
+    let openingEvaluated = false;
 
     const remember = (force: boolean) => {
       if (selected?.replay || isLocal || !Number.isFinite(video.duration) || !Number.isFinite(video.currentTime)) return;
@@ -330,10 +331,27 @@ export default function App() {
       if (ownerAtLoad?.continuation.skipSavedPosition) return;
       const position = libraryRef.current.positions[positionKey];
       const saved = position && Number.isFinite(video.duration) && video.duration - position > 15 ? position : undefined;
-      const preferences = !isHls && !selected?.timeshift && ownerAtLoad && episodeOwner.current === ownerAtLoad &&
-        !ownerAtLoad.controller.signal.aborted && video.currentSrc === new URL(url, document.baseURI).href
+      const expectedURL = new URL(url, document.baseURI).href;
+      const hlsVod = isHls && hls !== null && hlsOwner.current === hls && hls.media === video &&
+        ownedHlsVod(hlsSkipSource.current, expectedURL, video.currentSrc);
+      const direct = !isHls && video.currentSrc === expectedURL;
+      const preferences = !openingEvaluated && (direct || hlsVod) && !selected?.timeshift && ownerAtLoad &&
+        episodeOwner.current === ownerAtLoad && !ownerAtLoad.controller.signal.aborted
         ? readTrackPreferences(titleTrackKey) : undefined;
-      const start = subscriptionOpeningStart(video.duration, saved, preferences?.automaticOpening && preferences.openingMark);
+      const opening = preferences?.automaticOpening && preferences.openingMark;
+      const candidate = subscriptionOpeningStart(video.duration, saved, opening);
+      let start = candidate;
+      if (hlsVod && candidate !== undefined && candidate !== saved) {
+        const ranges = video.seekable;
+        start = saved;
+        for (let i = 0; i < ranges.length; i++) {
+          if (ranges.start(i) <= candidate && candidate <= ranges.end(i)) {
+            start = candidate;
+            break;
+          }
+        }
+      }
+      openingEvaluated = true;
       if (start !== undefined) {
         try { video.currentTime = start; } catch { /* non-seekable stream */ }
       }
@@ -459,7 +477,9 @@ export default function App() {
         }
       });
       hls.on(Hls.Events.LEVEL_LOADED, (_, {details}) => {
-        if (hlsSkipSource.current) hlsSkipSource.current.live = details.live;
+        if (hlsOwner.current !== owner || owner.media !== video || !video.currentSrc.startsWith("blob:")) return;
+        hlsSkipSource.current = {url: new URL(url, document.baseURI).href,
+          objectURL: video.currentSrc, live: details.live};
       });
       hls.loadSource(url);
       hls.attachMedia(video);
