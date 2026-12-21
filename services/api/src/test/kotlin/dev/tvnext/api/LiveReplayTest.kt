@@ -159,6 +159,22 @@ class LiveReplayTest {
         }
     }
 
+    @Test fun catchupAppendChangesOnlyTheLeadingQueryDelimiter() {
+        val c = LiveCatchup(source = "?asset=movie?track=main&start={(b)HHmm}")
+        val base = "https://example.org/live"
+        val suffix = "asset=movie?track=main&start=0700"
+        assertEquals("$base?$suffix", LiveReplay.catchupUrl(base, c, time, stop, "UTC", now))
+        assertEquals("$base?$suffix", LiveReplay.catchupUrl("$base?", c, time, stop, "UTC", now))
+        assertEquals("$base?token=a%2Bb?c&$suffix",
+            LiveReplay.catchupUrl("$base?token=a%2Bb?c", c, time, stop, "UTC", now))
+        assertEquals("$base?token=a%2Bb?c&$suffix",
+            LiveReplay.catchupUrl("$base?token=a%2Bb?c", c.copy(source = "&" + c.source.drop(1)),
+                time, stop, "UTC", now))
+        assertEquals("https://example.org/replay?$suffix",
+            LiveReplay.catchupUrl("$base?token=a%2Bb?c", c.copy(type = "default", source = "https://example.org/replay" + c.source),
+                time, stop, "UTC", now))
+    }
+
     @Test fun rejectsUnboundedMarkersAndUnsupportedCatchupModesAndOrigins() {
         val base = LiveCatchup(source = "?from={(begin)timestamp}")
         listOf(
