@@ -31,6 +31,7 @@ struct CaptionStyle: Equatable {
     var bold = false
     var italic = false
     var underline = false
+    var strikeout = false
     var foreground: CaptionForeground? = nil
 }
 
@@ -369,7 +370,8 @@ enum CaptionParser {
                 foreground = CaptionForeground(assBGR: hex, alpha: UInt8(truncatingIfNeeded: hex >> 24))
             }
             styles[name] = AssStyle(text: CaptionStyle(bold: enabled("bold"), italic: enabled("italic"),
-                                                     underline: enabled("underline"), foreground: foreground),
+                                                     underline: enabled("underline"), strikeout: enabled("strikeout"),
+                                                     foreground: foreground),
                                     alignment: value.flatMap { modernStyles ? assAlignment($0) : legacyAssAlignment($0) })
         }
         return styles
@@ -548,7 +550,7 @@ enum CaptionParser {
             // Validate the entire block before applying style or position changes.
             for token in tokens {
                 switch token {
-                case "b0", "b1", "i0", "i1", "u0", "u1", "r", "c", "1c": continue
+                case "b0", "b1", "i0", "i1", "u0", "u1", "s0", "s1", "r", "c", "1c": continue
                 default:
                     if assInlineAlignment(token) != nil || assInlinePrimaryColour(token) != nil { continue }
                     guard nextPosition == nil, let point = assPosition(String(token), resolution: resolution)
@@ -564,6 +566,7 @@ enum CaptionParser {
                 case "b0", "b1": active.bold = token.last == "1"
                 case "i0", "i1": active.italic = token.last == "1"
                 case "u0", "u1": active.underline = token.last == "1"
+                case "s0", "s1": active.strikeout = token.last == "1"
                 case "r": active = style.text
                 case "c", "1c": active.foreground = style.text.foreground
                 default:
