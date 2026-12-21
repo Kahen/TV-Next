@@ -1,4 +1,4 @@
-type CaptionTag = "b" | "i" | "u";
+type CaptionTag = "b" | "i" | "u" | "s";
 type AssPoint = {x: number; y: number};
 type AssColour = {bgr: number; opacity: number};
 type AssStyle = {tags: CaptionTag[]; alignment?: number; colour?: AssColour};
@@ -75,7 +75,7 @@ function inlineAlignment(token: string): number | undefined {
   return legacy === "4" || legacy === "8" ? 7 : legacyAlignment(legacy);
 }
 const styleFlags: ReadonlyArray<readonly [string, CaptionTag]> = [
-  ["bold", "b"], ["italic", "i"], ["underline", "u"]
+  ["bold", "b"], ["italic", "i"], ["underline", "u"], ["strikeout", "s"]
 ];
 
 function assHex(value: string, allowAlpha: boolean): number | undefined {
@@ -135,6 +135,7 @@ export function assToWebVtt(input: string): string {
   let fields: string[] = [];
   const cues: string[] = [];
   const classes = new Map<number, string>();
+  let usesStrikeout = false;
   function colourClass(colour: AssColour): string | undefined {
     const key = colour.bgr * 256 + colour.opacity;
     const existing = classes.get(key);
@@ -174,9 +175,10 @@ export function assToWebVtt(input: string): string {
     cells.push(rest);
     const start = parseAssTime(cells[startIndex]), end = parseAssTime(cells[endIndex]);
     if (start === null || end === null || end <= start) continue;
-    const {payload, alignment, point} = renderAssText(cells[fields.length - 1],
+    const {payload, alignment, point, strikeout} = renderAssText(cells[fields.length - 1],
       styles.get(cells[fields.indexOf("style")]) ?? defaultStyle, colourClass, resolution);
     if (!payload) continue;
+    usesStrikeout ||= strikeout;
     cues.push(formatAssTime(start) + " --> " + formatAssTime(end) + alignmentSettings(alignment, point) + "\n" + payload);
     if (cues.length === 5000) break;
   }
@@ -187,17 +189,19 @@ export function assToWebVtt(input: string): string {
     return "::cue(." + name + ") { color: rgba(" + ((key >>> 8) & 255) + ", " + ((key >>> 16) & 255) +
       ", " + (key >>> 24) + ", " + opacity + "); }";
   });
+  // A fixed WebVTT cue class (there is no <s> cue tag). It composes with the colour palette.
+  if (usesStrikeout) rules.push("::cue(.assstrike) { text-decoration: line-through; }");
   return "WEBVTT\n\n" + (rules.length ? "STYLE\n" + rules.join("\n") + "\n\n" : "") + cues.join("\n\n") + "\n";
 }
 function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour: AssColour) => string | undefined,
                        resolution?: AssPoint):
-    {payload: string; alignment?: number; point?: AssPoint} {
+    {payload: string; alignment?: number; point?: AssPoint; strikeout: boolean} {
   const active = new Set(namedStyle.tags);
   let colour = namedStyle.colour;
   let alignment = namedStyle.alignment;
   let point: AssPoint | undefined;
   let offset = 0, budget = 2000, changes = 0;
-  let visible = false;
+  let visible = false, strikeout = false;
   const segments: string[] = [];
   const append = (raw: string) => {
     let chunk = raw.replace(/\\[Nn]/g, "\n").replace(/\\h/g, "\u00a0");
@@ -207,8 +211,10 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
     budget -= chunk.length;
     visible ||= chunk.trim().length > 0;
     const escaped = chunk.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const tags = styleFlags.map(([, tag]) => tag).filter(tag => active.has(tag));
-    const className = colour && colourClass(colour);
+    const tags = styleFlags.map(([, tag]) => tag).filter(tag => tag !== "s" && active.has(tag));
+    const marked = active.has("s");
+    strikeout ||= marked;
+    const className = [colour && colourClass(colour), marked && "assstrike"].filter(Boolean).join(".");
     const styled = tags.map(tag => `<${tag}>`).join("") + escaped +
       tags.reverse().map(tag => `</${tag}>`).join("");
     segments.push(className ? "<c." + className + ">" + styled + "</c>" : styled);
@@ -224,7 +230,7 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
     if (tokens.length > 12) continue;
     let nextPoint: AssPoint | undefined;
     for (const token of tokens) {
-      if (/^(?:[biu][01]|r|1?c)$/.test(token) || inlineAlignment(token) !== undefined || inlineColour(token) !== undefined) continue;
+      if (/^(?:[bius][01]|r|1?c)$/.test(token) || inlineAlignment(token) !== undefined || inlineColour(token) !== undefined) continue;
       if (nextPoint) continue blocks;
       nextPoint = assCuePoint(token, resolution);
       if (!nextPoint) continue blocks;
@@ -255,7 +261,7 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
   if (budget > 0) append(value.slice(offset).trimEnd());
   // Blank lines delimit WebVTT cues, so do not let ASS line breaks end a cue.
   const payload = visible ? segments.join("").trim().replace(/\n(?:[ \t]*\n)+/g, "\n") : "";
-  return {payload, alignment, point};
+  return {payload, alignment, point, strikeout};
 }
 function parseAssTime(value: string): number | null {
   const match = /^(\d{1,2}):(\d{2}):(\d{2})\.(\d{1,2})$/.exec(value);
