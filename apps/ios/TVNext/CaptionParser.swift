@@ -25,6 +25,11 @@ struct CaptionForeground: Equatable {
         blue = UInt8(truncatingIfNeeded: value >> 16)
         opacity = 255 - alpha // ASS transparency is inverted.
     }
+
+    fileprivate func withASSAlpha(_ alpha: UInt8) -> CaptionForeground {
+        let bgr = UInt32(red) | (UInt32(green) << 8) | (UInt32(blue) << 16)
+        return CaptionForeground(assBGR: bgr, alpha: alpha)
+    }
 }
 
 struct CaptionStyle: Equatable {
@@ -389,6 +394,20 @@ enum CaptionParser {
         return UInt32(digits, radix: 16)
     }
 
+    private static func assInlinePrimaryAlpha(_ token: Substring) -> UInt8? {
+        var value: Substring
+        if token.hasPrefix("alpha") { value = token.dropFirst(5) }
+        else if token.hasPrefix("1a") { value = token.dropFirst(2) }
+        else { return nil }
+        guard value.hasPrefix("&H") || value.hasPrefix("&h") else { return nil }
+        value = value.dropFirst(2)
+        if value.last == "&" { value = value.dropLast() }
+        guard value.utf8.count == 2,
+              value.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) })
+        else { return nil }
+        return UInt8(value, radix: 16)
+    }
+
     private static func assInlinePrimaryColour(_ token: Substring) -> UInt32? {
         if token.hasPrefix("1c") { return assHexColour(token.dropFirst(2), allowAlpha: false) }
         if token.hasPrefix("c") { return assHexColour(token.dropFirst(), allowAlpha: false) }
@@ -511,6 +530,7 @@ enum CaptionParser {
         let source = value as NSString
         var runs: [CaptionRun] = []
         var active = style.text
+        var alphaOverride: UInt8? = nil
         var alignment = style.alignment
         var position: CaptionPosition?
         var cursor = 0
@@ -526,10 +546,15 @@ enum CaptionParser {
             text = String(text.prefix(remaining))
             guard !text.isEmpty else { return }
             remaining -= text.count
-            if let previous = runs.last, previous.style == active {
-                runs[runs.count - 1] = CaptionRun(text: previous.text + text, style: active)
+            var runStyle = active
+            if let alphaOverride {
+                let foreground = active.foreground ?? CaptionForeground(assBGR: 0xffffff, alpha: 0)
+                runStyle.foreground = foreground.withASSAlpha(alphaOverride)
+            }
+            if let previous = runs.last, previous.style == runStyle {
+                runs[runs.count - 1] = CaptionRun(text: previous.text + text, style: runStyle)
             } else {
-                runs.append(CaptionRun(text: text, style: active))
+                runs.append(CaptionRun(text: text, style: runStyle))
             }
         }
         // A single regex enumeration avoids repeatedly bridging the entire
@@ -550,9 +575,10 @@ enum CaptionParser {
             // Validate the entire block before applying style or position changes.
             for token in tokens {
                 switch token {
-                case "b0", "b1", "i0", "i1", "u0", "u1", "s0", "s1", "r", "c", "1c": continue
+                case "b0", "b1", "i0", "i1", "u0", "u1", "s0", "s1", "r", "c", "1c", "alpha", "1a": continue
                 default:
-                    if assInlineAlignment(token) != nil || assInlinePrimaryColour(token) != nil { continue }
+                    if assInlineAlignment(token) != nil || assInlinePrimaryColour(token) != nil ||
+                        assInlinePrimaryAlpha(token) != nil { continue }
                     guard nextPosition == nil, let point = assPosition(String(token), resolution: resolution)
                     else { return }
                     nextPosition = point
@@ -567,9 +593,16 @@ enum CaptionParser {
                 case "i0", "i1": active.italic = token.last == "1"
                 case "u0", "u1": active.underline = token.last == "1"
                 case "s0", "s1": active.strikeout = token.last == "1"
-                case "r": active = style.text
+                case "r":
+                    active = style.text
+                    alphaOverride = nil
+                case "alpha", "1a": alphaOverride = nil
                 case "c", "1c": active.foreground = style.text.foreground
                 default:
+                    if let alpha = assInlinePrimaryAlpha(token) {
+                        alphaOverride = alpha
+                        continue
+                    }
                     if let colour = assInlinePrimaryColour(token) {
                         active.foreground = CaptionForeground(assBGR: colour,
                             alpha: 255 - (active.foreground?.opacity ?? 255))
