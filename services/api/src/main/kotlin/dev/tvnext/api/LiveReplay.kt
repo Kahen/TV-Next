@@ -181,7 +181,15 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
             }
             if (source.contains('{') || source.contains('}') || Regex("%7[BD]", RegexOption.IGNORE_CASE).containsMatchIn(source))
                 fail("Unresolved catchup template")
-            val result = if (c.type == "default") source else base + if (URI(base).rawQuery != null) source.replace("?", "&") else source
+            val result = if (c.type == "default") source else {
+                // Only the first '?' is a delimiter. Later ones belong to the provider's query values.
+                val suffix = if (!source.startsWith('?')) source else when (URI(base).rawQuery) {
+                    null -> source
+                    "" -> source.drop(1)
+                    else -> "&" + source.drop(1)
+                }
+                base + suffix
+            }
             Subscriptions.httpUri(result)
             // A programme URL on another origin must not receive the live stream's credentials.
             if (mediaOrigin(Subscriptions.httpUri(result)) != mediaOrigin(Subscriptions.httpUri(live)))
