@@ -154,6 +154,27 @@ struct CaptionSmoke {
         """#
         let legacyCues = try CaptionParser.parse(Data(legacy.utf8))
         precondition(legacyCues[0].style == CaptionStyle(italic: true))
+        let strikeoutAss = #"""
+        [V4+ Styles]
+        Format: Name, StrikeOut, Underline
+        Style: Marked,-1,0
+        [Events]
+        Format: Start, End, Style, Text
+        Dialogue: 0:00:01.00,0:00:02.00,Marked,Old{\s0}New{\s1\u1}Both{\r}Old again
+        Dialogue: 0:00:03.00,0:00:04.00,Unknown,Plain{\s1\unsupported} still plain
+        """#
+        let strikeoutCues = try CaptionParser.parse(Data(strikeoutAss.utf8))
+        precondition(strikeoutCues.count == 2)
+        let strikeout = CaptionStyle(strikeout: true)
+        precondition(strikeoutCues[0].style == strikeout)
+        precondition(strikeoutCues[0].runs == [
+            CaptionRun(text: "Old", style: strikeout),
+            CaptionRun(text: "New", style: CaptionStyle()),
+            CaptionRun(text: "Both", style: CaptionStyle(underline: true, strikeout: true)),
+            CaptionRun(text: "Old again", style: strikeout)
+        ])
+        precondition(strikeoutCues[1].runs == [CaptionRun(text: "Plain still plain", style: CaptionStyle())])
+
         let inlineAss = #"""
         [V4+ Styles]
         Format: Name,Bold,Italic,Underline
