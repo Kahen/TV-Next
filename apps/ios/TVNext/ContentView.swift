@@ -701,6 +701,7 @@ struct ContentView: View {
                         .bold(run.style.bold)
                         .italic(run.style.italic)
                         .underline(run.style.underline)
+                        .strikethrough(run.style.strikeout)
                     guard let fg = run.style.foreground else { return text + styled }
                     return text + styled.foregroundColor(Color(.sRGB, red: Double(fg.red) / 255,
                         green: Double(fg.green) / 255, blue: Double(fg.blue) / 255,
