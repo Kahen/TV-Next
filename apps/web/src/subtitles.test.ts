@@ -244,6 +244,29 @@ describe("local media and subtitle selection", () => {
   });
 });
 
+it("carries named and inline ASS strikeout through WebVTT and timing offsets", () => {
+  const source = String.raw`[V4+ Styles]
+Format: Name,StrikeOut,PrimaryColour
+Style: Marked,-1,&H00112233
+[Events]
+Format: Start,End,Style,Text
+Dialogue: 0:00:01.00,0:00:02.00,Marked,Old{\s0}New{\s1\u1}<Both>{\r}Reset
+Dialogue: 0:00:03.00,0:00:04.00,Unknown,Plain{\s1\unsupported} still plain`;
+  const vtt = toWebVtt(source, "strike.ass");
+  const rule = "::cue(.assstrike) { text-decoration: line-through; }";
+  const cue = "<c.assfg0.assstrike>Old</c><c.assfg0>New</c>" +
+    "<c.assfg0.assstrike><u>&lt;Both&gt;</u></c><c.assfg0.assstrike>Reset</c>";
+  expect(vtt).toContain(rule);
+  expect(vtt).toContain(cue);
+  expect(vtt).toContain("00:00:03.000 --> 00:00:04.000\nPlain still plain");
+  expect(vtt).not.toContain("<s>");
+  const shifted = shiftWebVtt(vtt, 0.5);
+  expect(shifted).toContain(rule);
+  expect(shifted).toContain("00:00:01.500 --> 00:00:02.500\n" + cue);
+  expect(toWebVtt(source.replace("Marked,-1", "Marked,0").replace("{\\s1\\u1}", "{\\u1}"), "strike.ass"))
+    .not.toContain("assstrike");
+});
+
 it("renders bounded ASS primary colours, preserves style opacity, and shifts styled cues", () => {
   const input = [
     "[V4+ Styles]", "Format: Name, PrimaryColour, Bold", "Style: Named,&H80223344,-1",
