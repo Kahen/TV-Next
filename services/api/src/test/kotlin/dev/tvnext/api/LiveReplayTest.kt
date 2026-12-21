@@ -139,6 +139,26 @@ class LiveReplayTest {
             LiveReplay.catchupUrl(parsed.url, checkNotNull(parsed.catchup), time, stop, "UTC", now))
     }
 
+    @Test fun supportsMinutePrecisionWithoutRoundingOrChangingExistingQueryBytes() {
+        val channel = "https://example.org/watch?key=a%2Bb"
+        val guideStart = time + 37_244
+        val guideStop = stop + 58_670
+        val c = LiveCatchup(source =
+            "?from={(b)yyyyMMddHHmm}&to={(e)yyyy-MM-dd'T'HH:mmXXX}&utc={(b)yyyy-MM-dd HH:mm|UTC}&clock={(e)HH:mm}")
+        assertEquals("https://example.org/watch?key=a%2Bb&from=202610251500&to=2026-10-25T15:30%2B08:00" +
+            "&utc=2026-10-25%2007:00&clock=15:30",
+            LiveReplay.catchupUrl(channel, c, guideStart, guideStop, "Asia/Hong_Kong", now))
+
+        val imported = PlaylistParser().parse("#EXTM3U\n#EXTINF:-1 catchup-source='?p={(e)HHmm}',Fixture\n" +
+            "https://example.org/live").channels.single()
+        assertEquals("https://example.org/live?p=0730", LiveReplay.catchupUrl(imported.url,
+            checkNotNull(imported.catchup), guideStart, guideStop, "UTC", now))
+        assertFailsWith<ResponseStatusException> {
+            LiveReplay.catchupUrl(channel, c.copy(source = "?from={(b)yyyy-MM-dd'T'HH:mm'Z'}"),
+                guideStart, guideStop, "Asia/Hong_Kong", now)
+        }
+    }
+
     @Test fun rejectsUnboundedMarkersAndUnsupportedCatchupModesAndOrigins() {
         val base = LiveCatchup(source = "?from={(begin)timestamp}")
         listOf(

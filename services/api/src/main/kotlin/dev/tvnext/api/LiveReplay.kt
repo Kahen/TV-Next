@@ -99,10 +99,10 @@ class LiveReplay(private val mapper: ObjectMapper, private val transport: Provid
         private const val DAY = 86_400_000L
         // Catchup.java uses Java time patterns. Compile only our bounded, URL-safe
         // subset rather than passing provider-supplied format strings to the formatter.
-        private val catchupIsoFormats = setOf("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS")
-        private val catchupSpaceFormats = setOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss.SSS")
+        private val catchupIsoFormats = setOf("yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.SSS")
+        private val catchupSpaceFormats = setOf("yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm:ss.SSS")
         private val catchupDateFormats = (setOf(
-            "yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmmss", "HH:mm:ss"
+            "yyyyMMddHHmm", "yyyyMMddHHmmss", "yyyyMMdd", "yyyy-MM-dd", "HHmm", "HH:mm", "HHmmss", "HH:mm:ss"
         ) + catchupIsoFormats + catchupSpaceFormats +
             catchupIsoFormats.flatMap { date -> listOf("XX", "XXX", "xx", "xxx", "Z", "'Z'").map { date + it } } +
             catchupSpaceFormats.flatMap { date -> listOf("Z", " Z").map { date + it } }
