@@ -171,6 +171,29 @@ final class NativeCaptionTests: XCTestCase {
         XCTAssertEqual(runs.map { $0.style.foreground?.opacity }, [127, 127, 127, 127, 127])
     }
 
+    func testASSForegroundAlphaComposesWithColourAndResetsIndependently() throws {
+        let text = #"""
+        [V4+ Styles]
+        Format: Name, PrimaryColour
+        Style: Tinted,&H80112233
+        [Events]
+        Format: Start, End, Style, Text
+        Dialogue: 0:00:01.00,0:00:03.00,Tinted,Base{\alpha&HFF&}Hidden{\c&H0000ff&}Red hidden{\1a&H00&}Red opaque{\1a}Red default{\alpha&H40\c}Tint reduced{\r}Base again
+        Dialogue: 0:00:04.00,0:00:06.00,Unknown,Plain{\b1\1a&Hzz&} still plain{\1a&h80}White{\alpha}Plain again
+        """#
+        let cues = try CaptionParser.parse(Data(text.utf8))
+        let runs = try XCTUnwrap(CaptionParser.activeLines(cues, at: 2).first).runs
+        XCTAssertEqual(runs.map(\.text), ["Base", "Hidden", "Red hidden", "Red opaque",
+                                           "Red default", "Tint reduced", "Base again"])
+        XCTAssertEqual(runs.map { $0.style.foreground?.opacity }, [127, 0, 0, 255, 127, 191, 127])
+        XCTAssertEqual(runs.map { $0.style.foreground?.red }, [0x33, 0x33, 255, 255, 255, 0x33, 0x33])
+        let unstyled = try XCTUnwrap(CaptionParser.activeLines(cues, at: 5).first).runs
+        XCTAssertEqual(unstyled.map(\.text), ["Plain still plain", "White", "Plain again"])
+        XCTAssertEqual(unstyled.map { $0.style.foreground?.opacity }, [nil, 127, nil])
+        XCTAssertEqual(unstyled.map { $0.style.foreground?.blue }, [nil, 255, nil])
+        XCTAssertTrue(unstyled.allSatisfy { !$0.style.bold })
+    }
+
     func testASSMalformedColourDoesNotApplyAndPlainTextKeepsDefault() throws {
         let text = #"""
         [V4+ Styles]
