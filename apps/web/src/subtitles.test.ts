@@ -288,6 +288,31 @@ it("renders bounded ASS primary colours, preserves style opacity, and shifts sty
   expect(shifted).toContain("<c.assfg1>Changed</c>");
 });
 
+it("composes static ASS transparency independently of colour and preserves it across offsets", () => {
+  const source = String.raw`[V4+ Styles]
+Format: Name,PrimaryColour
+Style: Tinted,&H80112233
+[Events]
+Format: Start,End,Style,Text
+Dialogue: 0:00:01.00,0:00:03.00,Tinted,Base{\alpha&HFF&}Hidden{\c&H0000ff&}Red hidden{\1a&H00&}Red opaque{\1a}Red default{\alpha&H40\c}Tint reduced{\r}Base again
+Dialogue: 0:00:04.00,0:00:06.00,Unknown,Plain{\b1\1a&Hzz&} still plain{\1a&h80}White{\alpha}Plain again`;
+  const vtt = toWebVtt(source, "alpha.ass");
+  const expected = [
+    "rgba(51, 34, 17, 0.49804)", "rgba(51, 34, 17, 0.00000)", "rgba(255, 0, 0, 0.00000)",
+    "rgba(255, 0, 0, 1.00000)", "rgba(255, 0, 0, 0.49804)", "rgba(51, 34, 17, 0.74902)",
+    "rgba(255, 255, 255, 0.49804)"
+  ];
+  expected.forEach((rgba, index) => expect(vtt).toContain("::cue(.assfg" + index + ") { color: " + rgba + "; }"));
+  const cue = "<c.assfg0>Base</c><c.assfg1>Hidden</c><c.assfg2>Red hidden</c>" +
+    "<c.assfg3>Red opaque</c><c.assfg4>Red default</c><c.assfg5>Tint reduced</c><c.assfg0>Base again</c>";
+  expect(vtt).toContain(cue);
+  expect(vtt).toContain("Plain still plain<c.assfg6>White</c>Plain again");
+  expect(vtt).not.toContain("<b>");
+  const shifted = shiftWebVtt(vtt, 0.5);
+  expect(shifted).toContain("00:00:01.500 --> 00:00:03.500\n" + cue);
+  expect(shifted).toContain(expected[1]);
+});
+
 it("rejects malformed mixed ASS colour blocks without injecting style or dropping cue text", () => {
   const captions = toWebVtt([
     "[V4+ Styles]", "Format: Name, PrimaryColour", "Style: Bad,&H12345g",
