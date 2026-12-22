@@ -93,6 +93,11 @@ function inlineColour(token: string): number | undefined {
   return undefined;
 }
 
+function inlinePrimaryAlpha(token: string): number | undefined {
+  const match = /^(?:1a|alpha)&[Hh]([0-9a-fA-F]{2})&?$/.exec(token);
+  return match ? Number.parseInt(match[1], 16) : undefined;
+}
+
 function namedAssStyles(lines: string[]): Map<string, AssStyle> {
   const styles = new Map<string, AssStyle>();
   let inStyles = false;
@@ -198,6 +203,7 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
     {payload: string; alignment?: number; point?: AssPoint; strikeout: boolean} {
   const active = new Set(namedStyle.tags);
   let colour = namedStyle.colour;
+  let alphaOverride: number | undefined;
   let alignment = namedStyle.alignment;
   let point: AssPoint | undefined;
   let offset = 0, budget = 2000, changes = 0;
@@ -214,7 +220,10 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
     const tags = styleFlags.map(([, tag]) => tag).filter(tag => tag !== "s" && active.has(tag));
     const marked = active.has("s");
     strikeout ||= marked;
-    const className = [colour && colourClass(colour), marked && "assstrike"].filter(Boolean).join(".");
+    // ASS stores transparency, not opacity. Keep the foreground override independent of RGB.
+    const effective = alphaOverride === undefined ? colour :
+      {bgr: colour?.bgr ?? 0xffffff, opacity: 255 - alphaOverride};
+    const className = [effective && colourClass(effective), marked && "assstrike"].filter(Boolean).join(".");
     const styled = tags.map(tag => `<${tag}>`).join("") + escaped +
       tags.reverse().map(tag => `</${tag}>`).join("");
     segments.push(className ? "<c." + className + ">" + styled + "</c>" : styled);
@@ -230,7 +239,8 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
     if (tokens.length > 12) continue;
     let nextPoint: AssPoint | undefined;
     for (const token of tokens) {
-      if (/^(?:[bius][01]|r|1?c)$/.test(token) || inlineAlignment(token) !== undefined || inlineColour(token) !== undefined) continue;
+      if (/^(?:[bius][01]|r|1?c|1a|alpha)$/.test(token) || inlineAlignment(token) !== undefined ||
+          inlineColour(token) !== undefined || inlinePrimaryAlpha(token) !== undefined) continue;
       if (nextPoint) continue blocks;
       nextPoint = assCuePoint(token, resolution);
       if (!nextPoint) continue blocks;
@@ -243,6 +253,11 @@ function renderAssText(value: string, namedStyle: AssStyle, colourClass: (colour
         active.clear();
         namedStyle.tags.forEach(tag => active.add(tag));
         colour = namedStyle.colour;
+        alphaOverride = undefined;
+      } else if (token === "1a" || token === "alpha") {
+        alphaOverride = undefined;
+      } else if (token.startsWith("1a") || token.startsWith("alpha")) {
+        alphaOverride = inlinePrimaryAlpha(token);
       } else if (token === "c" || token === "1c") {
         colour = namedStyle.colour;
       } else if (token.startsWith("c") || token.startsWith("1c")) {
