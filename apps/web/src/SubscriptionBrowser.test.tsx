@@ -563,13 +563,15 @@ it("finds exact-title alternatives only on eligible other sites, without playing
   fireEvent.click(await screen.findByRole("button",{name:"Cloud"}));
   fireEvent.click(await screen.findByRole("button",{name:"Owned Film"}));
   fireEvent.click(await screen.findByRole("button",{name:"查找其他同名站源"}));
-  const result=await screen.findByRole("button",{name:"Owned Film Backup"});
+  // DOM engines differ in the separator between the inline title and source.
+  const alternateName = /^Owned Film\s*Backup$/;
+  const result=await screen.findByRole("button",{name:alternateName});
   expect(screen.getByRole("heading",{name:"Owned Film"})).toBeTruthy();
   expect(request.mock.calls.filter(([p])=>p.endsWith("/search")).map(([,b])=>b)).toEqual([
     expect.objectContaining({siteKey:"backup",query:"Owned Film",page:1})
   ]);
   expect(screen.queryByText("Owned Film 2")).toBeNull();
-  expect(screen.queryAllByRole("button",{name:"Owned Film Backup"})).toHaveLength(1);
+  expect(screen.queryAllByRole("button",{name:alternateName})).toHaveLength(1);
   expect(onPlay).not.toHaveBeenCalled();
   fireEvent.click(result);
   await waitFor(()=>expect(request.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({siteKey:"backup",vodId:"shared"})));
